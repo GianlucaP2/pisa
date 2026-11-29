@@ -31,7 +31,7 @@ from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import RunContext
 
-from pisa.domain import results
+from pisa.domain import results, tongue
 from pisa.domain import talk as form
 from pisa.domain.tools import named
 from pisa.logging import get_logger
@@ -60,6 +60,10 @@ class Round:
 
     lang: str = "en-US"
     say: str | None = None  # the model's finish(say=…) of the round being run
+    # the finish sentence given to the run reads as another language than the turn's, as a whole: a short
+    # line of it ("Tutto bene, grazie.") has no marker of its own, and is never said alone beside its
+    # held rest (one answer, one language)
+    foreign: bool = False
     shows: list[tuple[str, str]] = field(default_factory=list)  # this round's shows: (tool, status)
     rounds: int = 0  # the provider's model calls (not the ones code answered: finish, the stop)
     finished: bool = False  # the reply was the model's own finish sentence, said by code
@@ -85,6 +89,7 @@ class Round:
         None (the model reads the results)."""
         last = messages[-1] if messages else None
         say, self.say = self.say, None
+        self.foreign = False
         if not isinstance(last, ModelRequest):
             self.shows = []
             return None
@@ -109,6 +114,7 @@ class Round:
         # be retried). Finish's paraphrase of that text too:
         # only a sentence of finish's that the text didn't say is said. Never the same reply twice.
         written = _written(messages)
+        self.foreign = tongue.foreign(say, self.lang)
         if not written.strip():
             return say
         # a sentence of finish's is said unless the text already said it (a long lead, "Ok, ci

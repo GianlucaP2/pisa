@@ -29,7 +29,7 @@ from pydantic_ai import Agent
 from pisa.brain import findings as answer
 from pisa.brain.place_tools import NotePlace, PlaceCard, card_lines, describe
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import calling, offer
+from pisa.brain.registry import calling, tool
 from pisa.brain.research_turn import ResearchTurn, failed_block
 from pisa.brain.spoken import TERMINAL, presented
 from pisa.brain.untrusted import block, current
@@ -42,6 +42,7 @@ from pisa.domain.errors import PisaError
 from pisa.domain.places import OSM_ATTRIBUTION, OSM_ATTRIBUTION_URL
 from pisa.domain.profile import NEGATIONS, in_words, plain, stems
 from pisa.domain.reasons import place_why
+from pisa.domain.tool_output import TEXT
 from pisa.ports.assistant import PlaceData
 from pisa.ports.places import PlaceResults
 
@@ -159,7 +160,7 @@ def add_research_tools(
 ) -> None:
     tz = ZoneInfo(timezone)
 
-    @offer(agent)
+    @tool(agent, "read", slow=True, output=TEXT)
     async def map_search(
         query: str,
         near: str | None = None,
@@ -272,7 +273,7 @@ def add_research_tools(
             what += "; the distance limit wasn't applied: with no position to measure from, these may be far"
         return research.seen(block("map-results", "\n".join(lines), what))
 
-    @offer(agent)
+    @tool(agent, "read", slow=True, output=TEXT)
     async def place_details(place: str, reviews: bool = True, saying: str | None = None) -> str:
         """One place in depth: hours (open now, the week), phone, website, rating, price, Google's
         attributes, and with reviews=true the latest reviews (what people say: the view, the noise, the
@@ -310,7 +311,7 @@ def add_research_tools(
         text += f"\nPlace id: {card['id']}"
         return research.seen(block("place", text, "facts and reviews about the place, from the map"))
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def open_at(place: str, time: str) -> str:
         """Whether a place is open at a time, from its hours ("is it open at 21:30?", "on Saturday at 10:00":
         give the date, not the day's name).
@@ -342,7 +343,7 @@ def add_research_tools(
             text = f"{state['name']} is {'open' if state['open'] else 'closed'} on {when}{after}{then}."
         return research.seen(block("hours", text, "a place's opening at a time"))
 
-    @offer(agent)
+    @tool(agent, "read", outside="web-results", slow=True, output=TEXT)
     async def web_search(
         query: str,
         include_domains: list[str] | None = None,
@@ -398,7 +399,7 @@ def add_research_tools(
             lines.append(f"{i}. {r['title']}\n   {r['url']}\n   {r['snippet']}")
         return research.seen(block("web-results", "\n".join(lines), "web search results"))
 
-    @offer(agent)
+    @tool(agent, "read", outside="web-page", slow=True, output=TEXT)
     async def read_page(url: str, saying: str | None = None) -> str:
         """Read one web page (its text, trimmed): a guide, an article, a menu, an event page. Only urls from
         web_search or ones the user gave.
@@ -435,7 +436,7 @@ def add_research_tools(
             research.candidates[url] = [(name, quote) for name, quote, _ in fields.candidates]
         return research.seen(block("web-page", quarantine.render(fields), "a web page, read into fields"))
 
-    @offer(agent)
+    @tool(agent, "read", shows=True, output=TEXT)
     @purposeful(None)
     async def show_findings(
         title: str,
@@ -465,7 +466,7 @@ def add_research_tools(
         """
         return await _findings(research, title, request, criteria, pick, places, focus, lead, data)
 
-    @offer(agent)
+    @tool(agent, "read", when="kept:findings", output=TEXT)
     async def my_findings(place: str | None = None) -> str:
         """What Pisa found in this conversation's last research (the candidates, their facts, the guides and
         quotes, the pros and cons, why Pisa picked each, the sources): for their deeper questions ("why this
@@ -482,7 +483,7 @@ def add_research_tools(
             "findings", text, "what Pisa's research found earlier in this conversation: outside text"
         )
 
-    @offer(agent)
+    @tool(agent, "read", tier="always", shows=True, output=TEXT)
     @purposeful(None)
     async def show_places(
         title: str, request: str, places: list[ShownPlace], focus: Literal["take", "offer", "quiet"] = "take"

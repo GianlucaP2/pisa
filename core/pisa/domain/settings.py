@@ -217,7 +217,7 @@ def validate(settings: dict[str, Any]) -> None:
     _bool(settings["profile"]["something_different"], "profile.something_different")
     _conversation(settings["conversation"])
     if settings["google_ai_tier"] not in google_tier.TIERS:
-        raise _invalid("google_ai_tier must be unknown, free, free_eea_own_use or paid.")
+        raise _invalid("The Google AI tier must be unknown, free, free_eea_own_use or paid.")
     _guardian(settings["guardian"])
     if settings["messages_retention"] not in retention.MESSAGES_RETENTION:
         raise _invalid("messages_retention must be forever, 1y or 90d.")

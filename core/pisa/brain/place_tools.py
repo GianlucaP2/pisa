@@ -15,11 +15,12 @@ from zoneinfo import ZoneInfo
 
 from pydantic_ai import Agent
 
-from pisa.brain.registry import calling, offer
+from pisa.brain.registry import calling, tool
 from pisa.brain.research_turn import ResearchTurn, failed_block
 from pisa.brain.untrusted import block
 from pisa.domain.errors import PisaError
 from pisa.domain.lexicon import travel
+from pisa.domain.tool_output import TEXT
 from pisa.logging import get_logger
 from pisa.ports.assistant import PlaceData
 
@@ -138,7 +139,7 @@ def add_place_tools(
     def _note(card: dict[str, Any]) -> None:
         note(PlaceCard(card["id"], str(card["name"])[:120], card_lines(card, tz)))
 
-    @offer(agent)
+    @tool(agent, "read", tier="voice", output=TEXT)
     async def where_am_i() -> str:
         """Where the user is now (address and how fresh the location is), and the next event today with a
         place: where they are going and why."""
@@ -159,7 +160,7 @@ def add_place_tools(
             text += f"\nNext: {nxt['title']} at {_local(nxt['when'], tz)}, place: {nxt['place']}"
         return seen(block("location", text, "where the user is, and their next appointment"))
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def travel_time(
         destination: str,
         mode: Literal["drive", "transit", "walk", "bike"] | None = None,
@@ -214,7 +215,7 @@ def add_place_tools(
                 research.note_travel(result["place_id"], result["minutes"])
         return seen(block("travel", text, "the travel time"))
 
-    @offer(agent)
+    @tool(agent, "read", slow=True, output=TEXT)
     async def walk_times(
         places: list[str], mode: Literal["walk", "drive", "transit", "bike"] = "walk"
     ) -> str:
@@ -251,7 +252,7 @@ def add_place_tools(
         provider = got.get("provider") or "the map"
         return seen(block("travel", "\n".join(lines), f"travel times from where the user is ({provider})"))
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def detour(
         origin: str,
         via: str,
@@ -281,7 +282,7 @@ def add_place_tools(
         )
         return seen(block("travel", text, "the travel times of a detour"))
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="voice", output=TEXT)
     async def get_weather(where: str | None = None, when: str | None = None) -> str:
         """The weather forecast ("piove domani ad Amsterdam?", "che tempo fa al Spiraal venerdì?").
 

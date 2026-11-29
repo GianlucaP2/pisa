@@ -261,12 +261,12 @@ def test_haiku_s_own_questions_point_back_at_the_times() -> None:
 def test_his_words_decide_comes_first_in_the_turn() -> None:
     """The one-question-one-yes scenario (and q2-16, b3-16, b4-q2-16): ask_choice's refusal came after plan_options and show_plan had
     put three options in front of Haiku; the line is in the turn's instructions now, before any tool."""
-    from pisa.domain import tool_choice
+    from pisa.brain import routing_words
 
-    line = tool_choice.hints("sono in ritardo di un'ora, sistemami il pomeriggio")
+    line = routing_words.hints("sono in ritardo di un'ora, sistemami il pomeriggio", ())
     assert line.startswith("No options to put to them") and "60 minutes later" in line
-    assert tool_choice.hints("sono in ritardo di un'ora: salto la palestra o la call?") == ""
-    assert tool_choice.hints("cosa ho oggi?") == ""
+    assert routing_words.hints("sono in ritardo di un'ora: salto la palestra o la call?", ()) == ""
+    assert routing_words.hints("cosa ho oggi?", ()) == ""
 
 
 # --- Row 5: views and the hunch -----------------------------------------------------------------------------

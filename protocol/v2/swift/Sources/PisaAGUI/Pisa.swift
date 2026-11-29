@@ -135,6 +135,8 @@ public struct ServerDiscovery: Codable, Equatable, Sendable {
     public var product: String; public var serverVersion: String; public var contract: Contract
     public var agui: [String]; public var a2ui: A2UI; public var mcpApps: [String]; public var features: [Feature]
     public var readiness: Readiness; public var reach: Reach; public var push: Push
+    /// Contract 2.6, optional: the operator's documentation (https); a client shows its help link only when it is set.
+    public var docsUrl: String?
 
     public enum Verdict: Equatable, Sendable { case compatible, updateApp, updateServer }
 

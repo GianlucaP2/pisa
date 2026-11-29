@@ -23,10 +23,6 @@ from tests.conftest import VECTORS, Relay
 RELAY = VECTORS["relay"]
 APP = RELAY["appApi"]
 CORE = Path(__file__).resolve().parents[2] / "core"
-# The vectors' 404 row says "delete_registration" (CONTRACT-2 §9 allows a relay to answer 404 for a gone
-# handle). This relay never answers 404 on /v1/push, and the server logs one (a mistyped URL or a proxy), as
-# `core/tests/test_push_relay.py SERVER_READS` does; the row changes at the next contract minor.
-SERVER_READS = {404: "log"}
 
 
 def _verifies(key: bytes, headers: dict[str, str], body: str, context: bytes = b"") -> bool:
@@ -55,8 +51,7 @@ def test_only_the_relay_s_410_is_read_as_a_gone_handle() -> None:
     Activity token with 422, and no other status it sends means either."""
     actions: dict[str, set[int]] = {}
     for row in RELAY["answers"]:
-        action: str = SERVER_READS[row["status"]] if row["status"] in SERVER_READS else row["action"]
-        actions.setdefault(action, set()).add(row["status"])
+        actions.setdefault(row["action"], set()).add(row["status"])
     assert actions["delete_registration"] == {410}
     assert actions["drop_activity_token"] == {422}
     assert {202, 410, 422} <= {row["status"] for row in RELAY["answers"]}

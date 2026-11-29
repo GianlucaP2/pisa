@@ -30,7 +30,16 @@ EXPORTED = (
     ".github/workflows/pisa-ci.yml",
 )  # fmt: skip
 FROZEN = ("protocol/v2/",)
-SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "node_modules"}
+SKIP_DIRS = {
+    ".git",
+    ".venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".mypy_cache",
+    ".hypothesis",
+    "node_modules",
+}  # .hypothesis: the property tests' local cache, written during the run and never exported
 
 # (file, number): numbers that are not coordinates
 ALLOWED = {

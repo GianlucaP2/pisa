@@ -60,7 +60,7 @@ def app_settings(
 
 
 # the seven that stay experimental: stubs and unbuilt or unused integrations
-STILL_OFF = frozenset({"garmin", "polar", "withings", "bank", "ade", "radar", "talker_xai"})
+STILL_OFF = frozenset({"garmin", "polar", "withings", "bank", "ade", "radar", "talker_xai", "executor"})
 # what a reminders-off test forces off
 REMINDERS_OFF = pytest.mark.parametrize("forced_off", [("reminders",)])
 
@@ -648,10 +648,17 @@ def test_with_reminders_off_a_reminder_said_after_keep_intention_wrote_is_still_
 
 
 def test_with_reminders_on_a_reminder_after_keep_intention_is_said_as_written(  # type: ignore[no-untyped-def]
-    client, db, fake_models, secrets_key, clock, http_handler
+    client, db, fake_models, secrets_key, clock, http_handler, monkeypatch
 ) -> None:
+    from pisa.services import phone_notify
     from tests.replay.scenarios import c
     from tests.test_replay import _play  # pyright: ignore[reportPrivateUsage]
+
+    async def reaches(self: Any, ref: str, *, task: bool = False) -> bool:
+        return True
+
+    # their phone receives it (keep_intention's time cue honours the same reach rail as remember_to)
+    monkeypatch.setattr(phone_notify.Reach, "__call__", reaches)
 
     reply = "Va bene. Ti ricorderò domani alle 9 di chiamare Marco."
     script = [
@@ -867,7 +874,7 @@ def _skills_told(client: Any, db: Any, secrets_key: str, device: tuple[str, str]
 
 
 REMINDERS_SKILL = "### Reminders and Pisa's promises"
-PLACE_NOTES_SKILL = "### A note for when he is at a place"
+PLACE_NOTES_SKILL = "### A note for when they are at a place"
 
 
 @pytest.mark.parametrize("forced_off", [("reminders", "rituals")])
@@ -919,7 +926,7 @@ def test_a_skill_goes_only_when_every_tool_it_names_is_missing(monkeypatch: pyte
     gone = {s.name for _, s in every} - kept
     assert {"reminders-promises", "place-notes", "people", "vault"} <= gone
     assert {"tasks", "the-day", "calendar-move"} <= kept  # the supported path keeps its guidance
-    no_tools = skills.Skill("x", "X", "w", (), "reviewed", "body")
+    no_tools = skills.Skill("x", "X", "w", "reviewed", "body")
     one = dataclasses.replace(no_tools, name="y", tools=("remember_to", "add_task"))
     assert skills.offered([(1.0, no_tools), (1.0, one)], {"add_task"}) == [(1.0, no_tools), (1.0, one)]
     assert skills.offered([(1.0, one)], {"get_tasks"}) == []

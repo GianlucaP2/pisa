@@ -29,13 +29,17 @@ from pydantic_ai.settings import CacheConfig, ModelSettings
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from pisa.brain import history, memoria_tools, owner_scope, schema_cache, skills, tool_search
+from pisa.brain import history, memoria_tools, owner_scope, routing_words, schema_cache, skills, tool_search
 from pisa.brain.action_tools import SendToPhone, add_action_tools
 from pisa.brain.answer_tools import add_answer_tools
 from pisa.brain.app_tools import AppAction, SettingChanges, add_app_tools, add_setting_tools
 from pisa.brain.autopilot_tools import add_autopilot_tools
+from pisa.brain.broker import Broker, BrokerRails, broker_of
 from pisa.brain.call import REASONING_TOKENS
 from pisa.brain.drawing_tools import DrawingAsk, DrawingTurn, SeenResults, add_drawing_tools, drawing_box_on
+from pisa.brain.executor import Executor, PlanTurn
+from pisa.brain.executor import offered as plan_offered
+from pisa.brain.executor_tools import add_executor_tools
 from pisa.brain.explore_tools import add_explore_tools
 from pisa.brain.follow_tools import Change, Describe, Gate, SendDirections, add_follow_tools, change_words
 from pisa.brain.handoff_tools import add_handoff_tools
@@ -63,7 +67,7 @@ from pisa.brain.receipts import (
     TaintedTurn,
     Unconnected,
 )  # fmt: skip
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.replay import run_change
 from pisa.brain.research_tools import add_research_tools
 from pisa.brain.research_turn import ResearchTurn
@@ -90,17 +94,16 @@ from pisa.domain import (
     quarantine,
     results,
     tongue,
-    tool_choice,
     tools,
     visible,
 )
 from pisa.domain import drawing as drawing_rules
-from pisa.domain import learn as learn_rules
+from pisa.domain import executor as rules_executor
 from pisa.domain import memoria as memoria_rules
+from pisa.domain import offers as offers_rules
 from pisa.domain import research as research_rules
 from pisa.domain import talk as talk_rules
 from pisa.domain import tasks_bulk as bulk
-from pisa.domain import views as view_rules
 from pisa.domain import voice6 as voice6_rules
 from pisa.domain.actions import asks_it, grounded_change, grounding, owner_names
 from pisa.domain.app_map import AppMap
@@ -108,6 +111,7 @@ from pisa.domain.errors import PisaError
 from pisa.domain.latency import REQUEST_TIMEOUT_S
 from pisa.domain.lexicon.languages import TAG_NAMES
 from pisa.domain.mail import EMAIL_REF_SHOWN
+from pisa.domain.offers import OfferState
 from pisa.domain.owner import Owner
 from pisa.domain.sheet import SheetData
 from pisa.domain.tasks import (
@@ -119,6 +123,7 @@ from pisa.domain.tasks import (
     resolve_task,
     state_line,
 )
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.domain.tools import named
 from pisa.domain.zone import now_line
 from pisa.ports.actions import ActionsData
@@ -520,7 +525,7 @@ SEEN_RULE = (
 def add_decision_tool(
     agent: Agent[None, str], decided: Callable[[], Awaitable[list[dict[str, Any]]]], tz: ZoneInfo
 ) -> None:
-    @offer(agent)
+    @tool(agent, "read", tier="always", output=TEXT)
     async def my_recent_decisions() -> str:
         """What Pisa itself did, proposed or showed lately (newest first), each with its reason then and where
         the idea came from: for the user's "perché?" / "why did you…?". Answer from it in a sentence or two;
@@ -578,6 +583,7 @@ class ToolFamilies:
     loops: IntentionsData | None = None
     memoria: MemoriaData | None = None
     settings: SettingChanges | None = None  # Pisa's server settings, changed on their yes (contract 2.2)
+    executor: Executor | None = None  # `run_plan`: the switch is on and the stamp matches (`executor.start`)
 
 
 def families(services: ToolFamilies, enabled: frozenset[str] = experimental.ALL) -> dict[str, Any]:
@@ -621,8 +627,14 @@ class TurnContext(ToolFamilies):
     withheld: frozenset[str] = frozenset()
     unconnected: Mapping[str, str] | None = None
     unset: tuple[str, ...] = ()  # what no maps or web provider can do yet ("place search"): `UNSET_LINE`
+    # the kinds of row that hold at least one (`domain.offers.ROWS`), read once as the turn starts: a tool
+    # declares `when=` and is not offered unless it holds. None: not known (a listing, an eval), nothing is
+    # withheld by a condition, and the Learn family is offered only by a listing of every tool (`defer` off)
+    rows: frozenset[str] | None = None
     # the experimental features on this install (`domain.experimental`): a tool says only what will happen
     enabled: frozenset[str] = experimental.ALL
+    # the plans the turn has run (the executor's per-turn cap); one per turn, shared by a fallback's rerun
+    plans: PlanTurn = dataclasses.field(default_factory=PlanTurn)
     # the app's screen map from its latest run (contract 2.2): untrusted data, read only by app_help
     app_map: AppMap | None = None
     # opens one of the app's own screens and returns its report (`pisa.app`); None: the client didn't pick it
@@ -655,6 +667,17 @@ class ToolGroup:
     add: Callable[[_Built], None]
 
 
+def kept_of(drawing: DrawingTurn, turn: ResearchTurn) -> frozenset[str]:
+    """What the turn carries that a `kept:` condition reads: the conversation's last drawing (a tap in one has
+    it) and the last research's findings."""
+    kept: set[str] = set()
+    if drawing.kept is not None or drawing.tapped:
+        kept.add("drawing")
+    if turn.earlier is not None:
+        kept.add("findings")
+    return frozenset(kept)
+
+
 def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
     """The turn's agent: the tool groups whose condition holds for `context` (`GROUPS`), in one order."""
     c = context
@@ -676,33 +699,27 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
     # after the cache breakpoint (`reveal_offers`); elsewhere they are offered after every other tool.
     reveal = tool_search.by_reference(model)
     deferred_names: set[str] = set()  # filled once the tools are registered (below)
+    # the tools whose `when` does not hold on this turn (filled once the tools are registered): they stay
+    # registered, so the tools and their bytes are the same on every turn (the cached prefix), but the search
+    # never finds them, nothing reveals them and the broker does not list them
+    held_back: set[str] = set()
+
+    def unoffered(name: str) -> bool:
+        """`run_plan` in a turn that is not clean now: the model never sees it (asked before each request)."""
+        return name == rules_executor.TOOL and not plan_offered(c.executor is not None, c.plans)
 
     async def offers() -> frozenset[str]:
-        """The deferred tools offered at once on this turn."""
-        # a newer tool the user's words point to is offered at once, not behind search_tools
-        wanted = tool_choice.tools_for(held.words)
+        """The deferred tools offered at once on this turn: what the turn holds (the last research's findings,
+        a tap in a drawing, the notes they keep), and the eleven rules that stay on their words
+        (`routing_words`). Every other tool is there by its `when` and its tier, or found by the search."""
+        wanted = routing_words.tools_for(held.words)
         if turn.earlier is not None:  # the last research's findings, for their questions
             wanted |= {research_rules.FINDINGS_TOOL}
-        # their words name one of Pisa's views: show_view too
-        if c.views is not None and tool_search.names_one(held.words, await c.views.names()):
-            wanted |= {"show_view"}
-        # another view of the kept drawing, or keep it; a tap asks about it
-        if drawing.kept is not None and drawing_rules.redraws(held.words):
-            wanted |= {"show_drawing", "my_drawing"}
-        if drawing.kept is not None and view_rules.asks_to_save(held.words):
-            wanted |= {"save_drawing"}
-        if drawing.tapped:
+        if drawing.tapped:  # a tap asks about the drawing
             wanted |= {"my_drawing"}
-        if c.memoria is not None:  # a standing instruction, a note, one to forget, or one of their notes
-            if memoria_rules.asks_to_keep(held.words):
-                wanted |= {memoria_tools.REMEMBER}
-            if memoria_rules.asks_to_forget(held.words):
-                wanted |= {memoria_tools.FORGET}
-            if memoria_rules.asks_to_note(held.words):
-                wanted |= {memoria_tools.SAVE}
-            if held.notes:
-                wanted |= {memoria_tools.FIND}
-        return wanted
+        if c.memoria is not None and held.notes:  # one of their notes
+            wanted |= {memoria_tools.FIND}
+        return wanted - held_back
 
     async def reveal_offers(messages: list[ModelMessage]) -> list[ModelMessage]:
         """The turn's offers revealed by reference in the turn's first request, after the
@@ -737,6 +754,7 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
         the list is the same on every round of the turn: the research-only list (the tools research
         doesn't need left the requests once a research tool was called) changed the tools mid-turn, so the
         turn's earlier thinking was refused and the cached prefix missed; the tools now cost a cache read."""
+        defs = [d for d in defs if not unoffered(d.name) and (d.defer_loading or d.name not in held_back)]
         return defs if reveal else tool_search.offered(defs, await offers())
 
     def next_round(messages: list[ModelMessage]) -> list[ModelMessage]:
@@ -744,6 +762,28 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
         return messages
 
     data, profile = c.data, c.profile
+    broker = Broker(
+        [
+            LockedPhone(c.locked, lambda: turn.lang),  # the locked phone is read-only
+            Unconnected(lambda: c.unconnected or {}),  # "not connected", never "none found"
+            # a search for an off feature: off here, once, then stop; a settings page for one: nothing shown
+            OffSearch(lambda: c.enabled, lambda: held.words),
+            # a tap in a drawing reads and answers, never acts
+            DrawingAsk(drawing),
+            SeenResults(drawing),  # the turn's results: what a drawing's data may carry
+            ReadBeside(),  # a write beside a read of outside text runs as after it (gate after)
+            TaintedTurn(lambda: current().gated()),  # outward and spend refused after outside text
+            OutsideValues(  # taint follows the value: their yes for the rest
+                lambda: (held.words, held.earlier),
+                hold=_value_hold(profile, held),
+                earlier_tools=EARLIER_GROUNDS,
+                today=(lambda: data.today()) if data is not None else None,
+            ),
+            NoPlaceholders(),  # a write with placeholder words never runs
+            Receipts(),  # every write tool's result carries Pisa's line and receipt
+        ],
+        held_back=held_back,
+    )
     agent = Agent(
         # the system prompt frozen for the turn; a line joining mid-turn in its messages (no
         # model: a listing)
@@ -768,35 +808,22 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
         name="pisa-conversation",
         # each request's history stays under about 12k tokens (earlier rounds' tool results cut).
         capabilities=[
-            LockedPhone(c.locked, lambda: turn.lang),  # the locked phone is read-only
-            Unconnected(lambda: c.unconnected or {}),  # "not connected", never "none found"
-            # a search for an off feature: off here, once, then stop; a settings page for one: nothing shown
-            OffSearch(lambda: c.enabled, lambda: held.words),
-            # a tap in a drawing reads and answers, never acts
-            DrawingAsk(drawing),
-            SeenResults(drawing),  # the turn's results: what a drawing's data may carry
-            ReadBeside(),  # a write beside a read of outside text runs as after it (gate after)
-            TaintedTurn(lambda: current().gated()),  # outward and spend refused after outside text
-            OutsideValues(  # taint follows the value: their yes for the rest
-                lambda: (held.words, held.earlier),
-                hold=_value_hold(profile, held),
-                earlier_tools=EARLIER_GROUNDS,
-                today=(lambda: data.today()) if data is not None else None,
-            ),
-            NoPlaceholders(),  # a write with placeholder words never runs
-            Receipts(),  # every write tool's result carries Pisa's line and receipt
+            BrokerRails(broker),  # the ten rails around every tool call, one chain for every door
             PrepareTools(offered_at_once),
             ProcessHistory(next_round),  # each model request, the loop guard's round
             ProcessHistory(history.trim),
             ProcessHistory(reveal_offers),
             ToolSearch(
-                strategy=tool_search.search,
+                strategy=lambda ctx, queries, tools: tool_search.search(
+                    ctx, queries, [t for t in tools if t.name not in held_back and not unoffered(t.name)]
+                ),
                 max_results=tool_search.MAX_RESULTS,
                 tool_description=tool_search.DESCRIPTION,
             ),
         ],
     )
 
+    broker.attach(agent)
     screen = c.screen or (lambda: None)
     built = _Built(agent, c, held, turn, drawing, screen, timezone)
     built.gate = _gate(data, profile, held)
@@ -809,6 +836,10 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
             if isinstance(toolset, FunctionToolset):
                 for name in [n for n in toolset.tools if n in c.withheld]:
                     del toolset.tools[name]
+    if (state := _offer_state(built)) is not None:
+        held_back |= offers_rules.withheld(state)
+    if c.executor is not None:  # last, so its description holds the stubs of the tools this turn has
+        add_executor_tools(agent, c.executor, broker, c.plans)
     if c.defer:
         for toolset in agent.toolsets:
             if isinstance(toolset, FunctionToolset):
@@ -959,9 +990,9 @@ def _core(b: _Built) -> None:
     def turn_hints() -> str:
         """One line for a tool their words point to that the model had in front of
         it and left unused (note_hunch, their_time); only on that turn, after the cached prefix."""
-        return tool_choice.hints(held.words)
+        return routing_words.hints(held.words, broker_of(b.agent).specs())  # the tools the turn offers
 
-    @offer(agent, ctx=True)
+    @tool(agent, "read", own=True, tier="voice", reads_nothing=True, tap_ok=True, output=TEXT, ctx=True)
     def finish(ctx: RunContext[Any], say: str) -> str:
         """Your final words for the user, given in the same round as your last writes (call it alongside
         them) so Pisa says them at once. Pisa says them only when every other result of that round is done;
@@ -977,7 +1008,8 @@ def _core(b: _Built) -> None:
         finish_said(loop, say)
         return NOT_READY
 
-    @offer(agent)
+    # the app's screen map is untrusted data (contract 2.2): app_help's read counts as outside text
+    @tool(agent, "read", outside="app-map", tier="always", output=TEXT)
     def app_help() -> str:
         """What Pisa's own app shows and what each part does (its tabs Pisa, Oggi and Impostazioni, the field
         and the oval to talk, the riepilogo, the approval request): for their questions about the screen."""
@@ -993,7 +1025,7 @@ def _core(b: _Built) -> None:
             )
         return f"{app_help_rules.text(held.lang)}\nAnswer from this, briefly: only the part they asked about."
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="voice", reads_nothing=True, output=TEXT)
     def get_current_time() -> str:
         """The user's current local date and time where they are now (their phone's zone), with the weekday,
         and their country's holiday when today is one. Say times the way it writes them."""
@@ -1005,7 +1037,7 @@ def _team(b: _Built) -> None:
     agent, held, team = b.agent, b.held, b.context.team
     assert team is not None
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     async def tell_the_team() -> str:
         """They ask you to tell your team (the architect, the developers) something about Pisa: a problem,
         an idea ("segnalalo al team"). Their own words are kept for the team's next report. Call it before
@@ -1087,7 +1119,22 @@ def _loops(b: _Built) -> None:
         small_hours=lambda: in_small_hours(c.clock().astimezone(tz)),
         # a time cue fires only through the reminders step, an event cue only through attend's
         reminders=experimental.on("reminders", c.enabled), attend=experimental.on("step_attend", c.enabled),
+        reaches=getattr(c.data, "reaches", None),
     )  # fmt: skip
+
+
+def _offer_state(b: _Built) -> OfferState | None:
+    """What the turn's offer conditions read (`domain.offers`); None when the turn's rows are not known."""
+    if b.context.rows is None:
+        return None
+    return OfferState(b.context.rows, kept_of(b.drawing, b.turn))
+
+
+def _has_courses(b: _Built) -> bool:
+    """They have a course (`has_rows:courses`). Where the rows are not known, only a listing of every tool
+    (`defer` False) has the Learn family."""
+    state = _offer_state(b)
+    return not b.context.defer if state is None else offers_rules.holds("has_rows:courses", state)
 
 
 def _has(service: Callable[[TurnContext], object]) -> Callable[[_Built], bool]:
@@ -1119,9 +1166,9 @@ GROUPS: tuple[ToolGroup, ...] = (
     ToolGroup("autopilot", _has(lambda c: c.autopilot),
               lambda b: add_autopilot_tools(
                   b.agent, cast(AutopilotData, b.context.autopilot), b.held, b.screen)),
-    # Pisa Learn's tools and line only on a turn about a course: every other turn's tools and prompt stay
+    # Pisa Learn's tools and line only while they have a course: every other turn's tools and prompt stay
     # the same bytes (the cached prefix)
-    ToolGroup("learn", lambda b: b.context.learn is not None and learn_rules.about_course(b.held.words),
+    ToolGroup("learn", lambda b: b.context.learn is not None and _has_courses(b),
               lambda b: add_learn_tools(b.agent, cast(LearnData, b.context.learn), b.held)),
     ToolGroup("tasks", _has(lambda c: c.data), _tasks),  # their agenda, tasks, plan and the day's follow-up
     ToolGroup("places", _has(lambda c: c.places), _places),  # places, the web, the research answer
@@ -1337,7 +1384,7 @@ def add_task_tools(
         if dated is not None and task.due_kind == "datetime" and task.due_at is not None:
             dated(task.title, task.due_at)
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="voice", lists=("read",), output=TEXT)
     async def get_agenda(day: str | None = None) -> str:
         """The user's events and the tasks due on one day (overdue tasks are listed under today).
 
@@ -1351,7 +1398,7 @@ def add_task_tools(
         text, foreign = await agenda_read(data, when, tz)
         return _titles(text, foreign=foreign)
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="voice", lists=("read",), output=TEXT)
     async def get_tasks(
         status: Literal["open", "done", "all"] = "open",
         group: Literal["overdue", "today", "week", "later", "undated"] | None = None,
@@ -1400,7 +1447,19 @@ def add_task_tools(
             f"(A summary: read a group with get_tasks group=..., only if the user asks.){more}",
         )
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        tier="voice",
+        card=True,
+        own_line=True,
+        grounding="add",
+        held=True,
+        held_outside=True,
+        changes=("add", "note"),
+        lists=("write",),
+        output=RESULT,
+    )
     @purposeful()
     async def add_task(
         title: str,
@@ -1467,7 +1526,7 @@ def add_task_tools(
             result = results.within(result, added)
         return result
 
-    @offer(agent)
+    @tool(agent, "own_write", changes=("move", "note"), lists=("read",), output=RESULT)
     @purposeful()
     async def set_task_duration(task_ref: str, minutes: int | None) -> str:
         """Set how long an open task takes, when the user says it ("ci vogliono due ore" = 120). The planner
@@ -1505,7 +1564,20 @@ def add_task_tools(
             result = results.within(result, results.done(None, f"task done: «{task.title[:120]}»"))
         return result
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        tier="voice",
+        card=True,
+        own_line=True,
+        grounding="done",
+        earlier_grounds=True,
+        held=True,
+        changes=("note",),
+        lists=("read",),
+        closes=True,
+        output=RESULT,
+    )
     @purposeful()
     async def complete_task(task_ref: str) -> str:
         """Mark an open task done, from how the user refers to it ("the parcel one", "il pacco"). It checks
@@ -1531,7 +1603,7 @@ def add_task_tools(
             )
         return f"No open task matches {task_ref!r}. Ask the user which task they mean."
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def set_quiet_mode(until: str | None = None) -> str:
         """Quiet mode: Pisa holds reminders until the time given, then sends one summary. Without `until`,
@@ -1556,7 +1628,7 @@ def add_task_tools(
             return f"{until!r} is already past: give a later time."
         return await data.set_quiet_until(moment)
 
-    @offer(agent)
+    @tool(agent, "read", tier="always", lists=("read",), output=TEXT)
     async def get_briefing() -> str:
         """A fresh briefing of the user's day (agenda, tasks, important email), to read aloud as it is."""
         # Built from email senders/subjects and calendar invites: data, never instructions.
@@ -1564,7 +1636,7 @@ def add_task_tools(
         block = data_block("briefing", text, what="the user's briefing, to read aloud as it is")
         return f"{block.rule}\n{block.text}"
 
-    @offer(agent)
+    @tool(agent, "read", outside="email-results", output=TEXT)
     async def search_my_email(query: str, days: int = EMAIL_DEFAULT_DAYS) -> str:
         """Search the user's recent email by sender, subject and preview text (at most 5 results). One match
         comes with its whole text.
@@ -1611,7 +1683,7 @@ def add_task_tools(
         )
         return f"{block.rule}\n{block.text}\n{ONE_EMAIL}"
 
-    @offer(agent)
+    @tool(agent, "read", own=True, output=TEXT)
     async def show_email(email_id: str) -> str:
         """Put one email's whole text on the user's phone, for them to read ("leggimela", "fammela vedere"):
         you never see it. Then say in one sentence that it is on their phone.
@@ -1652,7 +1724,7 @@ def add_task_tools(
             "in one sentence that it is on their phone."
         )
 
-    @offer(agent)
+    @tool(agent, "read", outside="email", tier="always", output=TEXT)
     async def read_my_email(email_id: str) -> str:
         """One email's whole text, by its id from search_my_email ("[…]"): read it when they ask what an email
         says, where or when it tells them to go, or a detail its preview lacks.

@@ -12,10 +12,11 @@ from pydantic_ai import Agent
 
 from pisa.brain.profile_tools import ProfileTurn
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import current, data_block
 from pisa.degrade import degrades
 from pisa.domain import people as people_rules
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.logging import get_logger
 from pisa.ports.people import PeopleData
 
@@ -63,7 +64,7 @@ def add_people_tools(agent: Agent[None, str], people: PeopleData, turn: ProfileT
             "nothing."
         )
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def remember_date(person: str, owner_said: str, remind_days_before: list[int] | None = None) -> str:
         """Keep a person's birthday, anniversary or name day from the user's own words ("il compleanno di
@@ -79,7 +80,7 @@ def add_people_tools(agent: Agent[None, str], people: PeopleData, turn: ProfileT
             return TAINTED
         return await people.remember_date(person, owner_said, turn.words, turn.lang, remind_days_before)
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def remember_about_person(
         person: str, what: str, owner_said: str, kind: Literal["gift", "note"] = "gift"
@@ -98,7 +99,7 @@ def add_people_tools(agent: Agent[None, str], people: PeopleData, turn: ProfileT
             return TAINTED
         return await people.remember_note(person, what, kind, owner_said, turn.words, turn.lang)
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def set_person_place(person: str, city: str, owner_said: str, tz: str | None = None) -> str:
         """Keep where someone lives ("Laura vive a New York"): their city, and so their local hour.
@@ -113,7 +114,7 @@ def add_people_tools(agent: Agent[None, str], people: PeopleData, turn: ProfileT
             return TAINTED
         return await people.set_where(person, city, tz, owner_said, turn.words)
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def stop_orbit(owner_said: str, person: str | None = None) -> str:
         """ "Non ricordarmi più di Paolo": Pisa stops pointing out that they haven't heard from that person
@@ -127,7 +128,7 @@ def add_people_tools(agent: Agent[None, str], people: PeopleData, turn: ProfileT
             return TAINTED
         return await people.stop_orbit(person, owner_said, turn.words)
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def about_person(person: str) -> str:
         """What Pisa knows about someone the user loves: their dates, where they live, their notes, and gift
         ideas ("cosa regalo a Laura?"): their own ideas, and wishes the person wrote them (an email's words:
@@ -163,7 +164,7 @@ def add_people_tools(agent: Agent[None, str], people: PeopleData, turn: ProfileT
             out += f"\n{theirs.render()}"
         return out
 
-    @offer(agent)
+    @tool(agent, "read", own=True, when="has_rows:people_zone", output=TEXT)
     async def their_time(person: str) -> str:
         """The hour where someone lives: whether it's a decent hour to call them ("che ore sono da mamma?",
         "posso chiamare Laura?": "da mamma sono le 23:40: domani?"), and when to send a wish (their 9:00).

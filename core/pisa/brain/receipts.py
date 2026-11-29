@@ -3,22 +3,19 @@ and task writes build theirs (`results.done` / `needs_yes`); the other writes (d
 setters, the plan's changes, check-ins, the profile, quiet mode) answered in words only, so they came back in
 history as "called earlier (result gone)" and were never "said at once" by finish.
 
-`Receipts` is a capability: after one of those tools runs, its words get Pisa's own result line, `done` with
-the tool's first line as the receipt, or `error` when its words say it didn't happen ("Not added: …",
-"Refused: …", "Several match: …"). A tool that already wrote Pisa's line is left as it is.
+`Receipts` is a rail (`pisa.brain.broker`): after one of those tools runs, its words get Pisa's own result
+line, `done` with the tool's first line as the receipt, or `error` when its words say it didn't happen
+("Not added: …", "Refused: …", "Several match: …"). A tool that already wrote Pisa's line is left as it is.
 """
 
 import re
 from typing import Any
 
-from pydantic_ai import RunContext
-from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ToolCallPart, ToolReturnPart
-from pydantic_ai.tools import ToolDefinition
-
 from pisa.brain import tool_search
+from pisa.brain.broker import Call, Handler, Rail
 from pisa.brain.untrusted import current, reset_carried, set_carried
 from pisa.domain import effects, experimental, placeholders, quarantine, results
+from pisa.domain import labels as lab
 from pisa.domain import locked as locked_rules
 from pisa.domain.tools import named
 from pisa.logging import get_logger
@@ -63,44 +60,41 @@ def receipt_for(tool: str, text: str) -> str:
     return results.within(text, line)
 
 
-class Receipts(AbstractCapability[Any]):
+class Receipts(Rail):
     """After a write tool that answers in words, its result gets Pisa's line (done or error, with a
     receipt)."""
 
-    async def after_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, result: Any
-    ) -> Any:
-        if call.tool_name in RECEIPTED and isinstance(result, str):
-            return receipt_for(call.tool_name, result)
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        result = await handler(call.args)
+        if call.name in RECEIPTED and isinstance(result, str):
+            return receipt_for(call.name, result)
         return result
 
 
-class NoPlaceholders(AbstractCapability[Any]):
+class NoPlaceholders(Rail):
     """A write whose title, words or purpose is empty or a placeholder ("dummy",
     "PLACEHOLDER_NOT_USED", "<title>") never runs: the model reads why, and the log says which round, beside
     which calls."""
 
-    async def wrap_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, handler: Any
-    ) -> Any:
-        if call.tool_name not in results.WRITE_TOOLS or not isinstance(args, dict):
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        args = call.args
+        if call.name not in results.WRITE_TOOLS or not isinstance(args, dict):
             return await handler(args)
-        args = placeholders.absent(args, call.tool_name)  # an omitted optional one
-        field = placeholders.junk(args, call.tool_name)
+        args = placeholders.absent(args, call.name)  # an omitted optional one
+        field = placeholders.junk(args, call.name)
         if field is None:
             return await handler(args)
-        last = ctx.messages[-1] if ctx.messages else None
-        called = {p.tool_name for p in getattr(last, "parts", []) if isinstance(p, ToolCallPart)}
-        beside = sorted(called - {call.tool_name})
-        _log.warning("junk_write", tool=call.tool_name, field=field, round=ctx.run_step, beside=beside)
+        beside = sorted(call.view.beside() - {call.name}) if call.view else []
+        round_ = call.view.round if call.view else 0
+        _log.warning("junk_write", tool=call.name, field=field, round=round_, beside=beside)
         return results.error(
-            f"{call.tool_name}: not done: its {field} is empty or a placeholder",
+            f"{call.name}: not done: its {field} is empty or a placeholder",
             "Nothing was written. Call a write only for a change the user asked, with its real words; "
             "never pad a round with calls you don't mean.",
         )
 
 
-class LockedPhone(AbstractCapability[Any]):
+class LockedPhone(Rail):
     """While the phone says it is locked, only the tools in
     `locked.LOCKED_OK` run; any other call (a write, an approval's yes, an email, a contact, a document,
     money) returns an error telling Pisa to say "Sblocca il telefono per questo". `locked`: the turn's
@@ -110,19 +104,18 @@ class LockedPhone(AbstractCapability[Any]):
         self._locked = locked
         self._lang = lang
 
-    async def wrap_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, handler: Any
-    ) -> Any:
-        if call.tool_name in locked_rules.LOCKED_OK or not self._locked():
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        args = call.args
+        if call.name in locked_rules.LOCKED_OK or not self._locked():
             return await handler(args)
-        _log.info("locked_phone_refused", tool=call.tool_name)
+        _log.info("locked_phone_refused", tool=call.name)
         return results.error(
-            f"{call.tool_name}: not done: the phone is locked",
+            f"{call.name}: not done: the phone is locked",
             f'Nothing was done or read. Say exactly: "{locked_rules.unlock_line(self._lang())}"',
         )
 
 
-class Unconnected(AbstractCapability[Any]):
+class Unconnected(Rail):
     """A tool whose connector they haven't connected (Google, before they connect it) reads nothing
     and changes nothing: its result says the connector isn't connected, never an empty "nothing found" the
     model says as "no email from Tom". `unconnected`: tool -> the connector's name, decided for the turn."""
@@ -130,22 +123,21 @@ class Unconnected(AbstractCapability[Any]):
     def __init__(self, unconnected: Any) -> None:
         self._unconnected = unconnected
 
-    async def wrap_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, handler: Any
-    ) -> Any:
-        name = self._unconnected().get(call.tool_name)
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        args = call.args
+        name = self._unconnected().get(call.name)
         if name is None:
             return await handler(args)
-        _log.info("connector_not_connected", tool=call.tool_name)
+        _log.info("connector_not_connected", tool=call.name)
         return results.error(
-            f"{call.tool_name}: not done: {name} is not connected",
+            f"{call.name}: not done: {name} is not connected",
             f"{name} is not connected to Pisa: nothing was read or changed, so this says nothing about what "
             f"is there. Say that {name} isn't connected (they connect it in Settings, Connections); never "
             "that nothing was found.",
         )
 
 
-class OffSearch(AbstractCapability[Any]):
+class OffSearch(Rail):
     """A search_tools call for a feature switched off on this install (`domain.experimental`) is answered
     once and plainly: off here, say so, don't search again; a second such search in the turn is told to stop
     (F6: three to five searches for Gmail with Google off, then a working filler and the refusal twice). A
@@ -159,10 +151,9 @@ class OffSearch(AbstractCapability[Any]):
         self._enabled = enabled
         self._words = words
 
-    async def wrap_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, handler: Any
-    ) -> Any:
-        if call.tool_name == "show_setting" and isinstance(args, dict):
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        args = call.args
+        if call.name == "show_setting" and isinstance(args, dict):
             said = [str(args.get(k) or "") for k in ("highlight", "purpose")]
             section = str(args.get("section") or "")
             off = tool_search.setting_off(section, said, self._words(), self._enabled())
@@ -170,12 +161,12 @@ class OffSearch(AbstractCapability[Any]):
                 _log.info("setting_for_off_feature", feature=off)
                 return tool_search.setting_refused(off)
         result = await handler(args)
-        if call.tool_name == "app_help" and isinstance(result, str):
+        if call.name == "app_help" and isinstance(result, str):
             if (off := experimental.first_off([self._words()], self._enabled())) is not None:
                 told = f"{experimental.unavailable(off)} Say so; never send them to Settings for it."
                 return f"{result}\n{told}"
             return result
-        if call.tool_name != "search_tools" or not isinstance(result, dict):
+        if call.name != "search_tools" or not isinstance(result, dict):
             return result
         queries = args.get("queries") if isinstance(args, dict) else None
         if not isinstance(queries, list):
@@ -184,40 +175,36 @@ class OffSearch(AbstractCapability[Any]):
         label = tool_search.searched_off([str(q) for q in queries], self._enabled(), found=found)
         if label is None:
             return result
-        again = any(
-            isinstance(p, ToolReturnPart)
-            and p.tool_name == "search_tools"
-            and tool_search.OFF_MARK in str(p.content)
-            for m in ctx.messages
-            for p in getattr(m, "parts", [])
+        again = call.view is not None and any(
+            tool_search.OFF_MARK in words for words in call.view.returned("search_tools")
         )
         _log.info("search_for_off_feature", again=again, found=found)
         return {**result, "message": tool_search.off_message(label, again=again)}
 
 
-class ReadBeside(AbstractCapability[Any]):
+class ReadBeside(Rail):
     """A call that isn't a read, in the same
     response as a read that isn't one of Pisa's own (`effects.outside_read`: fail closed), runs as after it,
     whichever ends first. A sibling the run refuses (a deferred tool not revealed yet, an unknown name) never
     runs, so it reads nothing. Only ever more taint, never less."""
 
-    async def wrap_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, handler: Any
-    ) -> Any:
-        if effects.MANIFEST.get(call.tool_name) != "read":
-            last = ctx.messages[-1] if ctx.messages else None
-            beside = {p.tool_name for p in getattr(last, "parts", []) if isinstance(p, ToolCallPart)}
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        args = call.args
+        if (
+            effects.MANIFEST.get(call.name) != "read" and call.view is not None
+        ):  # code calls run one at a time
+            view = call.view
             kinds = [
                 kind
-                for t in sorted(beside - {call.tool_name})
-                if (kind := effects.outside_read(t)) is not None and ctx.is_tool_available(t)
+                for t in sorted(view.beside() - {call.name})
+                if (kind := effects.outside_read(t)) is not None and view.available(t)
             ]
             if kinds:
                 current().read_beside(kinds)
         return await handler(args)
 
 
-class TaintedTurn(AbstractCapability[Any]):
+class TaintedTurn(Rail):
     """RAIL: in a turn tainted by outside text (this turn's reading, or an earlier
     one's still in the history), a tool the manifest declares `outward` or `spend` is refused here, before it
     runs, whatever the tool itself checks (`effects.refused`). A tool missing from the manifest is refused the
@@ -227,10 +214,9 @@ class TaintedTurn(AbstractCapability[Any]):
     def __init__(self, outside: Any) -> None:
         self._outside = outside
 
-    async def wrap_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, handler: Any
-    ) -> Any:
-        tool = call.tool_name
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        args = call.args
+        tool = call.name
         if tool in effects.MANIFEST and (tool not in effects.GATED or tool in effects.OWN_RAIL):
             return await handler(args)
         now, past = self._outside()
@@ -250,7 +236,7 @@ class TaintedTurn(AbstractCapability[Any]):
         )
 
 
-class OutsideValues(AbstractCapability[Any]):
+class OutsideValues(Rail):
     """RAIL: taint follows the value. A call that isn't a read, whose arguments
     carry a value the turn's reader fields hold (an address, a link, a phone number, an amount, a date from an
     email, a page, an invite, a document) that the user's own words don't carry, never acts silently:
@@ -272,16 +258,43 @@ class OutsideValues(AbstractCapability[Any]):
         self._earlier = earlier_tools
         self._today = today or (lambda: None)
 
-    async def wrap_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, handler: Any
-    ) -> Any:
-        tool = call.tool_name
+    def _untrusted_link(self, tool: str, args: Any, known: Any, words: list[str], today: Any) -> str | None:
+        """The code path's link rule (`broker.check_code`, rule 2) for a draft's text in a turn that read
+        outside text: a link there must be the user's own words, one Pisa's own records hold, or an outside
+        value the card names (`known`, held). Any other link (one with data appended) is refused."""
+        fields = lab.TEXT_FIELDS.get(tool)
+        taint = current()
+        if not fields or not isinstance(args, dict) or not (known or taint.outside()):
+            return None
+        own = taint.own_links()
+        for field in fields:
+            text = args.get(field)
+            for link in lab.links_in(text) if isinstance(text, str) else ():
+                n = quarantine.norm("link", link)
+                if ("link", n) in known or n in own or quarantine.in_words("link", n, words, today):
+                    continue
+                return results.error(
+                    f"{tool}: not done: a link in its text is not their words and not Pisa's own "
+                    "(link_untrusted)",
+                    "Nothing was done. Leave the link out, or write the draft again with only a link "
+                    "they wrote.",
+                )
+        return None
+
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        args = call.args
+        tool = call.name
         known = current().values()
-        if effects.MANIFEST.get(tool) == "read" or not known:
+        if effects.MANIFEST.get(tool) == "read":
             return await handler(args)
         now, earlier = self._words()
         words = [now, *earlier] if tool in self._earlier else [now]
         today = self._today()
+        if (bad := self._untrusted_link(tool, args, known, words, today)) is not None:
+            _log.info("link_untrusted", tool=tool)
+            return bad
+        if not known:
+            return await handler(args)
         found: list[tuple[quarantine.What, str, str]] = [
             (what, value, source)
             for what, value, source in quarantine.found_in(args, known, today)

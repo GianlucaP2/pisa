@@ -299,8 +299,8 @@ def test_locked_a_spoken_yes_approves_nothing(client, db) -> None:  # type: igno
 
 def test_locked_the_conversation_s_tools_are_read_only() -> None:
     import asyncio
-    from types import SimpleNamespace
 
+    from pisa.brain.broker import Call
     from pisa.brain.receipts import LockedPhone
     from pisa.domain import results
     from pisa.domain.locked import LOCKED_OK
@@ -313,8 +313,7 @@ def test_locked_the_conversation_s_tools_are_read_only() -> None:
 
     def call(name: str, locked: bool) -> Any:
         guard = LockedPhone(lambda: locked, lambda: "it-IT")
-        part = SimpleNamespace(tool_name=name)
-        return asyncio.run(guard.wrap_tool_execute(None, call=part, tool_def=None, args={}, handler=handler))  # type: ignore[arg-type]
+        return asyncio.run(guard.wrap(Call(name, {}, "chat"), handler))
 
     for name in ("add_task", "search_my_email", "list_documents", "list_bills", "about_person", "send_draft",
                  "answer_proposal", "get_briefing", "thing"):  # fmt: skip

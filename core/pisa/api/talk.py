@@ -45,8 +45,10 @@ OPEN_ERRORS: dict[int | str, dict[str, object]] = {
     409: _errors(
         "talk_economy: natural mode is off, or the budget guard is on (`economy_reason`: setting, day_guard, "
         "month_guard); provider_key_missing: the talker's provider has no key (`provider`); "
-        "voice_consent_missing or voice_cohort_missing: an enrolment that can't start yet. The first two: "
-        "talk in economy"
+        "google_ai_tier_not_paid: a Gemini Live talk while the Google AI tier is too low "
+        "(PUT /v1/ai/google-tier); ai_consent_required: the user's AI consent doesn't cover this talk; "
+        "voice_consent_missing or voice_cohort_missing: an enrolment that can't start yet. The first "
+        "two: talk in economy"
     ),
     500: _errors("internal: a failure on the server (the database unreachable, enrolment not available)"),
     502: _errors("talker_unavailable: the talker's provider refused or is unreachable; talk in economy"),

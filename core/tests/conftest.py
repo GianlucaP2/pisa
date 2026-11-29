@@ -178,11 +178,13 @@ def settings_cache_reset() -> Iterator[None]:
     """`get_settings` is cached for the process: a test that reads it under its own environment (a CLI
     command, `create_app()` with no settings) left that environment to every later test in the worker, so
     a CLI test passed alone and failed under -n. Every test starts and ends with none cached."""
-    from pisa.settings import get_settings
+    from pisa.settings import get_catalog_settings, get_settings
 
     get_settings.cache_clear()
+    get_catalog_settings.cache_clear()
     yield
     get_settings.cache_clear()
+    get_catalog_settings.cache_clear()
 
 
 @pytest.fixture(autouse=True)

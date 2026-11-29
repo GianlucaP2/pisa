@@ -448,7 +448,7 @@ def test_the_other_scheduled_deleters_delete_nothing_of_his(
 ) -> None:  # type: ignore[no-untyped-def]
     """people_offers.plan (hourly), stays.refresh (every upload) and the Google sync's own deletes (Gmail's
     deletions mirrored, the calendar list's) run over a decade-old row in every KEPT table: only what Gmail
-    said they deleted goes; every other statement that writes targets PRUNED, the sync's bookkeeping, the
+    said they deleted goes (the message and its source item); every other statement that writes targets PRUNED, the sync's bookkeeping, the
     stays of the last day it rebuilds, or the calendar mirror."""
     from psycopg_pool import AsyncConnectionPool
 
@@ -509,7 +509,9 @@ def test_the_other_scheduled_deleters_delete_nothing_of_his(
         t: (before[t], after[t]) for t in before if before[t] != after[t]
     }
     allowed = (
-        set(PRUNED) | mirror | {"email_messages", "stays", "app_settings", "connector_accounts", "calendars"}
+        set(PRUNED)
+        | mirror
+        | {"email_messages", "source_item", "stays", "app_settings", "connector_accounts", "calendars"}
     )
     written = {m.group(1) for q in statements if (m := re.match(r"\s*(?:DELETE FROM|UPDATE)\s+\"?(\w+)", q))}
     assert written <= allowed, sorted(written - allowed)

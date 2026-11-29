@@ -182,6 +182,24 @@
       "digest": "04f999fa11bfefdf90ff8d907d483d7d2c25c559c1d244966e3e90a36bc9f423"
     }
   ],
+  "digestBindsKind": {
+    "payload": {
+      "event": "evt-1",
+      "attendees": []
+    },
+    "recipients": [],
+    "jcsPayload": "{\"attendees\":[],\"event\":\"evt-1\"}",
+    "kinds": [
+      {
+        "kind": "calendar_move",
+        "digest": "a42f01a399fcfcad7714fbc08d7f09faff10b7c2853592f1c275515a35d39a14"
+      },
+      {
+        "kind": "calendar_cancel",
+        "digest": "d6a7944eeecd6170338f1fd37880214bde98ee0ef8b0b85a37dc50c1abb5bfc5"
+      }
+    ]
+  },
   "canonical": [
     {
       "fields": {

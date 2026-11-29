@@ -40,6 +40,9 @@ class Feature:
     # wording of "<label> isn't available on PISA" (`unavailable`); none: its id, spaced
     label: str = ""
     label_it: str = ""
+    # never named to the model while it is off ("what is off on this install", a search that finds nothing):
+    # the model reads nothing of the feature until it is on
+    hidden: bool = False
 
 
 def _built(feature_id: str, kind: Kind, gates: str, label: str = "", label_it: str = "") -> Feature:
@@ -113,6 +116,9 @@ REGISTRY: tuple[Feature, ...] = (
     _built("public", "tools", "transit, weather alerts, ZTL, pharmacies, airport",
             label="public data (transit, weather alerts, ZTL, pharmacies)",
             label_it="i dati pubblici (trasporti, allerte meteo, ZTL, farmacie)"),
+    # --- the executor: generated programs in a local sandbox; off until the operator names it and the suite's
+    # stamp matches what runs (`pisa.brain.executor_stamp`) ------------------------------------------------
+    Feature("executor", "tools", "run_plan: a program of calls, run in a local sandbox", hidden=True),
     # --- voice: the xAI talker failed as the default (natural voice uses Gemini), so it stays experimental --
     _built("tts_server", "voice", "the server's voices (OpenAI speech, ElevenLabs): without it the phone "
             "speaks",
@@ -252,6 +258,7 @@ FAMILIES: dict[str, str] = {
     "handoffs": "handoffs",
     "world": "handoffs",
     "public": "public",
+    "executor": "executor",
 }
 
 # single tools a feature hides, where a family has a supported part (tasks, places, autopilot, actions) or the
@@ -353,7 +360,7 @@ def named_off(text: str, enabled: Iterable[str]) -> list[str]:
 def off_labels(enabled: Iterable[str], lang: str = "en") -> list[str]:
     """What is off on this install, by its label, in the registry's order (the worker's steps aside)."""
     chosen = frozenset(enabled)
-    return [label(f.id, lang) for f in REGISTRY if f.kind != "step" and not on(f.id, chosen)]
+    return [label(f.id, lang) for f in REGISTRY if f.kind != "step" and not f.hidden and not on(f.id, chosen)]
 
 
 def first_off(texts: Sequence[str], enabled: Iterable[str]) -> str | None:

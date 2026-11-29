@@ -1,0 +1,226 @@
+# The `booking_appointment` playbook: its states, the kinds of event it takes in, the rules that move it, the actions it
+# places, who it waits on, and what each state does to the user's life.
+schema = 1
+name = "booking_appointment"
+guideline = "A date and time booked for the user: a visit, a table, a service."
+identity = "key"
+entity_kind = "appointment"
+stakes = "normal"
+states = ["booked", "rescheduled", "cancelled", "completed"]
+
+[terminal]
+cancelled = "cancelled"
+completed = "done"
+
+[[start]]
+event = "appointment"
+
+[kinds.appointment]
+act = "inform"
+author = "counterpart"
+refers_to = "optional"
+category = "event_or_booking"
+tracks_when = true
+guideline = "The other side books, confirms or moves a date and time for the user. The user accepting or choosing a time is `owner_replied`."
+[[kinds.appointment.examples]]
+lang = "fr"
+text = "Votre rendez-vous est confirmé pour le mardi 3 à 9 h 15."
+[[kinds.appointment.examples]]
+lang = "es"
+text = "Te hemos cambiado la cita al viernes a las 16:00."
+[[kinds.appointment.examples]]
+lang = "en"
+text = "Would Monday or Tuesday suit you better?"
+not = true
+
+[kinds.cancelled]
+act = "refuse_or_cancel"
+author = "any"
+refers_to = "required"
+category = "notification"
+guideline = "The order, sale, booking or appointment is called off, by either side. A right to cancel is not a cancellation."
+[[kinds.cancelled.examples]]
+lang = "pt"
+text = "A sua reserva foi cancelada a seu pedido."
+[[kinds.cancelled.examples]]
+lang = "en"
+text = "We've had to call off Tuesday's visit."
+[[kinds.cancelled.examples]]
+lang = "fr"
+text = "Vous pouvez annuler sans frais jusqu'à la veille."
+not = true
+
+[kinds.attended]
+act = "report_done"
+author = "any"
+refers_to = "required"
+category = "notification"
+guideline = "The appointment took place with the user present."
+[[kinds.attended.examples]]
+lang = "fr"
+text = "Je suis passé ce matin, tout s'est bien déroulé."
+[[kinds.attended.examples]]
+lang = "en"
+text = "Thanks for coming in today."
+[[kinds.attended.examples]]
+lang = "it"
+text = "Non sono riuscita a venire."
+not = true
+
+[kinds.request_to_owner]
+act = "request"
+author = "counterpart"
+refers_to = "required"
+category = "action_required"
+request = "opens"
+request_if = "debtor_owner"
+guideline = "Someone other than the user asks the user for something: an answer, a document, a payment, a choice, an action. Indirect wording counts. Thanks, \"I'll wait for it\", or a general \"contact us any time\" asks nothing."
+[[kinds.request_to_owner.examples]]
+lang = "it"
+text = "Ci manca ancora la copia del documento d'identità."
+[[kinds.request_to_owner.examples]]
+lang = "fr"
+text = "Pourriez-vous nous indiquer la pointure souhaitée ?"
+[[kinds.request_to_owner.examples]]
+lang = "en"
+text = "kindly settle the balance before the 20th"
+[[kinds.request_to_owner.examples]]
+lang = "es"
+text = "Perfecto, quedo a la espera."
+not = true
+
+[kinds.owner_replied]
+act = "report_done"
+author = "owner"
+refers_to = "required"
+category = "info"
+request = "settles"
+request_if = "actor_owner"
+guideline = "The user answers what was asked, or sends what was asked for. Only in the user's own new text. In a message the user wrote, their \"received\" or \"that works\" is this kind. A promise to answer later is `owner_promise`."
+[[kinds.owner_replied.examples]]
+lang = "es"
+text = "El jueves a las 10 me viene bien."
+[[kinds.owner_replied.examples]]
+lang = "it"
+text = "In allegato trova il modulo firmato."
+[[kinds.owner_replied.examples]]
+lang = "en"
+text = "I'll get back to you on that next week."
+not = true
+
+[kinds.acknowledged]
+act = "accept"
+author = "any"
+refers_to = "required"
+category = "info"
+guideline = "The other side confirms the matter is received or settled. Thanks for writing, or a greeting, is not this kind. In a mail the user wrote, their own \"received, thanks\" is `owner_replied`."
+[[kinds.acknowledged.examples]]
+lang = "it"
+text = "Ricevuto, per noi è tutto a posto."
+[[kinds.acknowledged.examples]]
+lang = "en"
+text = "That's everything we needed, thank you."
+[[kinds.acknowledged.examples]]
+lang = "pt"
+text = "Agradecemos o seu contacto."
+not = true
+
+[[rules]]
+event = "appointment"
+from = ["@new"]
+to = "booked"
+
+[[rules]]
+event = "appointment"
+from = ["booked", "rescheduled"]
+to = "rescheduled"
+repeatable = true
+guard = "when_time_or_key_changed"
+
+[[rules]]
+event = "cancelled"
+from = ["booked", "rescheduled"]
+to = "cancelled"
+
+[[rules]]
+event = "attended"
+from = ["booked", "rescheduled"]
+to = "completed"
+
+[actions]
+confirm = { kind = "reply", task = true }
+attend = { kind = "do", task = true, discharges = true }  # an ask met by turning up is a note on it
+bring_documents = { kind = "prepare" }
+
+[[placements]]
+state = "booked"
+key = "confirm"
+source = "asked"
+when = "request_open"
+
+[[placements]]
+state = "booked"
+key = "attend"
+source = "playbook"
+when = "no_request"
+
+[[placements]]
+state = "booked"
+key = "bring_documents"
+source = "effect"
+when = "no_request"
+
+[[placements]]
+state = "rescheduled"
+key = "confirm"
+source = "asked"
+when = "request_open"
+
+[[placements]]
+state = "rescheduled"
+key = "attend"
+source = "playbook"
+when = "no_request"
+
+[roles]
+venue = {}
+
+[effects]
+booked = [
+  { kind = "time", key = "appointment" },
+  { kind = "places", key = "venue" },
+  { kind = "people", key = "venue_waiting_on_owner", if_task = "confirm" },
+]
+rescheduled = [
+  { kind = "time", key = "appointment_moved" },
+  { kind = "places", key = "venue" },
+]
+cancelled = [
+  { kind = "time", key = "slot_freed" },
+]
+
+[labels.en]
+what = "appointment"
+states = { booked = "booked", rescheduled = "rescheduled", cancelled = "cancelled", completed = "done" }
+roles = { venue = "the venue" }
+[labels.en.actions.confirm]
+title = "Confirm the appointment"
+next = "confirm the appointment"
+todo = "confirm the appointment"
+[labels.en.actions.attend]
+title = "Go to the appointment"
+next = "go to the appointment"
+todo = "go to the appointment"
+
+[labels.it]
+what = "appuntamento"
+states = { booked = "prenotato", rescheduled = "spostato", cancelled = "annullato", completed = "svolto" }
+roles = { venue = "la struttura" }
+[labels.it.actions.confirm]
+title = "Confermare l'appuntamento"
+next = "confermare l'appuntamento"
+todo = "confermare l'appuntamento"
+[labels.it.actions.attend]
+title = "Andare all'appuntamento"
+next = "andare all'appuntamento"
+todo = "andare all'appuntamento"

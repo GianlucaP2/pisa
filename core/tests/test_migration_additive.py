@@ -1,5 +1,6 @@
-"""The life-graph migration is additive: a database made by the migrations before it keeps every table,
-every column and every row, and the rows stay valid."""
+"""The life-graph migration (0028) is additive: a database made by the migrations before it keeps every
+table, every column and every row, and the rows stay valid. It proves that one step, whichever migrations
+come after it: the step is picked by name, and the later ones are left out."""
 
 import uuid
 from collections.abc import Iterator
@@ -43,8 +44,10 @@ def _columns(conn: psycopg.Connection) -> dict[tuple[str, str], str]:
 
 def test_migration_additive(own_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     every = load_migrations()
-    assert every[-1].name == NEW  # this is the next one after 0027
-    before_files = [m for m in every if m.name != NEW]
+    names = [m.name for m in every]
+    assert NEW in names
+    through = every[: names.index(NEW) + 1]  # up to and including the step under test
+    before_files = through[:-1]
     monkeypatch.setattr(runner, "load_migrations", lambda: before_files)
     assert migrate(own_url)[-1] == "0027_own_model_servers.sql"
 
@@ -63,7 +66,7 @@ def test_migration_additive(own_url: str, monkeypatch: pytest.MonkeyPatch) -> No
         old_columns = _columns(conn)
         old_tables = {t for t, _ in old_columns}
 
-    monkeypatch.setattr(runner, "load_migrations", lambda: every)
+    monkeypatch.setattr(runner, "load_migrations", lambda: through)
     assert migrate(own_url) == [NEW]
 
     with psycopg.connect(own_url, autocommit=True) as conn:

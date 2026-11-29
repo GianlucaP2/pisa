@@ -112,6 +112,12 @@ def unverified(text: str) -> bool:
     return bool(found) and found.get("verified") is False  # type: ignore[union-attr]
 
 
+def id_of(text: str) -> str | None:
+    """The id of a tool's own result (an approval's or a change's), or None."""
+    found = _own(text)
+    return str(found["id"]) if found and "id" in found else None
+
+
 def receipt_of(text: str) -> str | None:
     found = _own(text)
     return str(found["receipt"]) if found and "receipt" in found else None

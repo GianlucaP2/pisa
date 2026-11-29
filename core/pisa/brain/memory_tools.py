@@ -8,14 +8,15 @@ instruction.
 from pydantic_ai import Agent
 
 from pisa.brain.profile_tools import ProfileTurn
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import data_block
 from pisa.domain.episodes import told_lines
+from pisa.domain.tool_output import TEXT
 from pisa.ports.memory import Memory
 
 
 def add_memory_tools(agent: Agent[None, str], memory: Memory, held: ProfileTurn) -> None:
-    @offer(agent)
+    @tool(agent, "read", own=True, output=TEXT)
     async def recall(
         cue: str, day_from: str | None = None, day_to: str | None = None, look_harder: bool = False
     ) -> str:

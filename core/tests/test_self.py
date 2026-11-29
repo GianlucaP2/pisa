@@ -161,7 +161,7 @@ def _mail(
 ) -> None:
     db.execute(
         "INSERT INTO email_messages (id, thread_id, from_name, from_address, to_addresses, subject, sent_at, labels, "
-        "snippet, body, intake_status, intake_category) VALUES (%s, %s, 'Owner', %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        "snippet, body, intake_status) VALUES (%s, %s, 'Owner', %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             mid,
             thread or f"t-{mid}",
@@ -173,7 +173,6 @@ def _mail(
             body[:100],
             body,
             "pending" if pending else "done",
-            None if pending else "other",
         ),
     )
     if j:  # what `_do_send` keeps: the id Gmail's send returned

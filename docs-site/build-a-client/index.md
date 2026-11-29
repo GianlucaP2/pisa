@@ -22,7 +22,7 @@ plainly.
 6. **Handle the rest**: [approvals](approvals.md), [push](push.md), [deleting data](erase.md),
    [more devices](devices.md), [every error](errors.md), [the user's connections](connections.md) (every
    outside service, its keys and the OK of a paid one), [the addresses they write from](owner.md), and, from contract 2.3, the phone's own
-   [maps](maps.md) and [local notifications](notify.md).
+   [maps](maps.md) and [local notifications](notify.md), [notices](notices.md), and, from 2.6, the [Forse lane](forse.md) and the [storylines](storylines.md).
 7. **Test it** ([Testing your client](testing.md)) with the conformance kit, against the contract's fixtures and
    your own recorded traffic.
 

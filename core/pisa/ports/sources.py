@@ -1,18 +1,80 @@
 """Ports for the information sources Pisa reads. Connectors implement them."""
 
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol, runtime_checkable
 
 from pisa.domain.calendar import CalendarInfo, EventChanges
 from pisa.domain.mail import MailChanges, MailMessage, ThreadFetch
 
+Author = Literal["owner", "counterpart", "third_party", "unknown"]
+Origin = Literal["new", "quoted", "forwarded", "signature"]
 
-class HistoryExpired(Exception):
+
+class CursorExpired(Exception):
+    """A source no longer has changes since this cursor: resynchronise from scratch."""
+
+
+class HistoryExpired(CursorExpired):
     """The mail source no longer has changes since this point: resynchronise from scratch."""
 
 
-class SyncTokenExpired(Exception):
+class SyncTokenExpired(CursorExpired):
     """The calendar sync token is no longer valid: resynchronise from scratch."""
+
+
+@dataclass(frozen=True)
+class Segment:
+    """A span of an item's text with one author and one origin."""
+
+    text: str
+    author: Author
+    origin: Origin
+
+
+@dataclass(frozen=True)
+class RawItem:
+    """What `changes` yields: opaque to the kernel except the ids and the time. `payload` is the adapter's own
+    raw form (a mail, a chat turn, a calendar event)."""
+
+    ref: str
+    thread_ref: str | None
+    parent_ref: str | None
+    occurred_at: datetime
+    payload: object
+
+
+@dataclass(frozen=True)
+class Changes:
+    items: Sequence[RawItem]
+    deleted: Sequence[str]  # refs the source no longer has (a mail deleted, an event cancelled)
+    cursor: str  # the new point (a history id, a sync token, a chat turn id)
+
+
+@runtime_checkable
+class SourceAdapter(Protocol):
+    """What the kernel asks of a source (`services/source_items.py`). `segments` and `structured` are pure
+    functions of the raw item (no I/O, no clock): structure only, they never classify words, and never
+    decide trust. `changes` and `purge` do the I/O."""
+
+    name: str  # the catalog's name for the source: the value of `source_item.source`
+
+    async def changes(self, cursor: str | None) -> Changes:
+        """What changed since `cursor` (None: the first sync). Raises CursorExpired when it is too old."""
+        ...
+
+    def segments(self, raw: RawItem) -> Sequence[Segment]:
+        """The item's text as spans of one author and one origin. Empty: the item has no text."""
+        ...
+
+    def structured(self, raw: RawItem) -> Mapping[str, object] | None:
+        """The facts the source states in fields (ids, times, a status), or None."""
+        ...
+
+    async def purge(self, refs: Sequence[str]) -> int:
+        """Delete the adapter's own rows for these refs (the source deleted them). Returns how many."""
+        ...
 
 
 class MailSource(Protocol):

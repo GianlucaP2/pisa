@@ -3,9 +3,9 @@
   "frozenOn": "2026-11-18",
   "files": {
     "schema/pisa-contract-2.schema.json": {
-      "contract": "2.5",
+      "contract": "2.6",
       "id": "urn:pisa:contract:2:extensions",
-      "sha256": "68878d066c61ef2f7fef8ed2301f6cd5b81be9185671f6fb3b13d783e1e659e7"
+      "sha256": "c5139c069fb694b17bf1e581cf4255e3bd0705a67ddfbf6d9ff7ba99c93c35c0"
     },
     "catalog/pisa-core.catalog.v1.json": {
       "catalogId": "urn:pisa:a2ui:catalog:core:1",
@@ -94,6 +94,11 @@
       "file": "schema/pisa-contract-2.schema.json",
       "sha256": "2863842fed6fb566740e4b9309abed88c498f3e389a59a67190bcbebee259e0d",
       "why": "contract 2.4, superseded by the minor 2.5 (additive): the pisa.notify frames gain an optional epoch (the phone resets its revision when it changes), 25 Nov"
+    },
+    {
+      "file": "schema/pisa-contract-2.schema.json",
+      "sha256": "68878d066c61ef2f7fef8ed2301f6cd5b81be9185671f6fb3b13d783e1e659e7",
+      "why": "contract 2.5, superseded by the minor 2.6 (additive): ServerDiscovery gains an optional docsUrl (https, at most 200), and ApprovalErrorCode's description says biometric_required is a valid device-key signature (Face ID in the PISA app), 26 Nov"
     }
   ]
 }

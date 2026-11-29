@@ -12,6 +12,7 @@ from datetime import date
 from typing import Any, NamedTuple
 
 from pisa.domain import quarantine
+from pisa.domain.labels import CodeCall
 
 # The kinds of block that hold only what the user told Pisa: reading them doesn't make a turn read
 # untrusted text.
@@ -92,6 +93,8 @@ class Taint:
     # amount, a date), normalised, with where each came from ("dalla mail di Marco Rossi"): an act's argument
     # carrying one that the user's words don't carry needs their yes, the source named on the card
     _values: dict[tuple[quarantine.What, str], str] = field(default_factory=_values)
+    # the links (normalised) in Pisa's own blocks and the user's own profile this turn: a draft may carry them
+    _own_links: set[str] = field(default_factory=set)
 
     # --- what the turn reads
 
@@ -115,14 +118,18 @@ class Taint:
                 if kind not in OWNER_KINDS and Reading(kind) not in self._reads:
                     self._reads.append(Reading(kind))
 
-    def read_foreign(self, text: str) -> None:
+    def read_foreign(self, text: str, lang: str) -> quarantine.Fields:
         """A tool's result (an own kind, `action`) names a title a stranger controls, known by
         its row's mark rather than by a substring: the turn has read outside text (`invite`), as a list naming
-        it would (`data_block`), and the text is outside text."""
+        it would (`data_block`), and the text is outside text. Its values (a link, a number, a date in the
+        title or the place) are outside values too: the fields are returned, as a reader's would be."""
+        fields = quarantine.read("invite", text, source="", today=self.today)
         if self.watching:
             self._reads.append(Reading("invite"))
             if text:
                 self._texts.append(text)
+            self.note_fields(fields, lang)
+        return fields
 
     def retold(self, texts: Iterable[str]) -> None:
         """Outside text an earlier turn read that still taints, as Pisa retold it: a draft
@@ -155,6 +162,8 @@ class Taint:
             self._reads.append(Reading(kind))
             if kind not in OWN_KINDS:
                 self._texts.append(content)
+            else:
+                self._own_links.update(n for what, n in quarantine.carried(content) if what == "link")
         return kind
 
     # --- the policies that read it
@@ -204,6 +213,10 @@ class Taint:
         """The outside values the turn read, with where each came from."""
         return dict(self._values)
 
+    def own_links(self) -> frozenset[str]:
+        """The links Pisa's own records and the user's profile held this turn, normalised."""
+        return frozenset(self._own_links)
+
 
 _NONE = Taint(watching=False)  # outside any turn: nothing is recorded, no foreign titles
 # The turn's open taint (its current run's). The one ambient value of a turn kept here: `data_block`, which
@@ -252,6 +265,24 @@ def reset_carried(token: Any) -> None:
 def carried_now() -> list[tuple[quarantine.What, str]]:
     """(what, where from) of the outside values the act running now carries; [] for a clean act."""
     return list(_carried.get())
+
+
+# The call of a plan that is running now (`pisa.brain.executor`): the label of each of its arguments, for the
+# approval it may make (`pisa.domain.provenance`). A ContextVar for the same reason as `_carried`.
+_code_call: ContextVar[CodeCall | None] = ContextVar("plan_call", default=None)
+
+
+def set_code_call(call: CodeCall) -> Any:
+    return _code_call.set(call)
+
+
+def reset_code_call(token: Any) -> None:
+    _code_call.reset(token)
+
+
+def code_call() -> CodeCall | None:
+    """The plan's call running now, or None for a call of the chat model or of a client."""
+    return _code_call.get()
 
 
 def carried_lines(lang: str) -> list[str]:

@@ -8,8 +8,9 @@ from collections.abc import Callable
 from pydantic_ai import Agent
 
 from pisa.brain.present_tools import Focus, Presenter
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import data_block
+from pisa.domain.tool_output import TEXT
 from pisa.ports.trips import TripsData
 
 NOT_ADVICE_RULE = (
@@ -22,7 +23,7 @@ NOT_ADVICE_RULE = (
 def add_trip_tools(
     agent: Agent[None, str], trips: TripsData, screen: Callable[[], Presenter | None], lang: Callable[[], str]
 ) -> None:
-    @offer(agent)
+    @tool(agent, "read", outside="email", output=TEXT)
     async def get_trips() -> str:
         """The user's next trips, built from their confirmation emails (flights, trains, hotels, rentals):
         each leg in its own zone, and Pisa's tasks for them (the online check-in, when to leave for the
@@ -31,7 +32,7 @@ def add_trip_tools(
         block = data_block("email", text, what="their trips, built from confirmation emails")
         return block.render()
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def residency_count(year: int | None = None) -> str:
         """How many days they spent in Italy and in the US in a year ("quanti giorni sono stato in Italia
         quest'anno?"): their days per country (the phone's presence, abroad or at home), and each residency
@@ -42,7 +43,7 @@ def add_trip_tools(
         """
         return f"{await trips.residency_text(year, lang())}\n({NOT_ADVICE_RULE})"
 
-    @offer(agent)
+    @tool(agent, "read", outside="email", output=TEXT)
     async def while_i_was_away(city: str) -> str:
         """What happened in a city while they were away ("cosa è successo a New York mentre non c'ero?"), from
         their
@@ -60,7 +61,7 @@ def add_trip_tools(
         )
         return f"{window}\n{block.render()}"
 
-    @offer(agent)
+    @tool(agent, "read", own=True, output=TEXT)
     async def show_departure_checklist(purpose: str = "", focus: Focus = "take") -> str:
         """Show the checklist for their next trip abroad (documents, adapter, what only this country allows,
         the check-in, the insurance, their own items) as a sheet on the phone.

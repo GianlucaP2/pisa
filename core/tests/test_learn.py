@@ -19,7 +19,6 @@ from pisa.brain import learn as brain
 from pisa.connectors.learn_fetch import ARXIV_GATE, LearnFetcher, _ArxivGate, latex_from_eprint
 from pisa.domain import learn as rules
 from pisa.domain import learn_parse as parse
-from pisa.domain import tool_choice
 from tests.learn_fakes import INJECTED, PAPER_A
 
 # --- 2. import: what an item is -----------------------------------------------------------------------------
@@ -382,11 +381,12 @@ def test_the_answer_needs_an_anthropic_model() -> None:
 # --- the course turn ----------------------------------------------------------------------------------------
 
 
-def test_only_a_course_turn_points_to_the_learn_tools() -> None:
-    assert rules.LEARN_TOOLS <= tool_choice.tools_for("nel paper, perché i layer 5 e 9?")
-    assert rules.LEARN_TOOLS <= tool_choice.tools_for("cosa dicono le mie fonti sul corso?")
-    assert not (rules.LEARN_TOOLS & tool_choice.tools_for("che tempo fa domani?"))
-    assert not (rules.LEARN_TOOLS & tool_choice.tools_for("ricordami di comprare il latte"))
+def test_no_word_points_to_the_learn_tools() -> None:
+    """They are there while the user has a course (`has_rows:courses`), never on a word."""
+    from pisa.brain import routing_words
+
+    for words in ("nel paper, perché i layer 5 e 9?", "cosa dicono le mie fonti sul corso?"):
+        assert not (rules.LEARN_TOOLS & routing_words.tools_for(words))
 
 
 # --- rate limits --------------------------------------------------------------------------------------------

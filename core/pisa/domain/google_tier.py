@@ -18,6 +18,11 @@ TIERS: tuple[str, ...] = ("unknown", "free", "free_eea_own_use", "paid")
 TALKER_TIERS: frozenset[str] = frozenset({"paid", "free_eea_own_use"})
 MODEL_TIERS: frozenset[str] = frozenset({"paid"})
 DEFAULT = "unknown"
+# what Google may receive, by tier (`unknown` and `free` are both nothing)
+RANK: dict[str, int] = {"unknown": 0, "free": 0, "free_eea_own_use": 1, "paid": 2}
+# how a declaration was made, for the record: the phone's Face ID key, a device's own key, the operator's own
+# `pisa setup`, or a session alone (a lowering needs no signature)
+VIA: tuple[str, ...] = ("face_id", "device_key", "session", "host")
 PROVIDER = "google"  # the provider id whose models and talker the tier governs
 CODE = "google_ai_tier_not_paid"
 
@@ -25,46 +30,60 @@ CODE = "google_ai_tier_not_paid"
 _MODEL_MESSAGE = {
     "en": (
         "Google AI needs a paid tier to receive your data (Gemini API terms): Pisa doesn't send anything "
-        "to Gemini on a free or unconfirmed key."
+        "to Gemini on your Google AI (Gemini API) key, from Google AI Studio, while it's free or unconfirmed."
     ),
     "it": (
         "Google AI richiede un piano a pagamento per ricevere i tuoi dati (termini dell'API Gemini): Pisa "
-        "non invia nulla a Gemini con una chiave gratuita o non confermata."
+        "non invia nulla a Gemini con la tua chiave Google AI (Gemini API), da Google AI Studio, finché è "
+        "gratuita o non confermata."
     ),
 }
 _MODEL_ACTION = {
     "en": (
-        "Turn on billing for the key's Google Cloud project, then set Google AI tier to paid in "
-        "Settings → Connections (or run pisa setup)."
+        "Turn on billing for your Google AI (Gemini API) key, from Google AI Studio (it shows in AI Studio → "
+        "API keys → the key's plan), then set Google AI tier to paid in Settings → Connections (or run "
+        "pisa setup)."
     ),
     "it": (
-        "Attiva la fatturazione nel progetto Google Cloud della chiave, poi imposta il piano di Google AI "
-        "su a pagamento in Impostazioni → Collegamenti (o esegui pisa setup)."
+        "Attiva la fatturazione per la tua chiave Google AI (Gemini API), da Google AI Studio (si vede in "
+        "AI Studio → API keys → il piano della chiave), poi imposta il piano di Google AI su a pagamento in "
+        "Impostazioni → Collegamenti (o esegui pisa setup)."
     ),
 }
 _TALKER_MESSAGE = {
     "en": (
-        "Google AI needs a paid tier, or a free key used only by you in the EEA, Switzerland or the UK, to "
-        "receive your data (Gemini API terms): Pisa doesn't send anything to Gemini until you confirm one."
+        "Google AI needs your Google AI (Gemini API) key, from Google AI Studio, on a paid tier, or on a "
+        "free one used only by you in the EEA, Switzerland or the UK, to receive your data (Gemini API "
+        "terms): Pisa doesn't send anything to Gemini until you confirm one."
     ),
     "it": (
-        "Google AI richiede un piano a pagamento, o una chiave gratuita usata solo da te nel SEE, in "
-        "Svizzera o nel Regno Unito, per ricevere i tuoi dati (termini dell'API Gemini): Pisa non invia "
-        "nulla a Gemini finché non ne confermi uno."
+        "Google AI richiede la tua chiave Google AI (Gemini API), da Google AI Studio, su un piano a "
+        "pagamento, o su uno gratuito usato solo da te nel SEE, in Svizzera o nel Regno Unito, "
+        "per ricevere i tuoi dati (termini dell'API Gemini): Pisa non invia nulla a Gemini finché "
+        "non ne confermi uno."
     ),
 }
 _TALKER_ACTION = {
     "en": (
-        "Turn on billing for the key's Google Cloud project and set Google AI tier to paid, or, if only you "
-        "use this Pisa and you're in the EEA, Switzerland or the UK, set it to free for your own use, in "
-        "Settings → Connections (or run pisa setup)."
+        "Turn on billing for your Google AI (Gemini API) key, from Google AI Studio (it shows in AI Studio → "
+        "API keys → the key's plan), and set Google AI tier to paid, or, if only you use this Pisa and "
+        "you're in the EEA, Switzerland or the UK, set it to free for your own use, in Settings → "
+        "Connections (or run pisa setup)."
     ),
     "it": (
-        "Attiva la fatturazione nel progetto Google Cloud della chiave e imposta il piano di Google AI su a "
-        "pagamento, oppure, se questo Pisa lo usi solo tu e sei nel SEE, in Svizzera o nel Regno Unito, "
-        "impostalo su gratuito per uso personale, in Impostazioni → Collegamenti (o esegui pisa setup)."
+        "Attiva la fatturazione per la tua chiave Google AI (Gemini API), da Google AI Studio (si vede in "
+        "AI Studio → API keys → il piano della chiave), e imposta il piano di Google AI su a pagamento, "
+        "oppure, se questo Pisa lo usi solo tu e sei nel SEE, in Svizzera o nel Regno Unito, impostalo su "
+        "gratuito per uso personale, in Impostazioni → Collegamenti (o esegui pisa setup)."
     ),
 }
+
+
+def needs_signature(current: str, new: str) -> bool:
+    """A change to `new` is signed: any change to `free_eea_own_use` (a declaration of the user's, from any
+    tier, `paid` included) and a change to `paid` from a lower tier. A change to `free` or `unknown` is
+    not."""
+    return new == "free_eea_own_use" or (new == "paid" and current != "paid")
 
 
 def governs(provider_id: str, base_url: str) -> bool:

@@ -153,7 +153,7 @@ RELAY_ANSWERS = {
     202: "sent",                    # handed to APNs (or queued), or an exact repeat of an accepted push (sent once): count it as sent
     400: "log",                     # the body is not as the relay's API says
     401: "log",                     # unknown signature, a timestamp outside the window, or a Live Activity token not registered for the handle
-    404: "delete_registration",     # the relay no longer knows the handle
+    404: "log",                     # never sent by the PISA relay (a mistyped URL, a proxy): not a gone handle
     410: "delete_registration",
     422: "drop_activity_token",     # liveactivity only: forget that activity's token, keep the registration
     413: "log",                     # payload too large: log it, do not retry, do not delete the registration (E1 R18)

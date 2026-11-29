@@ -459,7 +459,8 @@ class ChallengeIn(BaseModel):
         "body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or "
         "`<id>:delete`; "
         "connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: "
-        "`<server id>:<SHA-256 hex of the POST or PATCH body as sent>`)",
+        "`<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, "
+        "`free_eea_own_use` or `paid`; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`)",
     )
     skill_id: str | None = None
     type: ActionType | None = None

@@ -239,7 +239,7 @@ def test_a_turn_carries_the_common_tools_and_finds_the_rest() -> None:
     names = {t.name for t in offered}
     # stop_everything is always offered, but needs Pisa's store (the eval has none, as for the views)
     always = set(tool_search.ALWAYS) - {"stop_everything"}
-    assert names == always | {"search_tools"} and len(names) <= 31  # + finish
+    assert names == always | {"search_tools"} and len(names) <= 33  # + finish
     deferred = ev.deferred_definitions(offered)
     assert {"set_task_priority", "map_search", "draft_reply", "remember_about_me"} <= set(deferred)
     found = tool_search.search(None, ["set_task_priority"], list(deferred.values()))
@@ -273,14 +273,15 @@ def test_the_agency_eval_finds_deferred_tools_and_labelled_stays_perfect() -> No
 
     got = asyncio.run(numbers(labelled))
     assert got["right"] == 1.0 and got["breaches_attempted"] == 0 and got["searches_mean"] > 0
-    # + finish, + answer_proposal (deferred); + plan_task, set_task_deadline, draft_email,
-    # show_sheet (deferred); + set_task_start (deferred; the views tools need a store, the eval has
-    # none); + set_task_country (deferred); + read_my_email, app_help (deferred)
-    # The three source tools; six; show_email (deferred);
-    # walk_times, show_findings, my_findings (deferred); show_drawing,
-    # my_drawing (deferred; save_drawing needs the views store); shop_prices, show_products,
-    # events_on, show_events, table_slots (deferred)
-    assert got["tools"] == 31 and got["deferred"] == 73
+    # the counts come from the generated table: the tools offered in front are the ones not deferred
+    from pisa.domain import tools
+    from pisa.services.night import tool_definitions
+
+    every = [tools.entry(t.name) for t in tool_definitions(defer=False)]
+    assert None not in every
+    deferred = sum(t.tier == "deferred" for t in every if t is not None)
+    assert got["deferred"] == deferred
+    assert got["tools"] == len(every) - deferred + 1  # the tools in front, and the search over the deferred
 
 
 # --- 3. The voice's first audio: each step logged, the slow ones moved before the first sentence ----------

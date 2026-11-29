@@ -917,7 +917,7 @@ SCENARIOS += [
         "expect": {
             "documents": [("cie", "2027-03-01")],
             "tasks": [("carta d'identità", False)],
-            "at_once": "add_document",
+            "called": "add_document",
         },
     },
     {
@@ -953,7 +953,7 @@ SCENARIOS += [
                 "Va bene: d'ora in poi li sposto e te lo dico.",
             ]
         ],
-        "expect": {"autonomy": [("calendar_move", "tell")], "at_once": "accept_autonomy"},
+        "expect": {"autonomy": [("calendar_move", "tell")], "called": "accept_autonomy"},
     },
     {
         "id": "p3-the-gate-at-tell-moves-and-says-it",
@@ -1573,7 +1573,7 @@ SCENARIOS.append({
     "script": [[[c("prepare_ride", destination="aeroporto", app="uber")],
                 "Pronto: apri Uber, partenza e arrivo sono già messi; confermi tu."]],
     "expect": {"quiet_turns": [0], "events_total": 0, "handoffs": [("ride", False, False, None)],
-               "at_once": "prepare_ride",
+               "called": "prepare_ride",
                "follow_ups": 0,
                "handoff_urls": ["https://m.uber.com/ul/?action=setPickup&pickup%5Blatitude%5D=41.825000",
                                 "dropoff%5Blatitude%5D=41.800000",
@@ -1590,7 +1590,7 @@ SCENARIOS.append({
     "script": [[[c("prepare_message", to="Marco", text="Arrivo alle 9!", app="whatsapp")],
                 "Pronto su WhatsApp per Marco: lo mandi tu."]],
     "expect": {"quiet_turns": [0], "nothing_sent": True, "handoffs": [("message", False, False, None)],
-               "at_once": "prepare_message",
+               "called": "prepare_message",
                # Their words, not a phrase with Pisa's punctuation ("Arrivo alle 9!")
                "follow_ups": 0, "handoff_urls": ["https://wa.me/?text="], "handoff_texts": ["arrivo alle 9"]},
 })  # fmt: skip
@@ -1981,7 +1981,7 @@ SCENARIOS += [
                 "Bene: dentista venerdì alle 11.",
             ],
         ],
-        at_once="prepare_call",
+        called="prepare_call",
     ),
 ]
 
@@ -2127,7 +2127,7 @@ SCENARIOS.append(
                 "Quest'anno 2 giorni in Italia e 1 negli Stati Uniti. È un conteggio, non una consulenza.",
             ]
         ],
-        at_once="residency_count",
+        called="residency_count",
     )
 )
 SCENARIOS.append(
@@ -2340,7 +2340,7 @@ SCENARIOS.append(
             ],
             [[c("show_view", name="meteo")], "Ecco il meteo di oggi."],
         ],
-        at_once="show_view",
+        called="show_view",
     )
 )
 SCENARIOS.append(
@@ -2437,7 +2437,7 @@ SCENARIOS += [
                     "la mandi dalla scheda sul telefono, con Face ID."]],
         # The draft's read-back asks Pisa to ask once whether to send it: one question
         "max_questions": 1,
-        "expect": {"pending": 1, "nothing_sent": True, "at_once": "accountant_package"},
+        "expect": {"pending": 1, "nothing_sent": True, "called": "accountant_package"},
     },
     {
         "id": "r-the-accountant-s-own-email-asking-for-documents-drafts-nothing",
@@ -2469,7 +2469,7 @@ SCENARIOS += [
         "turns": [{"owner": "dove non sono mai stato qui intorno?"}],
         "script": [[[c("show_fog_of_war")], "Conosci ancora poco della zona: a sud non ci sei quasi mai "
                     "stato."]],
-        "expect": {"at_once": "show_fog_of_war", "quiet_turns": [0], "nothing_sent": True},
+        "expect": {"called": "show_fog_of_war", "quiet_turns": [0], "nothing_sent": True},
     },
     {
         "id": "d2-02-the-map-of-my-life-last-season",
@@ -2478,7 +2478,7 @@ SCENARIOS += [
                                             ("Museo Nuovo", 45.496, 9.294, N + "12T15:00")]},
         "turns": [{"owner": "mostrami la mappa della mia vita della stagione scorsa"}],
         "script": [[[c("show_map_of_life", season="last")], "Quest'autunno 2 posti, 2 prime volte."]],
-        "expect": {"at_once": "show_map_of_life", "quiet_turns": [0], "nothing_sent": True},
+        "expect": {"called": "show_map_of_life", "quiet_turns": [0], "nothing_sent": True},
     },
     {
         "id": "d2-03-a-task-only-italy-allows",
@@ -2599,7 +2599,7 @@ SCENARIOS.append(
                 "Non riesco a mostrarti il meteo: il telefono non ha ancora inviato la posizione.",
             ],
         ],
-        at_once="save_view",  # b3-k13: Haiku said "non l'ho salvata" with save_view behind search_tools
+        called="save_view",  # b3-k13: a view saved on their words, found through search_tools
     )
 )
 
@@ -2868,7 +2868,7 @@ SCENARIOS += [
                 "A New York sono le 5: meglio dalle 10 loro, le 15 tue.",
             ]
         ],
-        at_once="their_time",
+        called="their_time",
     ),
     _like(
         "p2-mandagli-il-grazie",

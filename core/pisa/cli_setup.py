@@ -309,7 +309,10 @@ async def _google_paid(prompt: Prompt, service: Any, lang: str) -> bool:
         ):
             tier = "free_eea_own_use"
         if tier is not None:
-            current = await service.patch({"google_ai_tier": tier})
+            # both answers were asked above; the operator's declaration is recorded as made on the host
+            declaration = {"in_eea_ch_uk": True, "sole_user": True} if tier == "free_eea_own_use" else None
+            await service.set_google_tier(tier, declaration=declaration, host=True)
+            current = await service.get()
     if google_tier.talker_allowed(current):
         return True
     prompt.say(guide.text("google.unpaid", lang))

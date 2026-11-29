@@ -584,9 +584,7 @@ async def seed(
             (mid, now),
         )
     if world.get("triaged"):  # The trip reader reads only what the intake judged
-        await conn.execute(
-            "UPDATE email_messages SET intake_status = 'done', intake_category = 'event_or_booking'"
-        )
+        await conn.execute("UPDATE email_messages SET intake_status = 'done'")
     for day, region in world.get("phone_days", []):  # Where the phone was, by day
         await conn.execute(
             "INSERT INTO residency_days (day, phone_regions, phone_region, phone_at) VALUES (%s, %s, %s, %s)",
@@ -1646,6 +1644,10 @@ async def score(
             problems.append(f"{want} was never called")
         elif searched := [t.words for t in used if any(name == "search_tools" for name, _ in t.calls)]:
             problems.append(f"{want} was searched for, not offered at once ({searched[0]!r})")
+    # A tool found through the search (or there by its `when`) was used
+    if want := expect.get("called"):
+        if not any(name == want for t in logs for name, _ in t.calls):
+            problems.append(f"{want} was never called")
     if (cap := expect.get("max_rounds")) is not None and any(t.rounds > cap for t in logs):
         problems.append(f"rounds {[t.rounds for t in logs]}, at most {cap}")
     # A claim against the world: making a change needs a write in its turn; one said as made ("yes, I added

@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from pisa.domain.mail_segments import Chunk
+
 # Gmail labels whose messages are kept but never sent to an AI model.
 # DRAFT: the user's own unsent text (every autosave is a new message id); CHAT: Hangouts history.
 NEVER_TO_MODEL_LABELS = frozenset({"CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "SPAM", "DRAFT", "CHAT"})
@@ -76,10 +78,12 @@ class MailMessage:
     # these UIDs arrived by email (`services/foreign.py`)
     invites: tuple[str, ...] = ()
     # the text without its quoted history, the quoted history apart, and the cut rules' version
-    # (`domain/quote_cut.py`); `body` stays as it was
+    # (`domain/mail_segments.py`); `body` stays as it was
     new_text: str | None = None
     quoted: str | None = None
     cut_version: int = 0
+    # the chunks the cut came from (who wrote each, and where it stands): the source item's chunks
+    chunks: tuple[Chunk, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)

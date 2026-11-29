@@ -586,19 +586,15 @@ RELAY_ANSWERS = json.loads((data_root() / "fixtures" / "pairing" / "vectors.json
 ]
 OUTCOMES = {"sent": "sent", "log": "failed", "delete_registration": "token_invalid",
             "drop_activity_token": "activity_invalid"}  # fmt: skip
-# The vectors (CONTRACT-2 §9) allow a relay to answer 404 for a gone handle; Pisa's relay never does
-# (`relay/pisa_relay/app.py`: 410 only), so a 404 is a mistyped relay URL or a proxy: logged, never "gone".
-SERVER_READS = {404: "log"}
 
 
 @pytest.mark.parametrize("row", RELAY_ANSWERS, ids=lambda r: f"{r['status']}-{r['type']}")
 def test_every_relay_answer_of_the_contract(
     db: psycopg.Connection, secrets_key: str, relayed: dict[str, Any], row: dict[str, Any]
 ) -> None:
-    """The vectors' `relay.answers`: only 410 deletes the registration (404 too in the vectors: see
-    SERVER_READS); 422 to a Live Activity push is that activity's token alone (the Live Activity service then
-    drops it); anything else is logged."""
-    row = row | {"action": SERVER_READS.get(row["status"], row["action"])}
+    """The vectors' `relay.answers`: only 410 deletes the registration (a 404 is a mistyped relay URL or a
+    proxy: logged); 422 to a Live Activity push is that activity's token alone (the Live Activity service
+    then drops it); anything else is logged."""
     relayed["relay"].answer = row["status"]
     activity = {
         "token": "cd" * 32,

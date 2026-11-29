@@ -22,13 +22,14 @@ from pydantic_ai import Agent
 from pisa.brain.present_tools import Presenter
 from pisa.brain.profile_tools import ProfileTurn
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import block, current
 from pisa.domain import flight_claims as fc
 from pisa.domain import money_back as rules
 from pisa.domain import money_links as links
 from pisa.domain.errors import PisaError
 from pisa.domain.sheet import SheetData
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.domain.trips import local_text
 from pisa.ports.money import MoneyData
 
@@ -74,7 +75,7 @@ def add_money_tools(
         ack = await p.show(tool, "sheet", object_id, data["title"], "take", data=data)
         return " " + (ack if isinstance(ack, str) else ack.text())
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def money_back() -> str:
         """What may come back to the user, from their email: flight claims (EU261 compensation, a US refund),
         refunds promised and late, subscriptions to look at (paid twice, unused, price up), Italian bills to
@@ -121,13 +122,13 @@ def add_money_tools(
         )
         return f"{found}\nSay any sum as Pisa's count, not advice: «{fc.not_advice(lang())}»"
 
-    @offer(agent)
+    @tool(agent, "proposal", output=TEXT)
     @purposeful("propose")
     async def flight_claim(flight: str | None = None) -> str:
         """Prepare the claim for a disrupted flight of theirs: when they say what happened ("il volo AZ5287 ha
         fatto 4 ore di ritardo", "mi hanno cancellato il volo di ieri") or asks for the claim Pisa found
         ("prepara
-        il reclamo per il volo"). Pisa reads what happened from HIS words this turn; the sum is the law's
+        il reclamo per il volo"). Pisa reads what happened from THEIR words this turn; the sum is the law's
         (EU261: €250/400/600 by distance; a US cancellation: the fare back). On the phone: the letter, and
         buttons to the airline's site and the EU form. They send it; Pisa never does, and never says it's
         sent.
@@ -196,7 +197,7 @@ def add_money_tools(
             "the claim Pisa prepared",
         )
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def warranty_check(item: str) -> str:
         """Is something they bought still under warranty ("è ancora in garanzia la lavatrice?"): the EU legal
         guarantee, 2 years from delivery with the seller liable (in the first year the defect is presumed),
@@ -225,7 +226,7 @@ def add_money_tools(
         kind = "email" if any(w["source"] == "email" for w in found[:3]) else "action"
         return block(kind, "\n".join(lines), "their purchases and their legal guarantee")
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def keep_warranty(item: str, purchased_on: str, seller: str | None = None) -> str:
         """Keep something they bought, for its warranty, ONLY on their own words this turn ("ho comprato la
@@ -256,7 +257,7 @@ def add_money_tools(
             "the purchase Pisa kept",
         )
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def subscription_used(name: str, keep: bool = False) -> str:
         """Their word that they still use a subscription Pisa flagged ("Netflix lo uso ancora"); keep=true
@@ -276,7 +277,7 @@ def add_money_tools(
             "action", f"Noted: they use {sub['name']}" + (" and keeps it." if keep else "."), "noted"
         )
 
-    @offer(agent)
+    @tool(agent, "proposal", output=TEXT)
     @purposeful("propose")
     async def show_cancel_page(name: str) -> str:
         """Show the button to a subscription's own page to cancel it, with the steps ("come disdico Netflix?",
@@ -314,7 +315,7 @@ def add_money_tools(
             "how they cancel it",
         )
 
-    @offer(agent)
+    @tool(agent, "proposal", output=TEXT)
     @purposeful("propose")
     async def contest_bill(supplier: str | None = None) -> str:
         """Show the letter to contest an Italian utility bill Pisa flagged: consumption over 2 years old

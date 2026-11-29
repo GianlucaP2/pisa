@@ -1,0 +1,224 @@
+# The `refund_support` playbook: its states, the kinds of event it takes in, the rules that move it, the actions it
+# places, who it waits on, and what each state does to the user's life.
+schema = 1
+name = "refund_support"
+guideline = "A refund, a return or a complaint about something bought or sold."
+identity = "key"
+entity_kind = "case"
+stakes = "money"
+states = ["asked", "acknowledged", "info_requested", "granted", "refused"]
+
+[terminal]
+granted = "done"
+refused = "cancelled"
+
+[[start]]
+event = "refund_requested"
+
+[kinds.refund_requested]
+act = "request"
+author = "any"
+refers_to = "optional"
+category = "notification"
+guideline = "A refund or a return is asked for, or the shop records that it was."
+[[kinds.refund_requested.examples]]
+lang = "fr"
+text = "Je demande le remboursement de cet achat."
+[[kinds.refund_requested.examples]]
+lang = "es"
+text = "Hemos registrado tu solicitud de devolución."
+[[kinds.refund_requested.examples]]
+lang = "en"
+text = "How do refunds work with you?"
+not = true
+
+[kinds.acknowledged]
+act = "accept"
+author = "any"
+refers_to = "required"
+category = "info"
+guideline = "The other side confirms the matter is received or settled. Thanks for writing, or a greeting, is not this kind. In a mail the user wrote, their own \"received, thanks\" is `owner_replied`."
+[[kinds.acknowledged.examples]]
+lang = "it"
+text = "Ricevuto, per noi è tutto a posto."
+[[kinds.acknowledged.examples]]
+lang = "en"
+text = "That's everything we needed, thank you."
+[[kinds.acknowledged.examples]]
+lang = "pt"
+text = "Agradecemos o seu contacto."
+not = true
+
+[kinds.request_to_owner]
+act = "request"
+author = "counterpart"
+refers_to = "required"
+category = "action_required"
+request = "opens"
+request_if = "debtor_owner"
+guideline = "Someone other than the user asks the user for something: an answer, a document, a payment, a choice, an action. Indirect wording counts. Thanks, \"I'll wait for it\", or a general \"contact us any time\" asks nothing."
+[[kinds.request_to_owner.examples]]
+lang = "it"
+text = "Ci manca ancora la copia del documento d'identità."
+[[kinds.request_to_owner.examples]]
+lang = "fr"
+text = "Pourriez-vous nous indiquer la pointure souhaitée ?"
+[[kinds.request_to_owner.examples]]
+lang = "en"
+text = "kindly settle the balance before the 20th"
+[[kinds.request_to_owner.examples]]
+lang = "es"
+text = "Perfecto, quedo a la espera."
+not = true
+
+[kinds.refund_granted]
+act = "accept"
+author = "counterpart"
+refers_to = "required"
+category = "notification"
+guideline = "The shop says the refund is approved or has been paid. A refund it will examine or process later is `acknowledged`."
+[[kinds.refund_granted.examples]]
+lang = "es"
+text = "Hemos aprobado el reembolso de 24 €."
+[[kinds.refund_granted.examples]]
+lang = "fr"
+text = "Le remboursement a été effectué sur votre carte."
+[[kinds.refund_granted.examples]]
+lang = "en"
+text = "Your request will be reviewed within five working days."
+not = true
+
+[kinds.refund_refused]
+act = "refuse_or_cancel"
+author = "counterpart"
+refers_to = "required"
+category = "notification"
+guideline = "The shop says no to the refund."
+[[kinds.refund_refused.examples]]
+lang = "it"
+text = "Non possiamo accogliere la richiesta di rimborso."
+[[kinds.refund_refused.examples]]
+lang = "en"
+text = "This order isn't eligible for a refund."
+[[kinds.refund_refused.examples]]
+lang = "es"
+text = "Estamos revisando tu solicitud."
+not = true
+
+[kinds.owner_replied]
+act = "report_done"
+author = "owner"
+refers_to = "required"
+category = "info"
+request = "settles"
+request_if = "actor_owner"
+guideline = "The user answers what was asked, or sends what was asked for. Only in the user's own new text. In a message the user wrote, their \"received\" or \"that works\" is this kind. A promise to answer later is `owner_promise`."
+[[kinds.owner_replied.examples]]
+lang = "es"
+text = "El jueves a las 10 me viene bien."
+[[kinds.owner_replied.examples]]
+lang = "it"
+text = "In allegato trova il modulo firmato."
+[[kinds.owner_replied.examples]]
+lang = "en"
+text = "I'll get back to you on that next week."
+not = true
+
+[[rules]]
+event = "refund_requested"
+from = ["@new"]
+to = "asked"
+
+[[rules]]
+event = "acknowledged"
+from = ["asked", "info_requested"]
+to = "acknowledged"
+actor = "other"
+
+[[rules]]
+event = "request_to_owner"
+from = ["asked", "acknowledged"]
+to = "info_requested"
+actor = "other"
+
+[[rules]]
+event = "refund_granted"
+from = ["asked", "acknowledged", "info_requested"]
+to = "granted"
+
+[[rules]]
+event = "refund_refused"
+from = ["asked", "acknowledged", "info_requested"]
+to = "refused"
+
+[actions]
+send_info = { kind = "do", task = true }
+refund_arrived = { kind = "check", task = true }
+
+[[placements]]
+state = "info_requested"
+key = "send_info"
+source = "asked"
+when = "request_open"
+
+[[placements]]
+state = "granted"
+key = "refund_arrived"
+source = "playbook"
+after_days = 7
+
+[roles]
+merchant = {}
+
+[waiting]
+asked = "merchant"
+acknowledged = "merchant"
+info_requested = "merchant"
+
+[effects]
+asked = [
+  { kind = "people", key = "waiting_on_merchant" },
+]
+acknowledged = [
+  { kind = "people", key = "waiting_on_merchant" },
+  { kind = "time", key = "response_deadline" },
+]
+info_requested = [
+  { kind = "people", key = "merchant_waiting_on_owner", if_task = "send_info" },
+  { kind = "people", key = "waiting_on_merchant", unless_task = "send_info" },
+  { kind = "time", key = "response_deadline", unless_task = "send_info" },
+]
+granted = [
+  { kind = "money", key = "refund_incoming" },
+  { kind = "other_storylines", key = "dispute_closed" },
+]
+refused = [
+  { kind = "money", key = "refund_denied" },
+  { kind = "other_storylines", key = "dispute_closed" },
+]
+
+[labels.en]
+what = "refund case"
+states = { asked = "asked", acknowledged = "acknowledged", info_requested = "information requested", granted = "granted", refused = "refused" }
+roles = { merchant = "the shop" }
+[labels.en.actions.send_info]
+title = "Send the information they asked for"
+next = "send the information asked for"
+todo = "send the information asked for"
+[labels.en.actions.refund_arrived]
+title = "Check the refund has arrived"
+next = "check the refund arrived"
+todo = "check the refund arrived"
+
+[labels.it]
+what = "pratica di rimborso"
+states = { asked = "richiesto", acknowledged = "preso in carico", info_requested = "informazioni richieste", granted = "accolto", refused = "rifiutato" }
+roles = { merchant = "il negozio" }
+[labels.it.actions.send_info]
+title = "Inviare le informazioni richieste"
+next = "inviare le informazioni richieste"
+todo = "inviare le informazioni richieste"
+[labels.it.actions.refund_arrived]
+title = "Verificare che il rimborso sia arrivato"
+next = "verificare che il rimborso sia arrivato"
+todo = "verificare che il rimborso sia arrivato"

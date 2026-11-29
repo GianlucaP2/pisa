@@ -38,8 +38,8 @@ async def erase(
 ) -> dict[str, Any]:
     """Delete the family's rows older than `before` (in the background, batched). Needs a signature (a
     Face ID key's, or this device's own key `device-<its id>`): 403 `biometric_required` otherwise; a day
-    after today: 400 `validation_failed`. The same family and day while a job is queued or running: that
-    job, not a second."""
+    after tomorrow: 400 `validation_failed` (tomorrow reads as all of it, up to now). The same family and
+    day while a job is queued or running: that job, not a second."""
     await runtime.autopilot.keys.guard(
         "erase",
         rules.target(body.family, body.before),

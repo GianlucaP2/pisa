@@ -15,7 +15,6 @@ import pytest
 from pisa.connectors.sources import pec
 from pisa.domain import connectors as rules
 from pisa.domain import obligations as radar
-from pisa.domain import tool_choice
 from tests.conftest import dsn, pair
 from tests.phone_signing import device_headers, register
 from tests.test_connectors import (
@@ -353,28 +352,6 @@ def test_a_missing_car_date_closes_when_the_vault_has_it_or_there_is_no_car(clie
     db.execute("UPDATE connectors SET last_sync_at = NULL WHERE id = 'admin_calendar'")
     tick(client)
     assert db.execute(missing).fetchall() == []
-
-
-@pytest.mark.parametrize(
-    ("words", "tool"),
-    [
-        ("come ho dormito stanotte?", "health_summary"), ("quanti passi ho fatto ieri?", "health_summary"),
-        ("quanto ho speso questa settimana?", "money_recent"), ("movimenti del conto", "money_recent"),
-        ("quando scade il bollo?", "obligations"), ("scadenze fiscali di dicembre", "obligations"),
-        ("ho scadenze questo mese?", "obligations"), ("che scadenze ho oggi?", "obligations"),
-        ("le mie scadenze della settimana", "obligations"),
-    ],
-)  # fmt: skip
-def test_his_words_offer_the_tool_at_once(words: str, tool: str) -> None:
-    assert tool in tool_choice.tools_for(words)
-
-
-@pytest.mark.parametrize(
-    "words",
-    ["ho sonno", "revisione del contratto", "movimenti di stretching", "bonifico da fare a Marco"],
-)  # fmt: skip
-def test_words_that_aren_t_about_them_offer_nothing(words: str) -> None:
-    assert not tool_choice.tools_for(words) & {"health_summary", "money_recent", "obligations"}
 
 
 def test_the_mail_radar_follows_google(client, db, phone) -> None:  # type: ignore[no-untyped-def]

@@ -97,6 +97,11 @@ what to draw for each, in the guide's [Events](../docs-site/build-a-client/event
 | `data_erase` | Deleting your data | `/v1/data/erase*`, `/v1/settings/messages_retention/preview` |
 | `watch` | A watch's questions | `/v1/dossier*` |
 | `companion` | Glasses and earbuds | none (on `/v2/live`) |
+| `notices` | What waits to reach the user, listed and cancelled (contract 2.6) | `GET /v1/notices`, `DELETE /v1/notices/{id}` |
+| `forse` | The lane of what Pisa is not sure enough of to act on: four answers, an undo, the sender rule it can make (contract 2.6) | `GET /v1/forse`, `GET /v1/forse/{id}`, `POST /v1/forse/{id}/answer`, `POST /v1/forse/{id}/undo`, `DELETE /v1/forse/rules/{id}` |
+| `evidence` | The words a task rests on, with their author and source, and the tier, AI marker and storyline on a task (contract 2.6) | `GET /v1/tasks/{id}/evidence`, `tier`, `ai`, `storyline`, `evidence_count` on `Task` |
+| `storylines` | The storylines Pisa follows, read only (contract 2.6) | `GET /v1/storylines`, `GET /v1/storylines/{id}` |
+| `ai.google_tier` | The Google AI tier as a signed declaration (contract 2.6) | `GET`/`PUT /v1/ai/google-tier` |
 
 A listed feature says the server implements it; some still need a provider key, a connector or a client that
 does its part (for example `places` needs a maps provider, and `health` a client that reads Apple Health). The

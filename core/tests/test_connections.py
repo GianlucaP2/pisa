@@ -35,7 +35,7 @@ NOW = datetime(2026, 10, 21, 10, 0, tzinfo=UTC)
 GOOGLE_KEY = google_api_key("-test-conn-7788")  # fake, built at run time
 ENTRY_KEYS = {
     "id", "kind", "category", "name", "provider", "state", "paid", "paid_ack", "needs_paid_ack",
-    "month_spent_cents", "data_out", "docs", "actions", "key_last4", "slots", "setup", "free_tier",
+    "month_spent_cents", "data_out", "docs", "actions", "key_last4", "slots", "setup", "free_tier", "tier",
 }  # fmt: skip
 NEEDS_ACK_SEARCH = (
     "No provider for place search is ready: Google Maps costs money and waits for your OK of its monthly cap "

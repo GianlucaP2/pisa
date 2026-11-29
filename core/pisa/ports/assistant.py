@@ -3,6 +3,7 @@
 from datetime import date, datetime
 from typing import Any, Protocol
 
+from pisa.domain.chat_turn import ChatEvent
 from pisa.domain.mail import EmailHit
 from pisa.domain.quarantine import Fields
 from pisa.domain.tasks import Task
@@ -81,10 +82,10 @@ class AssistantData(Protocol):
         address (the line's values are registered with the mail as their source)."""
         ...
 
-    async def storyline_progress(self, ref: str, kind: str, quote: str, words: str, turn: str) -> str:
+    async def storyline_progress(self, event: ChatEvent, words: str, turn: str) -> str:
         """The user's own word on a storyline ("ho già spedito"): records the event their words say, or says
-        why not (`services/storyline_chat`). `ref`: a card's ref or the storyline's key; `words`: what the
-        user said this turn; `turn`: the chat turn's reference."""
+        why not (`services/storyline_chat`). `event`: the event's fields (`refers_to`: a card's ref or the
+        storyline's key); `words`: what the user said this turn; `turn`: the chat turn's reference."""
         ...
 
     async def email_text(self, ref: str) -> tuple[EmailHit, str] | None:
@@ -149,7 +150,7 @@ class AssistantData(Protocol):
         """A follow-up as stored: {what, condition, due_at, place}; None when it is gone."""
         ...
 
-    async def reaches(self, promise_id: str) -> bool:
+    async def reaches(self, ref: str, *, task: bool = False) -> bool:
         """The timed reminder will reach the user at its time (a push path, or the phone's own notifications
         working with it in their schedule); False: they'll see it when they open the app."""
         ...

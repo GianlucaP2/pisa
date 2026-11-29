@@ -248,6 +248,45 @@ def test_the_spoken_card_says_who_what_when_how_much_and_what_cant_be_undone() -
     )
 
 
+def test_a_card_read_aloud_names_the_source_of_a_field_marked_outside() -> None:
+    from pisa.domain import provenance
+
+    payload = {
+        "calendar_id": "primary",
+        "body": {
+            "summary": "Ritiro",
+            "start": {"dateTime": "2026-11-12T10:00:00+01:00"},
+            "location": "Sala riunioni B",
+        },
+    }
+    entries = provenance.build(
+        "calendar_create",
+        payload,
+        lambda path, _v: provenance.plain(
+            provenance.mark("outside", "Marco Rossi")
+            if path.path == "body.start"
+            else provenance.mark("records" if path.cls == "C" else "pisa")
+        ),
+    )
+    outside = tuple(provenance.outside_values("calendar_create", payload, entries))
+    assert outside == (("date", "Marco Rossi"),)
+    action = yescard.of("calendar_create", payload, [], outside)
+    assert "La data viene da Marco Rossi" in yescard.spoken(action, "Aggiungo «Ritiro»?", "it-IT")
+    assert "The date comes from Marco Rossi" in yescard.spoken(action, "Add «Ritiro»?", "en-US")
+    assert "viene da" not in yescard.spoken(yescard.of("calendar_create", payload, []), "Aggiungo?", "it-IT")
+
+
+def test_the_hash_of_a_card_is_its_payload_and_never_the_marks() -> None:
+    """The marks are the server's own, written once (`field_provenance`); the digest stays the contract's."""
+    from pisa.domain import approvals
+
+    payload = {"title": "Ritiro", "when": "gio 12 nov 10:00"}
+    plain = yescard.of("calendar_create", payload, [])
+    marked = yescard.of("calendar_create", payload, [], (("date", "Marco Rossi"),))
+    assert plain.hash == marked.hash == approvals.approval_digest("calendar_create", payload, [])
+    assert "outside" not in marked.payload
+
+
 def test_the_phone_card(client, db, google, auth) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
     thread(google, db)
     actions = client.app.state.runtime.actions

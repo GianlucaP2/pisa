@@ -14,11 +14,12 @@ from typing import Any, Literal
 from pydantic_ai import Agent
 
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import actions as action_rules
 from pisa.domain import results
 from pisa.domain.errors import PisaError
+from pisa.domain.tool_output import RESULT
 from pisa.ports.actions import ActionsData
 from pisa.ports.assistant import PlaceData
 
@@ -57,7 +58,17 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         except PisaError as err:
             return _refused(err)
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        tier="voice",
+        card=True,
+        own_line=True,
+        approval="calendar_create",
+        undo_minutes=1440,
+        changes=("add",),
+        output=RESULT,
+    )
     @purposeful(None)
     async def create_event(
         title: str,
@@ -104,7 +115,17 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
             )
         )
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        tier="voice",
+        card=True,
+        own_line=True,
+        approval="calendar_move",
+        undo_minutes=1440,
+        changes=("move",),
+        output=RESULT,
+    )
     @purposeful(None)
     async def move_event(
         event: str, start: str, day: str | None = None, owner_said: str | None = None
@@ -121,7 +142,17 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         """
         return await ask(actions.move_event(event, start, day, owner_said=owner_said))
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        tier="voice",
+        card=True,
+        own_line=True,
+        approval="calendar_cancel",
+        undo_minutes=1440,
+        changes=("remove",),
+        output=RESULT,
+    )
     @purposeful(None)
     async def cancel_event(event: str, day: str | None = None, owner_said: str | None = None) -> str:
         """Cancel one of the user's events ("cancella il pranzo"), or withdraw a proposal still waiting. Done
@@ -134,7 +165,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         """
         return await ask(actions.cancel_event(event, day, owner_said))
 
-    @offer(agent)
+    @tool(agent, "own_write", own_line=True, changes=("move", "add", "remove"), output=RESULT)
     @purposeful(None)
     async def answer_proposal(approval: str, yes: bool, owner_said: str) -> str:
         """The user's yes or no to ONE of the proposals Pisa asked in its last question, when they pick ("sì,
@@ -148,7 +179,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         """
         return await ask(actions.answer_proposal(approval, yes, owner_said))
 
-    @offer(agent)
+    @tool(agent, "own_write", card=True, drafted=True, output=RESULT)
     @purposeful(None)
     async def draft_reply(email: str, text: str) -> str:
         """Draft a reply to an email, in its thread ("rispondi a Claudio che la cover ce l'ho"): saved in
@@ -160,7 +191,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         """
         return await ask(actions.draft_reply(email, text))
 
-    @offer(agent)
+    @tool(agent, "own_write", card=True, drafted=True, output=RESULT)
     @purposeful(None)
     async def draft_email(to: str, subject: str, text: str) -> str:
         """Write a NEW email for the user ("prepara un'email per Marco…", "scrivi a…"): saved in Gmail,
@@ -174,7 +205,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         """
         return await ask(actions.draft_email(to, subject, text))
 
-    @offer(agent)
+    @tool(agent, "own_write", card=True, drafted=True, output=RESULT)
     @purposeful(None)
     async def edit_draft(
         text: str | None = None,
@@ -193,7 +224,16 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         """
         return await ask(actions.edit_draft(draft, text, add_recipient, remove_recipient))
 
-    @offer(agent)
+    @tool(
+        agent,
+        "outward",
+        card=True,
+        own_line=True,
+        own_rail=True,
+        approval="email_send",
+        changes=("send",),
+        output=RESULT,
+    )
     @purposeful(None)
     async def send_draft(draft: str | None = None) -> str:
         """Send Pisa's latest draft when the user says "mandala" / "send it" after hearing it read back (a
@@ -204,7 +244,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         """
         return await ask(actions.send_draft(draft))
 
-    @offer(agent)
+    @tool(agent, "own_write", tier="voice", own_line=True, changes=("move", "remove"), output=RESULT)
     @purposeful()
     async def undo_last_change() -> str:
         """Undo Pisa's last calendar change ("rimettilo com'era", "annulla", "undo", "put it back"), within 24
@@ -215,7 +255,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
 def _phone(
     agent: Agent[None, str], places: PlaceData | None, compose: SendToPhone | None, call: SendToPhone | None
 ) -> None:
-    @offer(agent)
+    @tool(agent, "own_write", changes=("send",), phone_act="pisa.compose", output=RESULT)
     @purposeful("propose")
     async def compose_message(to: str, text: str, app: Literal["whatsapp", "messages"] = "whatsapp") -> str:
         """Write a message for the user to send: the phone opens the app's compose screen with it; the user
@@ -245,7 +285,7 @@ def _phone(
             "the message Pisa prepared",
         )
 
-    @offer(agent)
+    @tool(agent, "outward", phone_act="pisa.call", output=RESULT)
     @purposeful("propose")
     async def call_place(place: str) -> str:
         """Dial a place from the map at once, after the user confirms. prepare_call (a button with the number

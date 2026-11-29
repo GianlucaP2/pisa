@@ -2,11 +2,12 @@
 
 - Promotions, social and spam (by Gmail label), mail Pisa sent itself, and the senders the user said never
   to make tasks from are never sent to a model: skipped.
-- Every other new message gets exactly ONE model call (`brain.mail_events`, slot intake.extract). It reads
-  the message's new text only (its quoted history is cut away), and answers with events and effects. Code
-  checks them (`domain.mail_events`) and `services.storylines` links them, replays the storyline through its
-  playbook, and projects the owner's pending actions as tasks. There is no triage, no extraction and no
-  summary call.
+- Every other new message gets exactly ONE model call (`brain.extraction`, slot intake.extract). It reads
+  the message's new text only (the chunks of origin `new` of its `source_item`: the quoted history is a
+  chunk of its own and is not read), and answers with events and effects. Code
+  checks them (`domain.gate`: structure only) and `services.storylines` links them, replays the storyline
+  through its playbook, and projects the owner's pending actions as tasks. There is no triage, no extraction
+  and no summary call.
 - Sent mail counts: the owner's own messages are read too (his reply moves a storyline: the shop owes the
   next move), and his own words never come back as a request to him.
 - Every model call goes through the gateway, so intake counts against the same caps. budget_exceeded (or a
@@ -14,7 +15,7 @@
   sync tries again, so nothing is silently skipped. The pause is logged and kept in
   app_settings['intake_paused'].
 - An answer still invalid after one retry marks that message `failed` (counted, logged) and intake moves on.
-- Re-processing a message never duplicates its events (`mail_event` is written once per message) or its
+- Re-processing a message never duplicates its events (`item_event` is written once per item) or its
   tasks (one per entity and intent).
 - The one-time re-triage (`retriage`) reads the open tasks the old intake made through the same path and
   writes PROPOSALS only: nothing closes or changes until the owner says yes (`storylines.accept_proposal`).
@@ -30,20 +31,22 @@ from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from pisa.brain.mail_events import MAX_OUTPUT_TOKENS, PROMPT, SLOT, EventsFailed, marked_chars, read_events
+from pisa.brain import extraction
+from pisa.brain.extraction import ExtractionFailed
 from pisa.brain.models.gateway import CallContext, ModelGateway
 from pisa.db.settings import delete_setting, get_setting, set_setting
-from pisa.domain import mail_events
+from pisa.domain import gate
 from pisa.domain.errors import PisaError
 from pisa.domain.mail import FREEMAIL_DOMAINS, NEVER_TO_MODEL_LABELS, may_go_to_model, person_sender
+from pisa.domain.mail_segments import cut_plain
 from pisa.domain.owner import Owner
-from pisa.domain.playbooks import mail_category
-from pisa.domain.quote_cut import cut_text
+from pisa.domain.playbooks import CATALOG, mail_category, outcome
 from pisa.domain.reasons import gist_said, said_reason, why_no_task
 from pisa.infra import locks
 from pisa.logging import get_logger
-from pisa.services import email_rules, storylines, things
-from pisa.services.storylines import Msg, OwnerContext
+from pisa.services import email_rules, open_list, source_items, storylines, things
+from pisa.services.mail_category import category_of, kinds_sql
+from pisa.services.storylines import Item, OwnerContext
 from pisa.services.tasks import TasksService
 
 __all__ = ["FREEMAIL_DOMAINS", "IntakeReport", "IntakeService", "email_view", "pisa_sent", "quiet_inbox"]
@@ -54,7 +57,6 @@ _PAUSING = frozenset(
 )
 INBOX_MAX = 50  # the quiet "From your email" list
 THREAD_MAX = 20  # a thread's messages the re-triage reads at most
-OWNER_SAID_MAX = 5  # the owner's earlier messages of a thread whose sentences guard against quote leakage
 _log = get_logger("pisa.intake")
 # what "a key" is called in `things` (the older link of an email to the tasks and events it is about)
 _THING_KIND = {
@@ -90,17 +92,26 @@ class RetriageReport:
     paused: str | None = None
 
 
-_ROW = (
-    "id, thread_id, from_name, from_address, subject, sent_at, labels, snippet, body, new_text, quoted, "
-    "owner_authored"
+# the text of an item's chunks of origin `new` (what the sender just wrote), NULL when there is none
+_NEW_TEXT = (
+    "(SELECT string_agg(c.text, E'\\n\\n' ORDER BY c.idx) FROM source_chunk c WHERE c.item_id = i.id "
+    "AND c.origin = 'new' AND c.text IS NOT NULL)"
 )
+# the mail with its item
+_ROW = (
+    "m.id, m.thread_id, m.from_name, m.from_address, m.subject, m.sent_at, m.labels, m.snippet, m.body, "
+    f"{_NEW_TEXT}, m.owner_authored, i.id::text"
+)
+_FROM = "FROM email_messages m JOIN source_item i ON i.source = 'mail' AND i.source_ref = m.id"
 
 
-def _msg(row: tuple[Any, ...]) -> tuple[Msg, str]:
-    """(the message as the linker reads it, the text the model reads: its new text, never its quote)."""
-    mid, thread, name, address, subject, sent_at, _labels, snippet, body, new_text, _quoted, authored = row
-    text = new_text if new_text is not None else (cut_text(body).new_text if body else snippet or "")
-    return Msg(mid, thread, name, address, subject or "", sent_at, bool(authored)), text.strip()
+def _msg(row: tuple[Any, ...]) -> tuple[Item, str]:
+    """(the item as the linker reads it, the text the model reads: its new text, never its quote)."""
+    mid, thread, name, address, subject, sent_at, _labels, snippet, body, new_text, authored, item = row
+    text = new_text if new_text is not None else (cut_plain(body).new_text if body else snippet or "")
+    return Item(
+        item, "mail", mid, thread, name, address, subject or "", sent_at, bool(authored)
+    ), text.strip()
 
 
 class IntakeService:
@@ -143,8 +154,8 @@ class IntakeService:
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    f"SELECT {_ROW} FROM email_messages WHERE intake_status = 'pending' "  # noqa: S608
-                    "ORDER BY sent_at, id LIMIT %s",
+                    f"SELECT {_ROW} {_FROM} WHERE m.intake_status = 'pending' "
+                    "ORDER BY m.sent_at, m.id LIMIT %s",
                     (limit,),
                 )
             ).fetchall()
@@ -174,33 +185,33 @@ class IntakeService:
         msg, text = _msg(row)
         labels = tuple(row[6])
         if not may_go_to_model(labels):
-            await self._finish(msg.id, "skipped", "promo_or_spam")
+            await self._finish(msg.ref, "skipped")
             report.skipped += 1
             return
         async with self._pool.connection() as conn:
-            if await pisa_sent(conn, msg.id):
+            if await pisa_sent(conn, msg.ref):
                 # RAIL: a mail Pisa sent (on their yes) is Pisa's own words: no events, never a task or a
                 # closing
-                await self._finish(msg.id, "skipped", "pisa_sent")
+                await self._finish(msg.ref, "skipped")
                 report.skipped += 1
                 return
             senders, kinds = await email_rules.rules(conn)
         if msg.from_address and msg.from_address.strip().lower() in senders:
             # RAIL: the user said never from this sender: not sent to a model, and (the rule first) a blocked
             # sender can never move a storyline
-            await self._finish(msg.id, "done", "rule_sender")
+            await self._finish(msg.ref, "done")
             report.processed += 1
             return
         if not text:
-            await self._finish(msg.id, "done", "info")
+            await self._finish(msg.ref, "done")
             report.processed += 1
             return
         found = await self._read(msg, text)
-        if isinstance(found, EventsFailed):
-            await self._finish(msg.id, "failed", None, found.reason)
+        if isinstance(found, ExtractionFailed):
+            await self._finish(msg.ref, "failed", found.reason)
             report.failed += 1
-            report.failures.append(msg.id)
-            _log.warning("intake_message_failed", message_id=msg.id)
+            report.failures.append(msg.ref)
+            _log.warning("intake_message_failed", message_id=msg.ref)
             return
         category = mail_category([e.kind for e in found.events])
         automated = not msg.owner_authored and not person_sender(
@@ -209,7 +220,7 @@ class IntakeService:
         if automated and category in kinds:
             # Kind rules are for what systems send: a person's "pay the F24 by the 16th" is never hidden by a
             # "never bills" tap on a utility's email.
-            await self._finish(msg.id, "done", "rule_kind")
+            await self._finish(msg.ref, "done")
             report.processed += 1
             return
         now = self._clock()
@@ -220,7 +231,7 @@ class IntakeService:
                 {"kind": _THING_KIND.get(k.kind, "reference"), "value": k.verbatim} for k in found.keys
             ]:
                 thing = await things.link_email(
-                    conn, message_id=msg.id, thread_id=msg.thread_id, keys=keys,
+                    conn, message_id=msg.ref, thread_id=msg.thread_id, keys=keys,
                     subject=msg.subject, gist=None,
                     now=now, sender=msg.from_address,
                 )  # fmt: skip
@@ -228,60 +239,86 @@ class IntakeService:
                     for task_id in out.task_ids:
                         await things.link_task(conn, thing, task_id, now)
             await conn.execute(
-                "UPDATE email_messages SET intake_status = 'done', intake_category = %s, "
-                "intake_error = NULL, intake_at = %s WHERE id = %s",
-                (category, now, msg.id),
+                "UPDATE email_messages SET intake_status = 'done', intake_error = NULL, intake_at = %s "
+                "WHERE id = %s",
+                (now, msg.ref),
             )
         report.processed += 1
         report.tasks_created += out.tasks_created
         report.tasks_changed += out.tasks_changed
         report.proposals += out.proposals
 
-    async def _read(self, msg: Msg, text: str) -> mail_events.Understood | EventsFailed:
-        """The events call: ONE per message. The model reads the new text; code checks what comes back."""
-        now = self._clock()
+    async def _read(self, msg: Item, text: str) -> gate.Understood | ExtractionFailed:
+        """The extraction call: ONE per message. The model reads the item's chunks; code checks what comes
+        back."""
         async with self._pool.connection() as conn:
-            said = await _owner_said(conn, msg)
             replying = msg.owner_authored and await _others_wrote(conn, msg)
+            chunks = await _chunks(conn, msg.id)
+            opened = await open_list.build(
+                conn, item=msg.id, source=msg.source, thread=msg.thread_id, sent=msg.sent_at, text=text
+            )
+            trust = await _trust(conn, msg.id)
+        subject = [extraction.InChunk("s", *_subject_voice(msg, chunks), msg.subject)] if msg.subject else []
+        fitted = extraction.fit([*subject, *chunks])
+        nonce = extraction.new_nonce()
+        body = extraction.payload(
+            extraction.InItem(
+                msg.source,
+                msg.sent_at,
+                self._owner.tz,
+                "owner" if msg.owner_authored else "counterpart",
+                msg.from_name or "",
+                msg.from_address or "",
+                trust,
+                "s" if subject else "",
+            ),
+            fitted.chunks,
+            open_=opened.entries,
+            nonce=nonce,
+        )
+        message = extraction.user_message(body, nonce)
+        sent_ids = [c.id for c in fitted.chunks]
+        rendered = extraction.render(CATALOG)
 
         async def call(ctx: CallContext) -> Any:
-            output, usage = await read_events(
-                ctx.model,
-                subject=msg.subject,
-                sender=f"{msg.from_name} <{msg.from_address}>" if msg.from_address else None,
-                sent_at=msg.sent_at,
-                text=text,
-                owner_wrote=msg.owner_authored,
-                now=now,
-                tz=self._owner.tz,
-            )
+            output, usage = await extraction.read(ctx.model, CATALOG, rendered, message, sent_ids)
             ctx.usage.update(usage)
             return output
 
-        raw = await self._gateway.run(
-            SLOT,
+        got = await self._gateway.run(
+            extraction.SLOT,
             call,
-            prompt_chars=len(PROMPT) + marked_chars(msg.subject, text),
-            max_output_tokens=MAX_OUTPUT_TOKENS,
+            prompt_chars=extraction.stable_chars(rendered, message),
+            max_output_tokens=extraction.MAX_OUTPUT_TOKENS,
         )
-        if isinstance(raw, EventsFailed):
-            return raw
-        return mail_events.validate(
-            raw, text=text, subject=msg.subject, owner_authored=msg.owner_authored, owner_said=said,
-            replying=replying,
-        )  # fmt: skip
+        if isinstance(got, ExtractionFailed):
+            return got
+        async with self._pool.connection() as conn:
+            await source_items.set_labels(
+                conn, msg.id, [(int(x.id[1:]), x.label, x.origin) for x in got.labels if x.id != "s"]
+            )
+        slots = {e.id: gate.Slot(opened.storylines[e.id], e.playbook, e.keys) for e in opened.entries}
+        seen = gate.Seen(msg.owner_authored, msg.sent_at, self._owner.tz, msg.from_address or "", replying)
+        found = gate.check(seen, fitted.chunks, slots, got)
+        if found.counts or found.unresolved:
+            _log.info(
+                "intake_gate",
+                message_id=msg.ref,
+                refused=found.counts,
+                dates=found.unresolved,
+                quotes=found.rejected_codes(),
+            )
+        return found
 
     async def _owner_context(self, conn: AsyncConnection) -> OwnerContext:
         return await storylines.owner_context(conn, self._owner)
 
-    async def _finish(
-        self, message_id: str, status: str, category: str | None, error: str | None = None
-    ) -> None:
+    async def _finish(self, message_id: str, status: str, error: str | None = None) -> None:
         async with self._pool.connection() as conn:
             await conn.execute(
-                "UPDATE email_messages SET intake_status = %s, intake_category = %s, intake_error = %s, "
-                "intake_at = %s WHERE id = %s",
-                (status, category, error, self._clock(), message_id),
+                "UPDATE email_messages SET intake_status = %s, intake_error = %s, intake_at = %s "
+                "WHERE id = %s",
+                (status, error, self._clock(), message_id),
             )
 
     # --- the user's rules and the quiet list ---------------------------------------------------------------
@@ -305,14 +342,14 @@ class IntakeService:
             async with self._pool.connection() as conn:
                 row = await (
                     await conn.execute(
-                        "SELECT from_address, intake_category, intake_notice FROM email_messages "
-                        "WHERE id = %s",
+                        "SELECT from_address, " + kinds_sql("email_messages") + ", intake_notice "
+                        "FROM email_messages WHERE id = %s",
                         (task.source_ref,),
                     )
                 ).fetchone()
             value = None
             if row is not None:
-                value = row[0] if never == "sender" else email_rules.email_kind(row[1], row[2])
+                value = row[0] if never == "sender" else email_rules.email_kind(category_of(row[1]), row[2])
             if not value:
                 raise PisaError(
                     "validation_failed",
@@ -382,9 +419,8 @@ class IntakeService:
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    f"SELECT {_ROW} FROM email_messages m WHERE thread_id = %s AND NOT (labels && %s) "  # noqa: S608
-                    "AND NOT EXISTS (SELECT 1 FROM assertion a WHERE a.subject_kind = 'message' "
-                    "AND a.subject_id = m.id AND a.predicate = 'read') ORDER BY sent_at, id LIMIT %s",
+                    f"SELECT {_ROW} {_FROM} WHERE m.thread_id = %s AND NOT (m.labels && %s) "
+                    "AND i.read_at IS NULL ORDER BY m.sent_at, m.id LIMIT %s",
                     (thread_id, list(NEVER_TO_MODEL_LABELS), THREAD_MAX),
                 )
             ).fetchall()
@@ -394,7 +430,7 @@ class IntakeService:
             if not text or await self._skip(msg):
                 continue
             found = await self._read(msg, text)
-            if isinstance(found, EventsFailed):
+            if isinstance(found, ExtractionFailed):
                 continue
             async with self._pool.connection() as conn, conn.transaction():
                 owner = await self._owner_context(conn)
@@ -402,9 +438,9 @@ class IntakeService:
             read += 1
         return read
 
-    async def _skip(self, msg: Msg) -> bool:
+    async def _skip(self, msg: Item) -> bool:
         async with self._pool.connection() as conn:
-            if await pisa_sent(conn, msg.id):
+            if await pisa_sent(conn, msg.ref):
                 return True
             senders, _ = await email_rules.rules(conn)
         return bool(msg.from_address and msg.from_address.strip().lower() in senders)
@@ -416,8 +452,9 @@ class IntakeService:
         stands)."""
         row = await (
             await conn.execute(
-                "SELECT t.source_ref, s.id::text FROM tasks t LEFT JOIN storyline_event se ON "
-                "se.message_id = t.source_ref AND se.undone_at IS NULL LEFT JOIN storyline s ON "
+                "SELECT i.id::text, s.id::text FROM tasks t LEFT JOIN source_item i ON i.source = 'mail' "
+                "AND i.source_ref = t.source_ref LEFT JOIN storyline_event se ON "
+                "se.item_id = i.id AND se.undone_at IS NULL LEFT JOIN storyline s ON "
                 "s.id = se.storyline_id WHERE t.id = %s ORDER BY se.created_at LIMIT 1",
                 (uuid.UUID(task_id),),
             )
@@ -435,7 +472,7 @@ class IntakeService:
             rep, plan, _ = got
             if any(a.status == "task" for a in plan.actions):
                 return 0  # still the owner's move: nothing to propose
-            if rep.state in ("cancelled", "refused"):
+            if outcome(rep.playbook, rep.state) == "cancelled":
                 reason = "void"
             elif plan.waiting_on != "none":
                 reason = "waits"
@@ -455,7 +492,7 @@ class IntakeService:
             "INSERT INTO assertion (subject_kind, subject_id, predicate, value, valid_from, provenance, "
             "confidence, source, source_ref, quote) VALUES ('task', %s, 'proposed_change', %s, %s, "
             "'inferred', 0.6, 'mail', %s, %s)",
-            (task_id, Jsonb({"reason": reason, "storyline": storyline_id, "message": ref}), now, ref, quote),
+            (task_id, Jsonb({"reason": reason, "storyline": storyline_id, "item": ref}), now, ref, quote),
         )
         return 1
 
@@ -473,13 +510,15 @@ INBOX_CATEGORIES = (
 async def quiet_inbox(conn: AsyncConnection, lang: str, limit: int = INBOX_MAX) -> list[dict[str, Any]]:
     rows = await (
         await conn.execute(
-            "SELECT m.id, m.subject, m.from_name, m.from_address, m.sent_at, m.intake_category, "
-            "m.intake_notice, m.intake_reason FROM email_messages m WHERE m.intake_status = 'done' "
-            "AND m.intake_category = ANY(%s) AND NOT EXISTS (SELECT 1 FROM tasks t "
+            "SELECT m.id, m.subject, m.from_name, m.from_address, m.sent_at, "  # noqa: S608
+            + kinds_sql("m")
+            + ", m.intake_notice, m.intake_reason FROM email_messages m WHERE m.intake_status = 'done' "
+            "AND NOT EXISTS (SELECT 1 FROM tasks t "
             "WHERE t.source_kind = 'email' AND t.source_ref = m.id) ORDER BY m.sent_at DESC LIMIT %s",
-            (list(INBOX_CATEGORIES), limit),
+            (limit,),
         )
     ).fetchall()
+    blocked, _ = await email_rules.rules(conn)
     return [
         {
             "id": mid, "subject": subject or "", "sender": name or address or "",
@@ -487,7 +526,10 @@ async def quiet_inbox(conn: AsyncConnection, lang: str, limit: int = INBOX_MAX) 
             "kind": email_rules.email_kind(category, notice), "why": why_no_task(category, notice, lang),
             "detail": said_reason(reason, category, notice, lang),
         }
-        for mid, subject, name, address, sent_at, category, notice, reason in rows
+        for mid, subject, name, address, sent_at, category, notice, reason in (
+            (r[0], r[1], r[2], r[3], r[4], category_of(r[5], r[3], frozenset(blocked)), r[6], r[7])
+            for r in rows
+        )
     ]  # fmt: skip
 
 
@@ -497,9 +539,11 @@ async def email_view(conn: AsyncConnection, message_id: str, lang: str) -> dict[
     or the task it became. Never its body; never spam or promotions."""
     row = await (
         await conn.execute(
-            "SELECT m.id, m.subject, m.from_name, m.from_address, m.sent_at, m.intake_category, "
-            "m.intake_notice, m.intake_reason, coalesce(m.intake_gist->>'what', (SELECT e.quote FROM "
-            "mail_event e WHERE e.message_id = m.id ORDER BY e.created_at LIMIT 1)), "
+            "SELECT m.id, m.subject, m.from_name, m.from_address, m.sent_at, "  # noqa: S608
+            + kinds_sql("m")
+            + ", m.intake_notice, m.intake_reason, coalesce(m.intake_gist->>'what', (SELECT e.quote FROM "
+            "item_event e JOIN source_item si ON si.id = e.item_id WHERE si.source = 'mail' "
+            "AND si.source_ref = m.id ORDER BY e.created_at LIMIT 1)), "
             "(SELECT t.id::text FROM tasks t WHERE t.source_kind = 'email' AND t.source_ref = m.id "
             "AND t.status <> 'deleted' ORDER BY t.created_at LIMIT 1) "
             "FROM email_messages m WHERE m.id = %s AND NOT (m.labels && %s)",
@@ -508,7 +552,9 @@ async def email_view(conn: AsyncConnection, message_id: str, lang: str) -> dict[
     ).fetchone()
     if row is None:
         return None
-    mid, subject, name, address, sent_at, category, notice, reason, gist, task_id = row
+    mid, subject, name, address, sent_at, kinds, notice, reason, gist, task_id = row
+    blocked, _ = await email_rules.rules(conn)
+    category = category_of(kinds, address, frozenset(blocked))
     quiet = task_id is None and category in INBOX_CATEGORIES
     return {
         "id": mid, "subject": subject or "", "sender": name or address or "", "sender_address": address,
@@ -520,26 +566,13 @@ async def email_view(conn: AsyncConnection, message_id: str, lang: str) -> dict[
     }  # fmt: skip
 
 
-async def _owner_said(conn: AsyncConnection, msg: Msg) -> list[str]:
-    """The sentences the owner wrote earlier in this message's thread (his new text): whatever of them comes
-    back in a later message is never a request to him."""
-    rows = await (
-        await conn.execute(
-            "SELECT new_text FROM email_messages WHERE thread_id = %s AND owner_authored AND id <> %s "
-            "AND sent_at <= %s AND new_text IS NOT NULL ORDER BY sent_at DESC LIMIT %s",
-            (msg.thread_id, msg.id, msg.sent_at, OWNER_SAID_MAX),
-        )
-    ).fetchall()
-    return [s for (text,) in rows for s in mail_events.sentences(text)]
-
-
-async def _others_wrote(conn: AsyncConnection, msg: Msg) -> bool:
+async def _others_wrote(conn: AsyncConnection, msg: Item) -> bool:
     """Someone other than the owner wrote earlier in this message's thread: the owner's message is a reply."""
     row = await (
         await conn.execute(
             "SELECT 1 FROM email_messages WHERE thread_id = %s AND NOT owner_authored AND id <> %s "
             "AND sent_at <= %s LIMIT 1",
-            (msg.thread_id, msg.id, msg.sent_at),
+            (msg.thread_id, msg.ref, msg.sent_at),
         )
     ).fetchone()
     return row is not None
@@ -551,3 +584,30 @@ async def pisa_sent(conn: AsyncConnection, message_id: str) -> bool:
         await conn.execute("SELECT 1 FROM pisa_sent_mail WHERE gmail_message_id = %s", (message_id,))
     ).fetchone()
     return row is not None
+
+
+async def _chunks(conn: AsyncConnection, item: str) -> list[extraction.InChunk]:
+    """The item's chunks as the model reads them: new, quoted and forwarded ones with text (a signature is
+    read by nobody), numbered by their index."""
+    rows = await (
+        await conn.execute(
+            "SELECT idx, author, origin, text FROM source_chunk WHERE item_id = %s AND text IS NOT NULL "
+            "AND origin <> 'signature' ORDER BY idx",
+            (uuid.UUID(item),),
+        )
+    ).fetchall()
+    return [extraction.InChunk(f"c{i}", a, o, t) for i, a, o, t in rows]
+
+
+async def _trust(conn: AsyncConnection, item: str) -> str:
+    row = await (
+        await conn.execute("SELECT trust FROM source_item WHERE id = %s", (uuid.UUID(item),))
+    ).fetchone()
+    return row[0] if row else "unknown"
+
+
+def _subject_voice(msg: Item, chunks: list[extraction.InChunk]) -> tuple[str, str]:
+    """(author, origin) of the subject line. TEMPORARY: the store does not keep the subject as segment 0 yet
+    (V017-DESIGN 2.16 row 8), so it is sent as chunk `s`, written by the sender, new; the model may demote
+    it."""
+    return ("owner" if msg.owner_authored else "counterpart", "new")

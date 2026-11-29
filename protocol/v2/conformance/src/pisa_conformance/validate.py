@@ -22,6 +22,11 @@ A2UI_R2A = "https://a2ui.org/specification/v1_0/renderer_to_agent.json"
 CATALOG_PLACEHOLDER = "https://a2ui.org/specification/v1_0/catalog.json"
 
 
+if "date-time" not in jsonschema.FormatChecker().checkers:
+    # Without `rfc3339-validator` jsonschema silently accepts any "date-time", and the kit would pass bad frames.
+    raise ImportError("pisa-conformance needs rfc3339-validator (a declared dependency): reinstall the kit")
+
+
 def _load(p: Path) -> dict[str, Any]:
     return json.loads(p.read_text(encoding="utf-8"))
 

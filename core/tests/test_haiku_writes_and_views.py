@@ -16,7 +16,6 @@ import asyncio
 import inspect
 import re
 import textwrap
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -27,7 +26,6 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pisa.brain import receipts
 from pisa.domain import claims, effects, results
-from tests.owner import owner_at
 from tests.replay.scenarios import c, done
 
 CORE = Path(__file__).resolve().parents[1]
@@ -35,47 +33,14 @@ CORE = Path(__file__).resolve().parents[1]
 
 def _every_tool(without: frozenset[str] = frozenset()) -> list[str]:
     """Every tool Pisa's conversation agent offers, with every service it can have (stand-ins: nothing runs)
-    but the tool families named in `without` (`ToolFamilies` fields, None here)."""
-    from pisa.brain.conversation import TurnContext, build_agent
-    from pisa.brain.profile_tools import ProfileTurn
-    from pisa.brain.research_turn import ResearchTurn
+    but the tool families named in `without` (`ToolFamilies` fields, None here), and a turn that holds every
+    condition a tool can declare (`tests.routing_situations.EVERYTHING`: a course, a kept drawing...)."""
+    import dataclasses
 
-    seen: list[Any] = []
+    from tests.routing_situations import EVERYTHING, offered
 
-    def capture(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        seen.extend(info.function_tools)
-        return ModelResponse(parts=[TextPart(content="ok")])
-
-    s = MagicMock(timezone="Europe/Rome")
-    s.skill_names = AsyncMock(return_value=[])
-    s.paired = AsyncMock(return_value=False)
-    s.names = AsyncMock(return_value=[])
-
-    async def noop(_: Any) -> bool:
-        return True
-
-    async def kept(_: str) -> None:
-        return None
-
-    services: dict[str, Any] = dict(
-        data=s, places=s, actions=s, profile=s, views=s, trips=s, people=s, rituals=(s, s), autopilot=s,
-        handoffs=s, money=s, public=(s, s), world=s, explore=s, sources=s, loops=s, memoria=s, learn=s,
-        night=s, memory=s, settings=s,
-    )  # fmt: skip
-    services.update(dict.fromkeys(without))
-
-    async def app_action(target: str, ident: str | None) -> str:  # a client that picked `pisa.app`
-        return "ok"
-
-    agent = build_agent(
-        FunctionModel(capture), TurnContext(owner=owner_at(), clock=lambda: datetime.now(UTC), compose=noop,
-        call=noop, research=ResearchTurn(lang="it-IT", prompt_chars=0), decided=s, defer=False, team=kept,
-        app_action=app_action,
-        profile_turn=ProfileTurn(words="cosa dicono le fonti del corso?", lang="it-IT"),  # a turn about a course: Learn's
-        **services),
-    )  # fmt: skip
-    asyncio.run(agent.run("x"))
-    return sorted({t.name for t in seen})
+    with pytest.MonkeyPatch.context() as patch:
+        return sorted(offered(dataclasses.replace(EVERYTHING, without=tuple(sorted(without))), patch))
 
 
 def every_tool(without: frozenset[str] = frozenset()) -> list[str]:
@@ -92,7 +57,7 @@ def every_tool(without: frozenset[str] = frozenset()) -> list[str]:
 # The writes whose results Pisa builds itself (`results.done` / `needs_yes`); every other write gets the receipt.
 OWN_LINE = frozenset(
     {"create_event", "move_event", "cancel_event", "answer_proposal", "undo_last_change", "send_draft",
-     "add_task", "complete_task", "delete_task"}
+     "add_task", "complete_task", "delete_task", "run_plan"}
 )  # fmt: skip
 WRITE, PROPOSAL, READ = "write", "proposal", "read"
 # Every brain tool, by what it does. A write changes something of theirs (and says so); a proposal waits for their
@@ -377,17 +342,17 @@ def test_save_view_refuses_haiku_s_paths_and_names_the_real_ones(client, db) -> 
 
 
 def test_the_words_that_point_to_a_tool_and_its_hint() -> None:
+    from pisa.brain import routing_words
     from pisa.domain import people as people_rules
-    from pisa.domain import tool_choice
 
-    assert "save_view" in tool_choice.tools_for("salvala come meteo")
-    assert "their_time" in tool_choice.tools_for("posso chiamare mamma adesso?")
-    assert "their_time" in tool_choice.tools_for("che ore sono da Laura? posso chiamarla?")
-    assert "their_time" not in tool_choice.tools_for("posso chiamare un taxi?")
-    assert "their_time" not in tool_choice.tools_for("che ore sono qui?")
-    assert "note_hunch" in tool_choice.hints("stasera di nuovo sushi, che buono")
-    assert "their_time" in tool_choice.hints("posso chiamare mamma adesso?")
-    assert tool_choice.hints("metti la palestra alle 18") == ""
+    both = {"note_hunch", "their_time"}
+    assert "their_time" in routing_words.hints("posso chiamare mamma adesso?", both)
+    assert "their_time" in routing_words.hints("che ore sono da Laura? posso chiamarla?", both)
+    assert "their_time" not in routing_words.hints("posso chiamare un taxi?", both)
+    assert "their_time" not in routing_words.hints("che ore sono qui?", both)
+    assert "note_hunch" in routing_words.hints("stasera di nuovo sushi, che buono", both)
+    assert routing_words.hints("posso chiamare mamma adesso?", {"note_hunch"}) == ""  # the tool is not there
+    assert routing_words.hints("metti la palestra alle 18", both) == ""
     assert people_rules.answers_offer("sì, mandagli il grazie su WhatsApp")
     assert not people_rules.answers_offer("metti la palestra alle 18")
 
@@ -568,14 +533,14 @@ def test_a_null_or_an_empty_day_is_unknown_never_wrong() -> None:
 
 
 def test_their_time_only_for_a_person() -> None:
-    from pisa.domain import tool_choice
+    from pisa.brain import routing_words
 
     for words in ("posso chiamare il ristorante per prenotare?", "posso sentire la musica?", "posso chiamare l'Uber?",
                   "che ora è per la cena?", "posso chiamare un NCC?"):  # fmt: skip
-        assert "their_time" not in tool_choice.tools_for(words), words
+        assert "their_time" not in routing_words.hints(words, {"their_time"}), words
     for words in (
         "posso chiamare mamma adesso?",
         "che ore sono da Laura? posso chiamarla?",
         "can I call mom now?",
     ):
-        assert "their_time" in tool_choice.tools_for(words), words
+        assert "their_time" in routing_words.hints(words, {"their_time"}), words

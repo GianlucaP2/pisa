@@ -38,6 +38,7 @@ OVERRIDES: dict[str, dict[str, Any]] = {
     "person_dates": {"month": 3, "day": 7},
     "bank_transactions": {"currency": "EUR"},  # a connector's table
     "intentions": {"state": "open"},  # Only their mail's or their dictation's promises are proposed
+    "source_item": {"source": "mail"},  # a source's name is a shape, not a list
     "skill_vectors": {"embedding": "[" + ",".join(["0.1"] * 1024) + "]"},
 }
 _counter = iter(range(1, 10**9))

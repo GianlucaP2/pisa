@@ -55,3 +55,6 @@ class ConversationDeps:
     # what no maps or web provider can do yet on this install ("place search": no key set), each turn; None:
     # built alone, every one set up
     places_unset: Callable[[], Awaitable[list[str]]] | None = None
+    # the kinds of row that hold at least one (`domain.offers.ROWS`), read as each turn starts: the tools
+    # whose `when=` does not hold are not offered. None: built alone, no tool is held back by a condition
+    rows: Callable[[], Awaitable[frozenset[str]]] | None = None

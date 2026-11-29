@@ -116,8 +116,6 @@ def test_a_correction_under_another_title_withdraws_the_held_proposal(  # type: 
 
 
 def test_skills_load_reviewed_entries_and_name_only_pisa_s_tools() -> None:
-    import re
-
     from pisa.brain import skills
 
     found = skills.load()
@@ -129,11 +127,8 @@ def test_skills_load_reviewed_entries_and_name_only_pisa_s_tools() -> None:
     from pisa.domain.tools import REGISTRY
 
     names = set(REGISTRY)  # every tool the brain can offer (`@offer` refuses any other)
-    for path in sorted(skills.SKILLS_DIR.glob("*.md")):  # the front matter's `tools:` line
-        listed = re.search(r"^tools:(.*)$", path.read_text(encoding="utf-8"), re.MULTILINE)
-        line = listed.group(1).split("  #")[0] if listed else ""
-        named = {t.strip() for t in line.split(",") if t.strip()}
-        assert named <= names, (path.name, named - names)
+    for s in found:  # the `pisa.tools` of each skill
+        assert set(s.tools) <= names, (s.name, set(s.tools) - names)
 
 
 def test_skills_retrieval_by_words_the_night_pin_and_a_short_follow_up() -> None:

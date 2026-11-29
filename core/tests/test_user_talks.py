@@ -282,7 +282,8 @@ def test_8_his_yes_to_keep_it_is_his_words_from_the_message_before() -> None:
 
 
 def test_9_a_promise_to_the_team_is_a_claim_only_the_note_backs() -> None:
-    from pisa.domain import claims, talk, tool_choice
+    from pisa.brain import routing_words
+    from pisa.domain import claims, talk
 
     empty = claims.Record()
     noted = claims.Record(done=frozenset({claims.TEAM_TOOL}))
@@ -302,7 +303,7 @@ def test_9_a_promise_to_the_team_is_a_claim_only_the_note_backs() -> None:
         assert claims.team_claim(said) is None, said
     # their words that ask it offer the tool; their work team, a question or another person never do
     for words in ("segnalalo al team", "dillo agli sviluppatori", "proponilo al team di sviluppo, è un bug"):
-        assert talk.asks_team(words) and "tell_the_team" in tool_choice.tools_for(words), words
+        assert talk.asks_team(words) and "tell_the_team" in routing_words.tools_for(words), words
     for words in (
         "manda il report al team marketing",
         "puoi segnalarlo al team?",
@@ -395,15 +396,9 @@ def test_13_an_idea_is_near_where_he_is_and_never_a_place_to_sleep(client, db, c
 # --- #14: Pisa knows its own screen -------------------------------------------------------------------------
 
 
-def test_14_his_question_about_the_screen_offers_pisa_s_own_help() -> None:
-    from pisa.domain import app_help, tool_choice
+def test_14_pisa_describes_its_own_screen() -> None:
+    from pisa.domain import app_help
 
-    asked = ["che cosa fa il pulsante in alto a sinistra?", "a cosa serve l'onda?", "cos'è il cerchio blu?",
-             "what does the top left button do?"]  # fmt: skip
-    for words in asked:
-        assert app_help.asks(words) and "app_help" in tool_choice.tools_for(words), words
-    for words in ("metti la cena alle 20", "il pulsante dell'ascensore è rotto"):
-        assert "app_help" not in tool_choice.tools_for(words) or app_help.asks(words) is False, words
     text = app_help.text("it-IT")
     # the build 64+ layout: three tabs, the oval to talk, no drawer and no "Classico" look
     for part in (
@@ -417,8 +412,7 @@ def test_14_his_question_about_the_screen_offers_pisa_s_own_help() -> None:
         assert part in text, part
     for gone in ("menu laterale (", "Classico", "Essenziale", "In alto a sinistra"):
         assert gone not in text, gone
-    assert app_help.asks("a cosa serve l'ovale?") and app_help.asks("a cosa serve la scheda Oggi?")
-    assert len(text) < 2000 and len(app_help.text("en-US")) < 2000  # short: only on the turn that asks
+    assert len(text) < 2000 and len(app_help.text("en-US")) < 2000  # short: only read when app_help is called
 
 
 # --- #15: a voice with no credits rests for the day; the phone speaks; they are told once

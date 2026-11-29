@@ -14,7 +14,7 @@ from pydantic_ai import Agent
 
 from pisa.brain.present_tools import Presenter
 from pisa.brain.profile_tools import ProfileTurn
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import accountant as accountant_rules
 from pisa.domain import autonomy as autonomy_rules
@@ -23,6 +23,7 @@ from pisa.domain import vault as vault_rules
 from pisa.domain import views as view_rules
 from pisa.domain import wishes as wish_rules
 from pisa.domain.errors import PisaError
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.autopilot import AutopilotData
 
 DocKind = Literal[
@@ -76,7 +77,7 @@ def add_autopilot_tools(
     turn: ProfileTurn,
     screen: Callable[[], Presenter | None] = lambda: None,
 ) -> None:
-    @offer(agent)
+    @tool(agent, "own_write", tier="voice", output=RESULT)
     async def stop_everything() -> str:
         """Stop all of Pisa's own initiative at once, ONLY when the user's words this turn say so ("Pisa,
         ferma tutto", "stop everything"): follow-ups, scheduled pushes, planning, tasks from email, reminders
@@ -87,7 +88,7 @@ def add_autopilot_tools(
         await autopilot.stop(turn.lang)
         return _STOPPED
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     async def resume_everything() -> str:
         """Resume Pisa's own initiative after a stop, ONLY on the user's words this turn ("Pisa, riprendi",
         "resume")."""
@@ -99,7 +100,7 @@ def add_autopilot_tools(
         await autopilot.resume(turn.lang)
         return "Resumed: Pisa's own initiative is back. Say it in one line."
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     async def add_document(
         kind: DocKind,
         expires_on: str,
@@ -157,7 +158,7 @@ def add_autopilot_tools(
             )
         return line
 
-    @offer(agent)
+    @tool(agent, "own_write", when="has_rows:aire_asked", output=RESULT)
     async def note_aire(registered: bool) -> str:
         """The user said whether they are registered with AIRE (the registry of Italians abroad), naming it or
         answering Pisa's question about it: Pisa keeps it (it changes where they renew their documents). ONLY
@@ -177,7 +178,7 @@ def add_autopilot_tools(
         await autopilot.note_aire(said)
         return f"Kept: they are {'' if said else 'not '}registered with AIRE. Say it in a few words."
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def list_documents() -> str:
         """The user's documents in Pisa's vault, soonest expiry first ("che documenti scadono?")."""
         docs = await autopilot.documents()
@@ -192,7 +193,7 @@ def add_autopilot_tools(
         block = data_block("action", "\n".join(lines), what="the user's documents in Pisa's vault")
         return block.render()
 
-    @offer(agent)
+    @tool(agent, "read", outside="email", output=TEXT)
     async def list_bills(unpaid_only: bool = True) -> str:
         """The bills Pisa found in the user's email ("quali bollette devo pagare?"), newest first: who, how
         much, by when, paid or not. Read-only: you never pay ("la paghi tu").
@@ -214,7 +215,7 @@ def add_autopilot_tools(
         )
         return block.render()
 
-    @offer(agent)
+    @tool(agent, "own_write", when="has_rows:documents", output=RESULT)
     async def accountant_package(accountant: str, year: int | None = None) -> str:
         """ONLY on their own words this turn ("prepara i documenti per il commercialista"): Pisa lists the
         year's documents it holds (bills, receipts, the residency count, the vault) and drafts ONE email to
@@ -234,7 +235,7 @@ def add_autopilot_tools(
             year = None  # a year only as they said it
         return await autopilot.accountant_package(accountant, year, turn.lang)
 
-    @offer(agent)
+    @tool(agent, "own_write", when="has_rows:autonomy_proposal_pending", output=RESULT)
     async def accept_autonomy(
         type: Literal[
             "calendar_create", "calendar_move", "calendar_cancel", "task_done", "task_close", "email_draft"
@@ -256,7 +257,7 @@ def add_autopilot_tools(
             type, level, turn.words, outside=bool(current().outside()), lang=turn.lang
         )
 
-    @offer(agent)
+    @tool(agent, "own_write", when="has_rows:autonomy_raised", output=RESULT)
     async def ask_again(
         type: Literal["calendar_create", "calendar_move", "calendar_cancel", "task_done", "task_close",
                       "email_draft"],
@@ -287,7 +288,7 @@ def add_autopilot_tools(
         block = data_block("skill-names", ", ".join(names[:20]), what="the names of Pisa's skills")
         return f"Pisa's own skills (run_skill by name):\n{block.render()}"
 
-    @offer(agent)
+    @tool(agent, "proposal", output=TEXT)
     async def wish_skill(name: str, checks: list[CheckIn], recipe: SkillRecipeIn | None = None) -> str:
         """The user wished Pisa could do something new ("vorrei che tu potessi dirmi…", "I wish you could…"):
         make it a skill, ONLY from their own wish this turn. Write 2-5 checks from their sentence (data: what
@@ -320,7 +321,7 @@ def add_autopilot_tools(
         block = data_block(kind, wish_rules.lines_of(sheet) or name, what=f"what the trial of {name!r} read")
         return f"{said}\n{block.render()}" + await _show(screen, "wish_skill", name, sheet)
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def run_skill(name: str) -> str:
         """Run one of Pisa's own skills now by its name ("il treno", "meteo") and show its sheet."""
         found, sheet, dropped = await autopilot.run_skill(name)
@@ -333,7 +334,7 @@ def add_autopilot_tools(
         block = data_block(kind, lines or found, what=f"what Pisa's skill {found!r} read now")
         return block.render() + await _show(screen, "run_skill", found, sheet)
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     async def rename_skill(name: str, new_name: str) -> str:
         """Rename one of Pisa's skills, ONLY on their words this turn ("rinomina la skill meteo in tempo").
 
@@ -346,7 +347,7 @@ def add_autopilot_tools(
             return "Not renamed: the new name must be the user's own words this turn. Ask them for it."
         return await autopilot.rename_skill(name, new_name, turn.words, outside=bool(current().outside()))
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     async def schedule_skill(
         name: str, at: str, days: Literal["daily", "weekdays", "weekends"] = "daily"
     ) -> str:

@@ -23,12 +23,44 @@ def days(n: float) -> datetime:
     return NOW - timedelta(days=n)
 
 
-def message(db: psycopg.Connection, mid: str, fetched: datetime, thread: str = "t1") -> None:
+def message(db: psycopg.Connection, mid: str, fetched: datetime, thread: str = "t1") -> str:
+    """A stored mail and its item (two chunks, some stated facts), fetched at `fetched`. The item's id."""
     db.execute(
-        "INSERT INTO email_messages (id, thread_id, sent_at, body, new_text, quoted, snippet, fetched_at) "
-        "VALUES (%s, %s, %s, 'body text', 'new text', 'quoted text', 'a snippet', %s)",
+        "INSERT INTO email_messages (id, thread_id, sent_at, body, snippet, fetched_at) "
+        "VALUES (%s, %s, %s, 'body text', 'a snippet', %s)",
         (mid, thread, fetched, fetched),
     )
+    row = db.execute(
+        "INSERT INTO source_item (source, source_ref, thread_ref, occurred_at, recorded_at, purge_at, "
+        "structured) VALUES ('mail', %s, %s, %s, %s, %s, '{\"change\": \"created\"}') RETURNING id",
+        (mid, thread, fetched, fetched, fetched + timedelta(days=30)),
+    ).fetchone()
+    assert row is not None
+    for idx, (author, origin, text) in enumerate(
+        (("counterpart", "new", "new text"), ("unknown", "quoted", "quoted text"))
+    ):
+        db.execute(
+            "INSERT INTO source_chunk (item_id, idx, seg, author, origin, text, label) "
+            "VALUES (%s, %s, %s, %s, %s, %s, 'none')",
+            (row[0], idx, idx, author, origin, text),
+        )
+    return str(row[0])
+
+
+def chat_turn(db: psycopg.Connection, turn: str, recorded: datetime) -> str:
+    """A chat turn's item: one chunk, the owner's words."""
+    row = db.execute(
+        "INSERT INTO source_item (source, source_ref, occurred_at, recorded_at, purge_at, trust) "
+        "VALUES ('chat', %s, %s, %s, %s, 'owner') RETURNING id",
+        (turn, recorded, recorded, recorded + timedelta(days=30)),
+    ).fetchone()
+    assert row is not None
+    db.execute(
+        "INSERT INTO source_chunk (item_id, idx, seg, author, origin, text) VALUES (%s, 0, 0, 'owner', 'new', "  # noqa: E501
+        "'what they said')",
+        (row[0],),
+    )
+    return str(row[0])
 
 
 def task(db: psycopg.Connection, title: str, *, status: str = "open", closed: datetime | None = None,
@@ -68,11 +100,13 @@ def test_retention_purge(db: psycopg.Connection, app_settings: Any) -> None:
     # --- text: 31 days after the fetch it goes, 29 days it stays
     message(db, "old", days(31))
     message(db, "new", days(29))
+    chat = chat_turn(db, "turn-old", days(31))  # a chat turn is an item: its words go the same way
+    chat_turn(db, "turn-new", days(29))
     for mid, made in (("old", days(31)), ("new", days(29))):
         db.execute(
-            "INSERT INTO mail_event (id, message_id, kind, quote, created_at) "
-            "VALUES (gen_random_uuid(), %s, 'shipped', 'it shipped', %s)",
-            (mid, made),
+            "INSERT INTO item_event (item_id, kind, quote, when_expr, created_at) "
+            "SELECT i.id, 'shipped', 'it shipped', 'on monday', %s FROM source_item i WHERE i.source_ref = %s",  # noqa: E501
+            (made, mid),
         )
         db.execute(
             "INSERT INTO assertion (subject_kind, subject_id, predicate, valid_from, recorded_at, quote) "
@@ -108,18 +142,31 @@ def test_retention_purge(db: psycopg.Connection, app_settings: Any) -> None:
 
     counts = asyncio.run(maintenance.purge_mail(app_settings, NOW))
 
-    rows = dict(
-        db.execute(
-            "SELECT id, body IS NULL AND new_text IS NULL AND quoted IS NULL FROM email_messages"
-        ).fetchall()
-    )
+    rows = dict(db.execute("SELECT id, body IS NULL FROM email_messages").fetchall())
     assert rows == {"old": True, "new": False}
+    # the chunks lose their text and keep who wrote them, where, and the label the extraction gave
+    assert dict(
+        db.execute(
+            "SELECT i.source_ref, bool_and(c.text IS NULL) FROM source_chunk c JOIN source_item i "
+            "ON i.id = c.item_id GROUP BY i.source_ref"
+        ).fetchall()
+    ) == {"old": True, "new": False, "turn-old": True, "turn-new": False}
+    assert db.execute("SELECT author, origin, label FROM source_chunk WHERE item_id = %s ORDER BY idx", (chat,)  # noqa: E501
+                      ).fetchall() == [("owner", "new", None)]  # fmt: skip
+    assert db.execute("SELECT count(*) FROM source_chunk WHERE label = 'none'").fetchone() == (
+        4,
+    )  # labels stay
+    assert dict(db.execute("SELECT source_ref, structured IS NULL FROM source_item WHERE source = 'mail'"
+                           ).fetchall()) == {"old": True, "new": False}  # fmt: skip
+    assert count(db, "source_item") == 4  # the rows stay
     assert db.execute("SELECT snippet FROM email_messages WHERE id = 'old'").fetchone() == ("",)  # blanked
     assert db.execute("SELECT count(*) FROM email_messages").fetchone() == (2,)  # the rows stay
-    assert dict(db.execute("SELECT message_id, quote IS NULL FROM mail_event").fetchall()) == {
-        "old": True,
-        "new": False,
-    }
+    assert dict(
+        db.execute(
+            "SELECT i.source_ref, e.quote IS NULL AND e.when_expr IS NULL FROM item_event e "
+            "JOIN source_item i ON i.id = e.item_id"
+        ).fetchall()
+    ) == {"old": True, "new": False}
     assert dict(db.execute("SELECT subject_id, quote IS NULL FROM assertion").fetchall()) == {
         "old": True,
         "new": False,
@@ -129,10 +176,12 @@ def test_retention_purge(db: psycopg.Connection, app_settings: Any) -> None:
     assert kept == {"KEEP-OPEN", "KEEP-WAITING", "KEEP-CLOSED-RECENT", "KEEP-MIXED", "KEEP-NO-TASK-NEW"}
     assert count(db, "tasks") == tasks_before  # tasks stay
     assert counts["email_messages"] == 1 and counts["entity_key"] == 3
+    assert counts["source_chunk"] == 3 and counts["source_item"] == 1 and counts["item_event"] == 1
 
     # a second run changes nothing; a closed task's keys come back never
     assert asyncio.run(maintenance.purge_mail(app_settings, NOW)) | {} == {
-        "email_messages": 0, "mail_event": 0, "task_evidence": 0, "assertion": 0, "entity_key": 0,
+        "email_messages": 0, "source_chunk": 0, "source_item": 0, "item_event": 0, "task_evidence": 0,
+        "assertion": 0, "entity_key": 0,
     }  # fmt: skip
     # 26 days later the recent close has aged out too; a thing made 2 days ago is still under 30
     asyncio.run(maintenance.purge_mail(app_settings, NOW + timedelta(days=26)))
@@ -140,6 +189,23 @@ def test_retention_purge(db: psycopg.Connection, app_settings: Any) -> None:
         "KEEP-OPEN", "KEEP-WAITING", "KEEP-MIXED", "KEEP-NO-TASK-NEW"
     }  # fmt: skip
     assert count(db, "tasks") == tasks_before
+
+
+def test_retention_purge_blanks_subject_and_sender(db: psycopg.Connection, app_settings: Any) -> None:
+    # a message whose only text is its subject and its sender's name is still blanked 30 days on
+    for mid, made in (("old", days(31)), ("new", days(29))):
+        db.execute(
+            "INSERT INTO email_messages (id, thread_id, sent_at, subject, from_name, fetched_at) "
+            "VALUES (%s, 't1', %s, 'Your order', 'Shop Example', %s)",
+            (mid, made, made),
+        )
+
+    asyncio.run(maintenance.purge_mail(app_settings, NOW))
+
+    assert db.execute("SELECT id, subject, from_name FROM email_messages ORDER BY id").fetchall() == [
+        ("new", "Your order", "Shop Example"),
+        ("old", "", None),
+    ]  # the rows stay, with their ids and times
 
 
 def test_retention_purge_is_scheduled() -> None:
@@ -150,20 +216,20 @@ def test_retention_purge_is_scheduled() -> None:
 
 
 def test_disconnect_purge(db: psycopg.Connection, secrets_key: str, clock: Any) -> None:
-    message(db, "m1", days(1))
+    item = message(db, "m1", days(1))
+    chat_turn(db, "turn-1", days(1))  # his own words are his: a Google disconnect leaves them
     eid = entity(db, days(1), "AB-1042")
     other = entity(db, days(1), "MANUAL-1", source="owner")  # not from Gmail: stays
     tid = task(db, "Ship the parcel", entity=eid, state="waiting")
     db.execute("UPDATE tasks SET intent = 'ship', waiting_until = %s WHERE id = %s", (days(-2), tid))
     event = uuid.uuid4()
     db.execute(
-        "INSERT INTO mail_event (id, message_id, entity_id, kind, quote) "
-        "VALUES (%s, 'm1', %s, 'shipped', 'q')",
-        (event, eid),
+        "INSERT INTO item_event (id, item_id, entity_id, kind, quote) VALUES (%s, %s, %s, 'shipped', 'q')",
+        (event, item, eid),
     )
     db.execute(
-        "INSERT INTO task_evidence (task_id, message_id, mail_event_id, quote) VALUES (%s, 'm1', %s, 'q')",
-        (tid, event),
+        "INSERT INTO task_evidence (task_id, message_id, event_id, quote) VALUES (%s, %s, %s, 'q')",
+        (tid, item, event),
     )
     db.execute(
         "INSERT INTO owner_identity (account, alias) VALUES ('owner@example.org', 'dana@alias.example.net')"
@@ -184,7 +250,13 @@ def test_disconnect_purge(db: psycopg.Connection, secrets_key: str, clock: Any) 
     story = uuid.uuid4()
     db.execute("INSERT INTO storyline (id, kind, entity_id) VALUES (%s, 'sale', %s)", (story, eid))
     db.execute(
-        "INSERT INTO storyline_event (storyline_id, kind, message_id) VALUES (%s, 'sold', 'm1')", (story,)
+        "INSERT INTO storyline_event (storyline_id, kind, item_id, event_id) VALUES (%s, 'sold', %s, %s)",
+        (story, item, event),
+    )
+    db.execute(
+        "INSERT INTO storyline_change (storyline_id, item_id, event_id, kind, reason, decided_by) "
+        "VALUES (%s, %s, %s, 'opened', 'key_match', 'code')",
+        (story, item, event),
     )
 
     async def go() -> None:
@@ -192,9 +264,11 @@ def test_disconnect_purge(db: psycopg.Connection, secrets_key: str, clock: Any) 
             await google.disconnect()
 
     run(go)
-    for table in ("email_messages", "mail_event", "task_evidence", "owner_identity", "email_threads", "orgs",
-                  "life_edge", "storyline", "storyline_event"):  # fmt: skip
-        assert count(db, table) == 0, table
+    for table in ("email_messages", "source_chunk", "item_event", "task_evidence", "owner_identity",
+                  "email_threads", "orgs", "life_edge", "storyline", "storyline_event",
+                  "storyline_change"):  # fmt: skip
+        assert count(db, table) == (1 if table == "source_chunk" else 0), table  # the chat turn's chunk
+    assert db.execute("SELECT source FROM source_item").fetchall() == [("chat",)]
     assert {r[0] for r in db.execute("SELECT id FROM entity").fetchall()} == {
         other
     }  # only the Gmail-derived went
@@ -235,15 +309,15 @@ def test_profile_claims_erase(db: psycopg.Connection, app_settings: Any) -> None
     assert count(db, "profile_evidence") == 0  # its evidence went with it
 
 
-NEW_TABLES = ("owner_identity", "email_threads", "entity", "entity_key", "orgs", "mail_event",
-              "task_evidence",
-              "life_edge", "assertion", "storyline", "storyline_event")  # fmt: skip
+NEW_TABLES = ("owner_identity", "email_threads", "entity", "entity_key", "orgs", "source_item", "source_chunk",  # noqa: E501
+              "item_event", "task_evidence", "life_edge", "assertion", "storyline", "storyline_event",
+              "storyline_change")  # fmt: skip
 
 
 def test_every_new_table_has_an_erase_part(db: psycopg.Connection, app_settings: Any) -> None:
     parts = {p.table for parts in erase_rules.FAMILIES.values() for p in parts}
     # a table that cascades from a Part's table goes with it (the delete counts it as a child)
-    cascading = {"mail_event", "entity_key", "storyline_event"}
+    cascading = {"source_chunk", "item_event", "entity_key", "storyline_event", "storyline_change"}
     assert set(NEW_TABLES) - cascading <= parts and not cascading & parts and "profile_claims" in parts
     decade = datetime.now(UTC) - timedelta(days=3653)
     for table in NEW_TABLES:

@@ -152,7 +152,8 @@ def test_sealed_push(case):
 def test_relay_answers_and_422_for_a_dead_activity_token():
     got = {(a["status"], a["type"]): a["action"] for a in V["relay"]["answers"]}
     assert got[(422, "liveactivity")] == "drop_activity_token"  # the handle stays registered
-    assert got[(404, "alert")] == got[(410, "background")] == "delete_registration"  # the registration is gone
+    assert got[(410, "background")] == "delete_registration"  # the registration is gone
+    assert got[(404, "alert")] == "log"  # the PISA relay never answers 404: a mistyped URL or a proxy
     assert got[(422, "alert")] == "log" and got[(503, "liveactivity")] == "log" and got[(202, "alert")] == "sent"
     assert got[(413, "alert")] == "log"  # too large: log, never retry, never delete the registration (E1 R18)
     for a in V["relay"]["answers"]:

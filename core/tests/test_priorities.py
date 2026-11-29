@@ -3,7 +3,7 @@ the email (a gist in fixed fields, the keys copied verbatim), with hidden text o
 
 from typing import Any
 
-from tests.assistant_env import add_task, rome
+from tests.assistant_env import add_task, give_category, rome
 from tests.conftest import pair
 
 # --- the triage gives every email a priority and a reason ---------------------------------------------------
@@ -54,10 +54,11 @@ def test_the_low_priority_list_holds_low_tasks_and_the_emails_that_are_no_task(c
     add_task(db, "Spedire il pacco")
     db.execute(
         "INSERT INTO email_messages (id, thread_id, from_name, from_address, subject, sent_at, labels, "
-        "snippet, intake_status, intake_category, intake_reason, intake_priority) "
+        "snippet, intake_status, intake_reason, intake_priority) "
         "VALUES ('n1', 't1', 'GitHub', 'noreply@github.example', 'Build failed', now(), '{INBOX}', 'x', "
-        "'done', 'notification', 'CI.', 3)"
+        "'done', 'CI.', 3)"
     )
+    give_category(db, "n1", "notification")
     low = client.get("/v1/tasks", headers=auth, params={"priority": "low"}).json()
     assert [t["title"] for t in low["tasks"]] == ["Controllare i dati dell'account"]
     assert [e["subject"] for e in low["emails"]] == ["Build failed"]

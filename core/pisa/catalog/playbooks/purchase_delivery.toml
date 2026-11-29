@@ -1,0 +1,232 @@
+# The `purchase_delivery` playbook: its states, the kinds of event it takes in, the rules that move it, the actions it
+# places, who it waits on, and what each state does to the user's life.
+schema = 1
+name = "purchase_delivery"
+guideline = "The user bought something and waits for it."
+identity = "key"
+entity_kind = "order"
+stakes = "money"
+states = ["ordered", "shipped", "delivered", "cancelled"]
+
+[terminal]
+delivered = "done"
+cancelled = "cancelled"
+
+[[start]]
+event = "order_placed"
+debtor = "not_owner"
+
+[kinds.order_placed]
+act = "report_done"
+author = "any"
+refers_to = "optional"
+category = "notification"
+guideline = "An order now exists: a buyer bought what the user sells, or a shop confirms what the user ordered. A basket, a quote, an offer or a payment reminder is not an order."
+[[kinds.order_placed.examples]]
+lang = "fr"
+text = "Bonne nouvelle : votre annonce a trouvé preneur, la commande est enregistrée."
+[[kinds.order_placed.examples]]
+lang = "en"
+text = "Thanks for your purchase, we're getting order K-20418 ready."
+[[kinds.order_placed.examples]]
+lang = "es"
+text = "Tienes artículos esperando en tu cesta."
+not = true
+
+[kinds.shipped]
+act = "report_done"
+author = "any"
+refers_to = "required"
+category = "delivery"
+guideline = "The goods left the sender: handed over, dispatched, on their way. A promise to ship is a promise, not this kind."
+[[kinds.shipped.examples]]
+lang = "es"
+text = "Tu pedido ya va de camino."
+[[kinds.shipped.examples]]
+lang = "en"
+text = "dropped the box at the post office this morning"
+[[kinds.shipped.examples]]
+lang = "fr"
+text = "Nous expédierons dès réception du paiement."
+not = true
+
+[kinds.delivered]
+act = "report_done"
+author = "any"
+refers_to = "required"
+category = "delivery"
+guideline = "The parcel reached its addressee, a neighbour, a locker or a pickup point. An expected day is not a delivery."
+[[kinds.delivered.examples]]
+lang = "it"
+text = "Il pacco è stato consegnato al punto di ritiro."
+[[kinds.delivered.examples]]
+lang = "pt"
+text = "Entregue hoje às 10h42, assinado na receção."
+[[kinds.delivered.examples]]
+lang = "en"
+text = "Arriving Thursday between 9 and 1."
+not = true
+
+[kinds.cancelled]
+act = "refuse_or_cancel"
+author = "any"
+refers_to = "required"
+category = "notification"
+guideline = "The order, sale, booking or appointment is called off, by either side. A right to cancel is not a cancellation."
+[[kinds.cancelled.examples]]
+lang = "pt"
+text = "A sua reserva foi cancelada a seu pedido."
+[[kinds.cancelled.examples]]
+lang = "en"
+text = "We've had to call off Tuesday's visit."
+[[kinds.cancelled.examples]]
+lang = "fr"
+text = "Vous pouvez annuler sans frais jusqu'à la veille."
+not = true
+
+[kinds.request_to_owner]
+act = "request"
+author = "counterpart"
+refers_to = "required"
+category = "action_required"
+request = "opens"
+request_if = "debtor_owner"
+guideline = "Someone other than the user asks the user for something: an answer, a document, a payment, a choice, an action. Indirect wording counts. Thanks, \"I'll wait for it\", or a general \"contact us any time\" asks nothing."
+[[kinds.request_to_owner.examples]]
+lang = "it"
+text = "Ci manca ancora la copia del documento d'identità."
+[[kinds.request_to_owner.examples]]
+lang = "fr"
+text = "Pourriez-vous nous indiquer la pointure souhaitée ?"
+[[kinds.request_to_owner.examples]]
+lang = "en"
+text = "kindly settle the balance before the 20th"
+[[kinds.request_to_owner.examples]]
+lang = "es"
+text = "Perfecto, quedo a la espera."
+not = true
+
+[kinds.paid]
+act = "report_done"
+author = "any"
+refers_to = "required"
+category = "info"
+request = "settles"
+sets = "paid"
+guideline = "The payment was made or received. A reminder or a request to pay is a request."
+[[kinds.paid.examples]]
+lang = "it"
+text = "Ho appena fatto il bonifico."
+[[kinds.paid.examples]]
+lang = "es"
+text = "Hemos recibido tu pago, gracias."
+[[kinds.paid.examples]]
+lang = "pt"
+text = "O pagamento vence no dia 15."
+not = true
+
+[[rules]]
+event = "order_placed"
+from = ["@new"]
+to = "ordered"
+
+[[rules]]
+event = "shipped"
+from = ["ordered"]
+to = "shipped"
+
+[[rules]]
+event = "delivered"
+from = ["ordered", "shipped"]
+to = "delivered"
+
+[[rules]]
+event = "cancelled"
+from = ["ordered", "shipped"]
+to = "cancelled"
+
+[actions]
+pay = { kind = "do", task = true }
+parcel_delivered = { kind = "check" }
+item_ok = { kind = "check", task = true }
+keep_receipt = { kind = "do" }
+payment_cleared = { kind = "check" }
+
+[[placements]]
+state = "ordered"
+key = "pay"
+source = "asked"
+when = "request_open"
+
+[[placements]]
+state = "ordered"
+key = "payment_cleared"
+source = "later"
+when = "flag:paid"
+
+[[placements]]
+state = "shipped"
+key = "parcel_delivered"
+source = "later"
+
+[[placements]]
+state = "delivered"
+key = "item_ok"
+source = "playbook"
+within_days = 14
+
+[[placements]]
+state = "delivered"
+key = "keep_receipt"
+source = "effect"
+
+[roles]
+merchant = {}
+courier = {}
+
+[waiting]
+ordered = "merchant"
+shipped = "courier"
+
+[effects]
+ordered = [
+  { kind = "people", key = "waiting_on_merchant" },
+  { kind = "money", key = "payment_deadline", if_task = "pay" },
+  { kind = "time", key = "payment_deadline", if_task = "pay" },
+]
+shipped = [
+  { kind = "people", key = "waiting_on_courier" },
+]
+delivered = [
+  { kind = "time", key = "return_window" },
+  { kind = "documents", key = "keep_receipt" },
+]
+cancelled = [
+  { kind = "money", key = "no_charge" },
+]
+
+[labels.en]
+what = "purchase"
+states = { ordered = "ordered", shipped = "shipped", delivered = "delivered", cancelled = "cancelled" }
+roles = { merchant = "the shop", courier = "the courier" }
+[labels.en.actions.pay]
+title = "Pay the order"
+next = "pay the order"
+todo = "pay the order"
+[labels.en.actions.item_ok]
+title = "Check the item is as expected"
+next = "check the item is right"
+todo = "check the item is right"
+
+[labels.it]
+what = "acquisto"
+states = { ordered = "ordinato", shipped = "spedito", delivered = "consegnato", cancelled = "annullato" }
+roles = { merchant = "il negozio", courier = "il corriere" }
+[labels.it.actions.pay]
+title = "Pagare l'ordine"
+next = "pagare l'ordine"
+todo = "pagare l'ordine"
+[labels.it.actions.item_ok]
+title = "Verificare che l'articolo sia a posto"
+next = "verificare che l'articolo sia a posto"
+todo = "verificare che l'articolo sia a posto"

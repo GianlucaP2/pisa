@@ -99,19 +99,7 @@ def exact_title_matches(title: str, found: Sequence[str]) -> list[int]:
 
 # --- the turn -----------------------------------------------------------------------------------------------
 
-_COURSE = re.compile(
-    r"\b(?:cors[oi]|lezion[ei]|paper|papers|articol[oi] scientific[oi]|le (?:mie )?fonti|nelle fonti|"
-    r"secondo le fonti|arxiv|course|courses|lesson|lessons|my sources|the sources|pisa learn)\b",
-    re.IGNORECASE,
-)
-
-
 LEARN_TOOLS: frozenset[str] = frozenset({"learn_ask", "learn_sources"})  # the brain's course tools
-
-
-def about_course(words: str) -> bool:
-    """A turn about a course or its sources: the only turns that get Pisa Learn's tools and line."""
-    return bool(_COURSE.search(words or ""))
 
 
 _RATIONALE = re.compile(

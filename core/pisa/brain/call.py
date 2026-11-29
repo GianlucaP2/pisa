@@ -10,7 +10,7 @@ from typing import Any, Protocol
 
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
-from pydantic_ai.settings import ModelSettings
+from pydantic_ai.settings import CacheConfig, ModelSettings
 
 from pisa.brain.models.compat import output_spec
 from pisa.brain.models.gateway import CallContext
@@ -31,6 +31,18 @@ def short_settings(model: Model, max_tokens: int, **more: Any) -> ModelSettings:
     settings = ModelSettings(max_tokens=max_tokens, **more)
     if reasons:
         settings["thinking"] = SHORT_THINKING
+    return settings
+
+
+def prefix_cached(settings: ModelSettings) -> ModelSettings:
+    """Ask the provider to serve the call's stable prefix (its system prompt and the schema of its answer)
+    from its prompt cache, and not to cache the conversation, which is one short message nobody reads back.
+    Pydantic AI maps the one setting to each provider's own: an explicit breakpoint after the instructions on
+    Anthropic and Bedrock, a cache key and an instruction breakpoint on OpenAI, the cache of Google, Groq,
+    Mistral, xAI and the OpenAI-compatible servers where they have one. A provider with no cache setting
+    ignores it, and one that caches by itself (a prefix of enough tokens) keeps doing so. Only a call whose
+    prefix is the same bytes every time may use it (`brain.extraction`)."""
+    settings["cache"] = CacheConfig(messages=False)
     return settings
 
 

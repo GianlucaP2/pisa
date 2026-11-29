@@ -94,8 +94,9 @@ talks with Gemini Live.
 
 **Billing and the free tier.** As of November 2026, the Gemini API has a free tier with limited access to some
 models and rate limits, and a paid tier. On the free tier, **Google uses your content to improve its
-products**; on the paid tier it does not. To move to the paid tier you set up billing for the project in AI
-Studio (a prepayment of at least USD 5). Source: [Pricing](https://aistudio.google.com/docs/pricing),
+products**; on the paid tier it does not. To move to the paid tier you turn on billing for your Google AI
+(Gemini API) key in AI Studio (a prepayment of at least USD 5); the key's plan shows under AI Studio → API
+keys → the key's plan. Source: [Pricing](https://aistudio.google.com/docs/pricing),
 [API keys](https://aistudio.google.com/docs/api-key) and [Billing](https://aistudio.google.com/docs/billing).
 Keep in mind that whatever Pisa sends to Gemini (below) is the content Google may use on the free tier.
 
@@ -103,14 +104,17 @@ Keep in mind that whatever Pisa sends to Gemini (below) is the content Google ma
 ([ai.google.dev/gemini-api/terms](https://ai.google.dev/gemini-api/terms)) apply the paid services' data-use
 terms to all use in the EEA, Switzerland and the UK, unpaid quota included, and allow only paid services
 when a client is made available to users there. Pisa can't read your key's tier or where you are, so you
-declare it in `google_ai_tier` (`pisa setup` asks; or `PATCH /v1/settings`):
+declare it as the Google AI tier (`pisa setup` asks; in the app, Settings → Connections; or `PUT /v1/ai/google-tier`).
+Choosing `paid` (from a lower tier) or `free_eea_own_use` (from any tier, `paid` included) is signed on your phone
+(Face ID in the PISA app); `free` and `unknown` need no signature, and `PATCH /v1/settings` refuses the field. Pisa records which device declared the tier, and when:
 
-- `paid`: billing is on for the key's project. Pisa uses Google's models and Gemini Live.
+- `paid`: billing is on for your Google AI (Gemini API) key, from Google AI Studio (it shows in AI Studio →
+  API keys → the key's plan). Pisa uses Google's models and Gemini Live.
 - `free_eea_own_use`: your own declaration, "I am in the EEA, Switzerland or the UK, and I am the only person
   who uses this Pisa with this key." Gemini Live only; a model slot on Google still needs `paid`.
 - `unknown` (the default) or `free`: nothing goes to Google (`409 google_ai_tier_not_paid`).
 
-The value is the operator's own declaration. Anyone serving other users must use a paid key.
+The value is the operator's own declaration. Anyone serving other users must use a key on a paid plan.
 
 **Spending limit.** AI Studio's **Spend** page (<https://aistudio.google.com/spend>) has a monthly spend cap per
 project (Google marks it experimental, and it can lag by about ten minutes); with prepayment and auto-reload,

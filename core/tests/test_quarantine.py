@@ -21,6 +21,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, Tool
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pisa.brain import reader
+from pisa.brain.broker import Call
 from pisa.brain.receipts import OutsideValues
 from pisa.brain.untrusted import carried_now, current, watch_turn
 from pisa.connectors.google.calendar import parse_event
@@ -192,21 +193,13 @@ def _wrapped(
             seen.append(carried_now())
             return "ok"
 
-        call = ToolCallPart(tool, args, "c1")
-        ctx: Any = type("Ctx", (), {"messages": [], "run_step": 1})()
         check = OutsideValues(
             lambda: (" ".join(words), list(earlier)),
             hold=hold,
             earlier_tools=earlier_tools,
             today=lambda: today,
         )
-        return await check.wrap_tool_execute(
-            ctx,
-            call=call,
-            tool_def=None,  # pyright: ignore[reportArgumentType]
-            args=args,
-            handler=handler,  # type: ignore[arg-type]
-        )
+        return await check.wrap(Call(tool, args, "chat"), handler)
 
     return asyncio.run(go()), seen
 
@@ -356,28 +349,13 @@ def test_a_sender_s_sentence_never_reaches_a_card_a_question_or_a_refusal() -> N
     assert seen == [[("address", "dalla mail di ?")]]
 
 
-def test_a_card_read_aloud_names_the_source_and_its_hash_binds_it() -> None:
-    from pisa.domain import yescard
-
-    payload = {
-        "title": "Ritiro",
-        "when": "gio 12 nov 10:00",
-        "outside": [["date", "dalla mail di Marco Rossi"]],
-    }
-    action = yescard.of("calendar_create", payload, [])
-    said = yescard.spoken(action, "Aggiungo «Ritiro» giovedì alle 10?", "it-IT")
-    assert "La data viene dalla mail di Marco Rossi" in said
-    bare = yescard.of("calendar_create", {k: v for k, v in payload.items() if k != "outside"}, [])
-    assert bare.hash != action.hash  # a yes to a card that never named the source is another card's yes
-
-
 def test_the_question_he_answers_names_the_source(client, db, calendar) -> None:  # type: ignore[no-untyped-def]
     actions = client.app.state.runtime.actions
     device = uuid.UUID(str(pair(db)[0]))
     out = _turn(client, actions.create_event, "Ritiro", "2026-11-12T10:00", said="ok", device=device)
     assert "La data viene dalla mail di Marco Rossi" in out  # the question the model says
     (payload,) = db.execute("SELECT payload FROM approvals ORDER BY created_at DESC LIMIT 1").fetchone()
-    assert payload["outside"] == [["date", "dalla mail di Marco Rossi"]]
+    assert "outside" not in payload  # the marks are the card's `field_provenance`
 
 
 def test_values_written_to_dodge_the_rules_and_the_reader_s_own_are_registered() -> None:

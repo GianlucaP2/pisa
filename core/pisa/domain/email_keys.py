@@ -6,7 +6,7 @@
   pass for the prompt's own words (spotlighting, Hines et al. 2024).
 - **Keys** (order, booking, ticket and tracking numbers, amounts, dates; schema.org JSON-LD when present):
   the rules here find the labelled ones in the text, word for word (`found_keys`); the events call's own keys
-  are checked against the text in `domain/mail_events.py`.
+  are checked against the text in `domain/gate.py`.
 """
 
 import json

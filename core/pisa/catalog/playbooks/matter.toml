@@ -1,0 +1,350 @@
+# The `matter` playbook, the generic one: any request, promise or offer between the user and someone else that no
+# other playbook takes. It is `conversation_request` widened by six kinds and three states. Its states, the kinds it
+# takes in, the rules that move it, the actions it places, who it waits on, and what each state does to the user's life.
+schema = 1
+name = "matter"
+guideline = "Any other request, promise or offer between the user and someone else. Use it when none of the others fits."
+identity = "thread"
+entity_kind = "case"
+stakes = "normal"
+fallback = true
+# identity is the thread: the same person writing in it again is no second witness of the matter; the other
+# side (the user's reply, their thanks) is
+corroboration = "other_author"
+states = ["requested", "promised", "answered", "awaiting", "offered", "resolved", "dropped"]
+
+[terminal]
+resolved = "done"
+dropped = "cancelled"
+
+[[start]]
+event = "request_to_owner"
+
+[[start]]
+event = "owner_promise"
+
+[[start]]
+event = "owner_request"
+
+[[start]]
+event = "promise_to_owner"
+
+[[start]]
+event = "offer_to_owner"
+
+[[start]]
+event = "owner_offer"
+
+[kinds.request_to_owner]
+act = "request"
+author = "counterpart"
+refers_to = "optional"
+category = "action_required"
+request = "opens"
+request_if = "debtor_owner"
+guideline = "Someone other than the user asks the user for something: an answer, a document, a payment, a choice, an action. Indirect wording counts. Thanks, \"I'll wait for it\", or a general \"contact us any time\" asks nothing."
+[[kinds.request_to_owner.examples]]
+lang = "it"
+text = "Ci manca ancora la copia del documento d'identità."
+[[kinds.request_to_owner.examples]]
+lang = "fr"
+text = "Pourriez-vous nous indiquer la pointure souhaitée ?"
+[[kinds.request_to_owner.examples]]
+lang = "en"
+text = "kindly settle the balance before the 20th"
+[[kinds.request_to_owner.examples]]
+lang = "es"
+text = "Perfecto, quedo a la espera."
+not = true
+
+[kinds.owner_promise]
+act = "promise"
+author = "owner"
+refers_to = "optional"
+category = "info"
+guideline = "The user commits to do something specific later. Only in the user's own new text. A plan addressed to nobody, or a maybe, is not a promise."
+[[kinds.owner_promise.examples]]
+lang = "pt"
+text = "Envio-lhe o comprovativo amanhã de manhã."
+[[kinds.owner_promise.examples]]
+lang = "en"
+text = "I'll drop the forms off on Wednesday."
+[[kinds.owner_promise.examples]]
+lang = "it"
+text = "Dovrei riuscire a passare, vediamo."
+not = true
+
+[kinds.owner_replied]
+act = "report_done"
+author = "owner"
+refers_to = "required"
+category = "info"
+request = "settles"
+request_if = "actor_owner"
+guideline = "The user answers what was asked, or sends what was asked for. Only in the user's own new text. In a message the user wrote, their \"received\" or \"that works\" is this kind. A promise to answer later is `owner_promise`."
+[[kinds.owner_replied.examples]]
+lang = "es"
+text = "El jueves a las 10 me viene bien."
+[[kinds.owner_replied.examples]]
+lang = "it"
+text = "In allegato trova il modulo firmato."
+[[kinds.owner_replied.examples]]
+lang = "en"
+text = "I'll get back to you on that next week."
+not = true
+
+[kinds.acknowledged]
+act = "accept"
+author = "any"
+refers_to = "required"
+category = "info"
+guideline = "The other side confirms the matter is received or settled. Thanks for writing, or a greeting, is not this kind. In a mail the user wrote, their own \"received, thanks\" is `owner_replied`."
+[[kinds.acknowledged.examples]]
+lang = "it"
+text = "Ricevuto, per noi è tutto a posto."
+[[kinds.acknowledged.examples]]
+lang = "en"
+text = "That's everything we needed, thank you."
+[[kinds.acknowledged.examples]]
+lang = "pt"
+text = "Agradecemos o seu contacto."
+not = true
+
+[kinds.owner_request]
+act = "request"
+author = "owner"
+refers_to = "optional"
+category = "info"
+guideline = "The user asks someone for something; the other side now owes. Only in the user's own new text."
+[[kinds.owner_request.examples]]
+lang = "en"
+text = "Any chance you could forward the revised estimate?"
+[[kinds.owner_request.examples]]
+lang = "it"
+text = "Mi fa sapere quando passa l'idraulico?"
+[[kinds.owner_request.examples]]
+lang = "fr"
+text = "Je me demande si c'est encore ouvert."
+not = true
+
+[kinds.promise_to_owner]
+act = "promise"
+author = "counterpart"
+refers_to = "optional"
+category = "notification"
+guideline = "Someone other than the user commits to do something specific for the user later."
+[[kinds.promise_to_owner.examples]]
+lang = "es"
+text = "Te devuelvo el taladro el domingo."
+[[kinds.promise_to_owner.examples]]
+lang = "pt"
+text = "Mando-lhe o orçamento até sexta."
+[[kinds.promise_to_owner.examples]]
+lang = "en"
+text = "We'll be in touch."
+not = true
+
+[kinds.offer_to_owner]
+act = "offer"
+author = "counterpart"
+refers_to = "optional"
+category = "notification"
+guideline = "Someone proposes something the user may take or leave. Advertising and newsletters are not offers."
+[[kinds.offer_to_owner.examples]]
+lang = "fr"
+text = "Si tu veux, je peux te déposer à la gare."
+[[kinds.offer_to_owner.examples]]
+lang = "it"
+text = "Se le fa comodo, possiamo anticipare la visita."
+[[kinds.offer_to_owner.examples]]
+lang = "en"
+text = "20% off everything this weekend only!"
+not = true
+
+[kinds.owner_offer]
+act = "offer"
+author = "owner"
+refers_to = "optional"
+category = "info"
+guideline = "The user proposes something the other may take or leave."
+[[kinds.owner_offer.examples]]
+lang = "en"
+text = "Happy to cover your shift on the 12th if you need."
+[[kinds.owner_offer.examples]]
+lang = "es"
+text = "Si os viene bien, llevo yo las sillas."
+[[kinds.owner_offer.examples]]
+lang = "it"
+text = "Ti porto le chiavi stasera."
+not = true
+
+[kinds.done_for_owner]
+act = "report_done"
+author = "counterpart"
+refers_to = "required"
+category = "notification"
+guideline = "The other side says it did what it owed the user."
+[[kinds.done_for_owner.examples]]
+lang = "pt"
+text = "Já lhe enviei o contrato assinado."
+[[kinds.done_for_owner.examples]]
+lang = "fr"
+text = "C'est fait, le devis est dans votre boîte."
+[[kinds.done_for_owner.examples]]
+lang = "en"
+text = "Working on it now."
+not = true
+
+[kinds.declined]
+act = "refuse_or_cancel"
+author = "any"
+refers_to = "required"
+category = "notification"
+guideline = "Either side says no to a request or an offer, or withdraws one."
+[[kinds.declined.examples]]
+lang = "it"
+text = "Purtroppo questa volta devo rinunciare."
+[[kinds.declined.examples]]
+lang = "en"
+text = "Thanks, but we'll pass on the extended cover."
+[[kinds.declined.examples]]
+lang = "es"
+text = "Déjame pensarlo unos días."
+not = true
+
+[[rules]]
+event = "request_to_owner"
+from = ["@new", "requested", "promised", "answered", "awaiting", "offered"]
+to = "requested"
+actor = "other"
+
+[[rules]]
+event = "owner_promise"
+from = ["@new", "requested", "offered"]
+to = "promised"
+actor = "owner"
+
+[[rules]]
+event = "owner_replied"
+from = ["requested", "promised"]
+to = "answered"
+actor = "owner"
+
+[[rules]]
+event = "acknowledged"
+from = ["answered"]
+to = "resolved"
+actor = "other"
+
+[[rules]]
+event = "acknowledged"
+from = ["requested", "promised", "answered", "awaiting", "offered"]
+to = "resolved"
+actor = "owner"
+guard = "owner_report"
+
+[[rules]]
+event = "owner_request"
+from = ["@new", "answered", "awaiting"]
+to = "awaiting"
+actor = "owner"
+
+[[rules]]
+event = "promise_to_owner"
+from = ["@new", "answered", "awaiting"]
+to = "awaiting"
+actor = "other"
+
+[[rules]]
+event = "offer_to_owner"
+from = ["@new"]
+to = "offered"
+actor = "other"
+
+[[rules]]
+event = "owner_offer"
+from = ["@new"]
+to = "awaiting"
+actor = "owner"
+
+[[rules]]
+event = "done_for_owner"
+from = ["awaiting"]
+to = "resolved"
+actor = "other"
+
+[[rules]]
+event = "declined"
+from = ["requested", "promised", "answered", "awaiting", "offered"]
+to = "dropped"
+
+[actions]
+reply = { kind = "reply", task = true }
+answer_offer = { kind = "decide", task = true }
+
+[[placements]]
+state = "requested"
+key = "reply"
+source = "asked"
+
+[[placements]]
+state = "promised"
+key = "reply"
+source = "playbook"
+
+[[placements]]
+state = "offered"
+key = "answer_offer"
+source = "asked"
+
+[roles]
+person = {}
+
+[waiting]
+answered = "person"
+awaiting = "person"
+
+[effects]
+requested = [
+  { kind = "people", key = "person_waiting_on_owner" },
+]
+promised = [
+  { kind = "people", key = "promise_made" },
+]
+answered = [
+  { kind = "people", key = "waiting_on_person" },
+]
+awaiting = [
+  { kind = "people", key = "waiting_on_person" },
+]
+offered = [
+  { kind = "people", key = "person_waiting_on_owner" },
+]
+resolved = []
+dropped = []
+
+[labels.en]
+what = "request"
+states = { requested = "waiting for the user's answer", promised = "promised by the user", answered = "answered", awaiting = "waiting for the other person", offered = "offered to the user", resolved = "resolved", dropped = "dropped" }
+roles = { person = "the other person" }
+[labels.en.actions.reply]
+title = "Reply to {who}"
+next = "reply to {who}"
+todo = "reply"
+[labels.en.actions.answer_offer]
+title = "Answer the offer from {who}"
+next = "answer the offer from {who}"
+todo = "answer the offer"
+
+[labels.it]
+what = "richiesta"
+states = { requested = "in attesa di una risposta", promised = "promesso dall'utente", answered = "risposto", awaiting = "in attesa dell'altra persona", offered = "proposto all'utente", resolved = "risolto", dropped = "lasciato cadere" }
+roles = { person = "l'altra persona" }
+[labels.it.actions.reply]
+title = "Rispondere a {who}"
+next = "rispondere a {who}"
+todo = "rispondere"
+[labels.it.actions.answer_offer]
+title = "Rispondere alla proposta di {who}"
+next = "rispondere alla proposta di {who}"
+todo = "rispondere alla proposta"

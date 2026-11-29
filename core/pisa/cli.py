@@ -22,7 +22,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     """`pisa doctor`: what in this server's configuration weakens it, each with what to do. Offline: it reads
     the settings only. 0 when nothing is found, 1 with a warning per finding. `--live`: also opens a real
     session with natural mode's talker (`cli_doctor`), which spends a little."""
-    from pisa.domain import guide
+    from pisa.domain import executor, experimental, guide
     from pisa.infra.keys import KeyStore
 
     settings = get_settings()
@@ -46,6 +46,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         print(line if live_ok else f"warning: {line}", file=sys.stdout if live_ok else sys.stderr)
     if not findings and live_ok:
         print(guide.doctor_text("ok", settings.language))
+    enabled = experimental.enabled(settings.experimental, review_mode=settings.review_mode)
+    if not experimental.on(executor.FEATURE, enabled):  # a note, not a finding: off is the default
+        print(guide.doctor_text("executor_off", settings.language))
     return 1 if findings or not live_ok else 0
 
 

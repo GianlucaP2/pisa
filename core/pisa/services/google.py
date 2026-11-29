@@ -31,7 +31,7 @@ from pisa.domain.owner import Owner
 from pisa.infra import locks
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
-from pisa.services.mail_purge import purge_derived
+from pisa.services.intake_purge import purge_derived
 from pisa.services.people import forget_google
 
 DISCONNECT_LOCKS = (locks.GMAIL_SYNC, locks.CALENDAR_SYNC, locks.INTAKE)
@@ -607,7 +607,7 @@ class GoogleService:
         return GoogleApi(self._http, self.access_token, service=service)
 
     def gmail(self) -> GmailSource:
-        return GmailSource(self.api("Gmail"))
+        return GmailSource(self.api("Gmail"), lang=self._owner.tag)
 
     def calendar(self) -> GoogleCalendarSource:
         return GoogleCalendarSource(
@@ -643,9 +643,10 @@ class GoogleService:
 
 
 async def _delete_caches(conn: AsyncConnection) -> None:
-    await purge_derived(
-        conn
-    )  # what was read from the mail: events, evidence, keys, aliases, threads (tasks stay)
+    # what was read from the mail and the calendar: items, events, evidence, keys, aliases, threads (tasks
+    # stay)
+    await purge_derived(conn, "mail")
+    await purge_derived(conn, "calendar")
     await conn.execute("DELETE FROM email_messages")
     await conn.execute("DELETE FROM calendars")  # events cascade
     await forget_google(conn)  # what Pisa learnt about people from them

@@ -284,3 +284,39 @@ def test_a_set_reminder_said_at_the_wrong_hour_is_said_at_its_own(  # type: igno
     assert "12:29 tomorrow" not in answer, answer
     assert "12:29 am" in answer.lower(), answer
     assert db.execute("SELECT count(*) FROM pisa_promises").fetchone() == (1,)
+
+
+# §46 g7-it-1: the model kept the reminder with keep_intention (not remember_to) and said "Te lo ricordo alle
+# …"; the rail read only remember_to's result, so the promise stood though nothing reaches their phone.
+@pytest.mark.parametrize(
+    ("words", "what", "when", "said", "lang"),
+    [
+        ("Ricordami domani alle 8 di bere acqua", "bere acqua", "domani alle 8",
+         "Fatto, te lo ricordo domani alle 8.", "it-IT"),
+        ("Remind me tomorrow at 8 to drink water", "drink water", "domani alle 8",
+         "Done, I'll remind you tomorrow at 8.", "en-US"),
+    ],
+)  # fmt: skip
+def test_a_kept_intention_that_can_t_reach_the_phone_never_promises_the_reminder(  # type: ignore[no-untyped-def]
+    client, device, db, secrets_key, fake_models: FakeModels, words, what, when, said, lang
+) -> None:
+    device_id, token = device
+    set_key(db, secrets_key)
+    fake_models.default = _scripted("keep_intention", {"what": what, "cue": "time", "when": when}, said)
+    answer = _ask(client, token, device_id, words, lang=lang)
+    assert db.execute("SELECT count(*) FROM intentions").fetchone() == (1,)  # kept all the same
+    assert said not in answer, answer
+    assert "lo vedrai quando apri l'app" in answer or "see it when you open the app" in answer, answer
+
+
+def test_a_kept_intention_that_reaches_the_phone_keeps_its_promise(  # type: ignore[no-untyped-def]
+    client, device, db, secrets_key, fake_models: FakeModels, clock
+) -> None:
+    device_id, token = device
+    set_key(db, secrets_key)
+    phone_acked(db, device_id, clock.now)
+    said = "Fatto, te lo ricordo domani alle 8."
+    fake_models.default = _scripted(
+        "keep_intention", {"what": "bere acqua", "cue": "time", "when": "domani alle 8"}, said
+    )
+    assert said in _ask(client, token, device_id, "Ricordami domani alle 8 di bere acqua")

@@ -16,6 +16,7 @@ from typing import Any
 
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 
+from pisa.brain.broker import Call, ChatView
 from pisa.brain.receipts import ReadBeside
 from pisa.brain.untrusted import OWN_KINDS, OWNER_KINDS, current, watch_turn
 from pisa.domain import effects
@@ -87,13 +88,14 @@ def _beside(write: str, *reads: str, available: Any = lambda _: True) -> list[st
     async def turn() -> list[str]:
         watch_turn()
         calls = [ToolCallPart(tool_name=t, args={}) for t in (write, *reads)]
-        ctx: Any = SimpleNamespace(messages=[ModelResponse(parts=calls)], is_tool_available=available)
+        ctx: Any = SimpleNamespace(
+            messages=[ModelResponse(parts=calls)], is_tool_available=available, run_step=1
+        )
 
         async def handler(_: Any) -> str:
             return "ran"
 
-        call = calls[0]
-        await ReadBeside().wrap_tool_execute(ctx, call=call, tool_def=None, args={}, handler=handler)  # type: ignore[arg-type]
+        await ReadBeside().wrap(Call(write, {}, "chat", ChatView(ctx)), handler)
         return current().outside_now()
 
     return asyncio.run(turn())

@@ -5,6 +5,114 @@ All notable changes to PISA are written here. The format follows
 [Semantic Versioning](https://semver.org/). From the first release on, release-please writes the entries from the
 Conventional Commit titles.
 
+## [0.1.7] - 2026-11-26
+
+- Storylines come from a catalog of playbooks. Each kind of story Pisa follows (a sale, a purchase, a refund
+  case, an appointment, and a general "matter" for anything else) is a small TOML package: its steps, its
+  rules and the words on its card, in English and Italian. A story that fits no other playbook is a `matter`
+  (it replaces the old `conversation_request`, and your existing ones are carried over). You can add your
+  own playbooks, skills and languages in a folder, with `PISA_CATALOG_DIRS`; a bad package stops Pisa at
+  start-up and lists every problem.
+- Mail is cut into pieces by its structure alone: who wrote each piece, and whether it is new, quoted,
+  forwarded or a signature. Pisa reads no list of words in any language to do it, and a forwarded message
+  keeps its own author.
+- What Pisa reads from a mail has a contract. The model is asked once, in one fixed prompt, for what
+  happened and what is asked, each with a quote; then a structural gate checks the answer in code: the quote
+  must be in the pieces it cites, from one author who may say it, on a kind the playbook knows, and the
+  storyline it names must exist. An answer that fails the gate is not used. The prompt keeps the same start on
+  every call, so the provider can cache it.
+- Dates are worked out by code, with ICU, not by the model: "next Tuesday" or "il 3 gennaio" is turned into a
+  date by the calendar rules of your language; if the code cannot find it, the date stays as words and is
+  never guessed. ICU is now needed to build Pisa (`libicu`; the image has it).
+- Four tiers of sureness for everything read from a message. A sure fact moves its storyline and makes its
+  task. One Pisa is sure of the storyline for but may not move alone (a closing without an exact link, a
+  status the kind does not assert, forwarded words) is a proposal on the storyline's own card. One it is
+  unsure of waits in the Forse lane, where you answer yes, no (with a reason), not now, or "always trust this
+  sender". One too unsure to show is kept unseen and judged again when its thread moves, never because time
+  passed. A forwarded or non-asserted statement never replays on its own.
+- Your own words in chat move a storyline through the same gate: what you tell Pisa ("ho già spedito") is
+  checked as an event with a quote, like a mail.
+- The chat adapter: a typed turn is read as one piece of your own words, so the same storyline code serves
+  mail and chat.
+- Tools are offered by what the turn holds, not by the words you typed. A tool says when it is useful (you
+  have courses, a kind of row exists), and Pisa no longer matches keywords to reveal it; eleven rules with no
+  structural replacement stay for now. `read_my_email` and `app_help` are always available in typed chat.
+  The list of tools is the same on every turn, so the provider's cache stays warm.
+- One path for every tool call. The checks around a call (who may call it, limits, approvals, outside text,
+  logging) are one chain, and a call made by Pisa's chat, by a program, or through MCP runs the same chain.
+  Pisa now has an in-process MCP face for its tools.
+- Skills are folders in the Agent Skills format: `SKILL.md` with a name, a description and a metadata block.
+  Pisa's own skills moved to the catalog; you can add yours with `PISA_CATALOG_DIRS`.
+- The executor, off by default (`PISA_EXPERIMENTAL=executor`; it needs a matching test stamp). For a request
+  that takes many steps, Pisa may write a small program (`run_plan`) and run it in a local sandbox. The
+  program never holds text from your mail: a read gives it a handle, a write a ref, and each call's arguments
+  are labelled as yours, Pisa's, from your records, from the thread, from outside text, or worked out from it.
+  A recipient, a target or a calendar must be clean; anything touching outside text is held for your yes, and
+  every approval of a program is its own question. `pisa doctor` says whether it is off, and what its stamp
+  vouches for.
+- Approvals show where each field came from. The approval detail carries `field_provenance` (one of seven
+  origins for each field you decide on, with the plain source for outside text), `via` (chat or program),
+  `plan_id` and `after_outside`.
+- Contract 2.6 (see Protocol below): the Google AI tier is a signed declaration, model slots are signed,
+  there is a list of notices, the Forse lane and the evidence of a task or an item, storylines read-only, and
+  `docsUrl` in discovery.
+- Smaller fixes:
+    - The Google AI key is named in the tier wording ("your Google AI (Gemini API) key, from Google AI Studio"),
+      and where billing is mentioned it says to look at AI Studio, API keys, the key's plan. English and Italian
+      say the same.
+    - Pisa's own prompts and tool descriptions say "they/them" for you, never "he".
+    - The 30-day mail purge now blanks the subject and the sender's name too, not only the body.
+    - An error in Pisa's own code is no longer reported as the AI provider's failure: only the provider's own
+      failures are, and anything else says "internal" and logs the error's class only.
+    - A turn that was refused because AI consent was missing runs once when you allow it (the request is held
+      in memory for five minutes, for that device only).
+    - A history list that names a stranger's title is treated as outside text.
+    - The category of a mail is read from what the mail said; the stored copy is gone (`intake_category`).
+    - A route that seals a secret on a server with no `PISA_SECRETS_KEY` answers 409 `secrets_key_missing`
+      (it was 500 `internal`).
+    - The conformance kit refuses to load without `rfc3339-validator`, rather than passing frames with bad
+      timestamps.
+- `/health` reports 0.1.7.
+
+### Protocol (contract 2.6, additive)
+
+- `GET /v1/server` may carry `docsUrl`, the operator's documentation address (https; set with `PISA_DOCS_URL`).
+  The schema's text for `biometric_required` now says "a valid device-key signature (Face ID in the PISA app)";
+  the wire is as it was.
+- The Google AI tier is a declaration: `PUT /v1/ai/google-tier` (feature `ai.google_tier`), with `GET` for the
+  last one. The change is a signed device op, `google_ai_tier` (target the new tier), as the rule below
+  says: to `paid` from lower, or to `free_eea_own_use` from any tier, is signed; to `free` or `unknown` is not. Who declared it and when is kept in an
+  append-only log and shown as `declared`. `PATCH /v1/settings` no longer takes `google_ai_tier` (400
+  `validation_failed`); `GET /v1/settings` still returns it, read-only. `GET /v1/connections` carries it on the
+  `ai.google` entry as `tier`.
+- `PUT /v1/ai/slots/{id}` is a signed device op, `ai_slot` (target `<slot id>:<SHA-256 hex of the body as
+  sent>`), once the server holds a Face ID key. Which model serves a slot decides which provider receives the
+  user's words.
+- `GET /v1/notices` and `DELETE /v1/notices/{id}` (feature `notices`): what waits to reach the user (stored,
+  held by quiet mode, or scheduled on the phone), and cancelling it. A notice that already reached the user
+  answers 409 `notice_delivered`.
+- A new error code, `secrets_key_missing` (409), for a route that seals a secret on a server whose
+  `PISA_SECRETS_KEY` is unset (it was 500 `internal`).
+- The tiers: each fact Pisa reads from a message is placed in one of four lanes by how sure it is. A sure one
+  moves the storyline and makes its task; one it is sure of the storyline for but may not move alone (a closing
+  without an exact link, a status the kind does not assert, forwarded words) is a proposal on the storyline's own
+  card; one it is unsure of waits in the Forse lane; one too unsure to show is kept unseen and judged again when
+  its thread moves. `GET /v1/forse`, `GET /v1/forse/{id}`, `POST /v1/forse/{id}/answer` (`yes`; `no` with a
+  reason code; `not_now`; `always_sender`), `POST /v1/forse/{id}/undo` and `DELETE /v1/forse/rules/{id}` (feature
+  `forse`; new code `forse_decided`, 409). `GET /v1/items/{id}/evidence?chunks=…` answers an item and only the
+  chunks an evidence cites, and `GET /v1/tasks/{id}/evidence` the evidence of a task (feature `evidence`). `Task`
+  carries `tier`, `ai`, `storyline` and `evidence_count`. `GET /v1/storylines` and `GET /v1/storylines/{id}`, read
+  only (feature `storylines`). `pisa.app.changed` may name the views `forse` and `storylines`.
+- The Google AI tier: any change to `free_eea_own_use`, from any tier, `paid` included, is signed and needs both
+  confirmations; a change to `paid` from a lower tier is signed; a change to `free` or `unknown` is not.
+- A conformance vector where only the approval's kind differs (`digestBindsKind`): the digest binds the kind. The
+  pairing vectors' relay 404 row says `log`: only a 410 deletes a registration.
+- `ApprovalDetail` carries `field_provenance`, `via` (`chat` or `code`), `plan_id` and `after_outside`: for each
+  field the user decides on, one of seven origins (`owner`, `pisa`, `records`, `thread`, `outside`, `derived`,
+  `system`), with a plain `label` for `outside` and `derived`, one mark for each element of an array, and
+  `spans` for an email body of mixed origin. Set when the approval is made; not in the digest.
+- `POST /v1/ai/consent` sends again, on the device's live socket, the turn that was refused for lack of consent.
+
 ## [0.1.6] - 2026-11-26
 
 - Mail becomes storylines. Each new email is read once, for what happened in it and what it asks; Pisa links

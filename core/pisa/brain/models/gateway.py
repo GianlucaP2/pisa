@@ -208,6 +208,13 @@ def own_server_error(exc: Exception, spec: ProviderSpec) -> PisaError | None:
     return None
 
 
+def provider_failed(exc: Exception) -> bool:
+    """Whether a call's exception is the provider's failure: Pydantic AI's model errors, a response it could
+    not use, or the HTTP transport's. Any other exception is Pisa's own (a tool's, a validation's, the
+    database's) and is not reported as the provider's."""
+    return isinstance(exc, (ModelAPIError, UnexpectedModelBehavior, httpx.HTTPError))
+
+
 def map_provider_error(exc: Exception, spec: ProviderSpec, ref: ModelRef, secret: str | None) -> PisaError:
     """Turn a Pydantic AI / SDK failure into a protocol error naming the provider and the HTTP status."""
     name = spec.name
@@ -502,6 +509,19 @@ class ModelGateway:
             await self._fail(call_id, err.code, elapsed())
             raise
         except Exception as exc:
+            if not provider_failed(exc):
+                # Pisa's own exception: its own label, and the class only (its message may hold the user's
+                # words). Not an external failure of the provider, so no provider line is logged for it.
+                await self._fail(call_id, "internal", elapsed())
+                _log.warning(
+                    "model_call_failed", slot=slot, model=str(ref), code="internal",
+                    cause=type(exc).__name__, trace_id=trace_id,
+                )  # fmt: skip
+                raise PisaError(
+                    "internal",
+                    f"An unexpected error happened in Pisa during the model call ({type(exc).__name__}).",
+                    "Try again",
+                ) from None
             err = map_provider_error(exc, spec, ref, secret)
             # the provider's own reason, not only Pisa's summary of it
             status = exc.status_code if isinstance(exc, ModelHTTPError) else type(exc).__name__

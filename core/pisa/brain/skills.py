@@ -1,11 +1,13 @@
 """Pisa's skills, "how Pisa does this", retrieved per turn and placed after the cached
 prefix.
 
-An entry is a Markdown file in `pisa/brain/skills/`: a front matter (name, title, `when`, `triggers`, `tools`,
-`status`, `source`, optionally `pin`) and a body (what matters, how Pisa does it, pitfalls, examples). Only
-`status: reviewed` entries are used: a learned draft waits for review.
+An entry is a folder `pisa/catalog/skills/<name>/` with a `SKILL.md`: the Agent Skills front matter (`name`,
+`description`, and a `metadata` block with `pisa.title`, `pisa.status`, `pisa.tools`, optionally `pisa.pin`
+and `pisa.source`) and a body (what matters, how Pisa does it, pitfalls, examples). `catalog.current()` checks
+every entry; only `pisa.status: reviewed` entries are used: a learned draft waits for review.
 
-Retrieval: the user's words, against each entry's title + `when` + triggers.
+Retrieval: the user's words, against each entry's description: its title, its `when`, and the trigger
+phrases of its former `triggers` line, which the description now ends with (so retrieval reads what it did).
 - With an embedding model (`memory.embed`), the entries' vectors live in pgvector (`pisa.services.skills`):
   cosine.
 - Without one, here: character-trigram TF-IDF (Italian and English morphology, typos: "calendaro" still finds
@@ -22,12 +24,12 @@ from collections import Counter
 from collections.abc import Container, Sequence
 from dataclasses import dataclass
 from functools import cache
-from pathlib import Path
 
+from pisa import catalog
 from pisa.domain import locale
 from pisa.domain.profile import plain
 
-SKILLS_DIR = Path(__file__).resolve().parent / "skills"
+SKILLS_DIR = catalog.BUILTIN_ROOT / "skills"
 TOP_K = 3
 CARRY_WORDS = 4  # a follow-up this short continues the previous turn's skills…
 CARRY_BELOW = 0.3  # … unless its own words clearly match another one ("anzi no, annulla")
@@ -38,9 +40,8 @@ NIGHT = range(0, 5)  # the `night` pin: 00:00-05:00
 @dataclass(frozen=True)
 class Skill:
     name: str
-    title: str
-    when: str
-    triggers: tuple[str, ...]
+    title: str  # the heading the body is shown under
+    description: str  # the title, `when` and trigger phrases joined: what retrieval reads
     status: str
     body: str
     pin: str = ""  # a context that always brings it in ("night", "research"), whatever the words
@@ -48,34 +49,24 @@ class Skill:
 
     @property
     def key_text(self) -> str:
-        return " | ".join([self.title, self.when, *self.triggers])
-
-
-def parse(text: str, name: str = "?") -> Skill:
-    match = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.DOTALL)
-    if not match:
-        raise ValueError(f"{name}: no front matter")
-    meta: dict[str, str] = {}
-    for line in match.group(1).splitlines():
-        key, _, value = line.partition(":")
-        meta[key.strip()] = value.split("  #")[0].strip()
-    return Skill(
-        name=meta["name"],
-        title=meta["title"].strip('"'),
-        when=meta["when"],
-        triggers=tuple(t.strip() for t in meta.get("triggers", "").split("|") if t.strip()),
-        status=meta.get("status", "draft"),
-        body=match.group(2).strip(),
-        pin=meta.get("pin", ""),
-        tools=tuple(t.strip() for t in meta.get("tools", "").split(",") if t.strip()),
-    )
+        return self.description
 
 
 @cache
-def load(directory: Path = SKILLS_DIR) -> tuple[Skill, ...]:
-    """The reviewed skills (a learned draft is used only once it is reviewed)."""
-    skills = [parse(p.read_text(encoding="utf-8"), p.name) for p in sorted(directory.glob("*.md"))]
-    return tuple(s for s in skills if s.status == "reviewed")
+def load() -> tuple[Skill, ...]:
+    """The reviewed skills of the process catalog (a bad package raises CatalogError)."""
+    return tuple(
+        Skill(
+            name=s.name,
+            title=s.title,
+            description=s.description,
+            status=s.status,
+            body=s.body,
+            pin=s.pin or "",
+            tools=s.tools,
+        )
+        for s in catalog.current().skills.values()
+    )
 
 
 def named(name: str) -> Skill | None:

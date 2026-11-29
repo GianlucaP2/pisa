@@ -50,6 +50,18 @@ def test_digest(case: dict[str, Any]) -> None:
     assert digest(case["kind"], case["payload"], case["recipients"]) == case["digest"]
 
 
+def test_the_digest_binds_the_kind() -> None:
+    """The vector where only the kind differs: one payload, one recipient list, two kinds, two digests. What
+    the owner signs is what the approval is, not only what it carries."""
+    case = VECTORS["digestBindsKind"]
+    assert jcs(case["payload"]) == case["jcsPayload"]
+    first, second = case["kinds"]
+    assert first["kind"] != second["kind"] and first["digest"] != second["digest"]
+    for entry in case["kinds"]:
+        assert digest(entry["kind"], case["payload"], case["recipients"]) == entry["digest"]
+        assert entry["digest"] == reference.digest(entry["kind"], case["payload"], case["recipients"])
+
+
 @pytest.mark.parametrize("case", VECTORS["canonical"], ids=lambda c: c["fields"]["kind"])
 def test_canonical_is_byte_identical(case: dict[str, Any]) -> None:
     assert canonical(**case["fields"]).encode() == case["text"].encode()

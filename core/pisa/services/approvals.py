@@ -23,6 +23,7 @@
 """
 
 import asyncio
+import dataclasses
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
@@ -36,8 +37,9 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from pisa.brain import untrusted
 from pisa.brain.untrusted import carried_lines
-from pisa.domain import approval_sign, wrist, yescard
+from pisa.domain import approval_sign, provenance, wrist, yescard
 from pisa.domain import approvals as rules
 from pisa.domain import guardian as guardian_rules
 from pisa.domain import locked as locked_rules
@@ -70,7 +72,8 @@ INTERRUPTED = {
 _COLUMNS = (
     "id, kind, summary, details, payload, status, result, requires_biometric, undo_minutes, undo, "
     "undo_until, undone_at, device_id, lang, created_at, expires_at, decided_at, decided_auth, executed_at, "
-    "origin, action_hash, tier, read_out_at, voice_until, verified"
+    "origin, action_hash, tier, read_out_at, voice_until, verified, field_provenance, via, plan_id, "
+    "after_outside"
 )
 # the yes no longer matches the act (a recipient, an amount, a time or a text changed)
 CHANGED = {
@@ -242,15 +245,18 @@ class ApprovalsService:
                 "Approve or reject them in the app (Settings → Approvals) first",
             )
         action = await self._action(conn, kind, payload)
+        marks = await self._provenance(conn, kind, payload)
         await conn.execute(
             "INSERT INTO approvals (id, kind, summary, details, payload, requires_biometric, "
-            "undo_minutes, device_id, lang, created_at, expires_at, origin, action_hash, tier) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "undo_minutes, device_id, lang, created_at, expires_at, origin, action_hash, tier, "
+            "field_provenance, via, plan_id, after_outside) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 approval_id, kind, rules.fit(summary, rules.SUMMARY_MAX),
                 Jsonb(rules.fit_details(details)), Jsonb(payload),
                 yescard.needs_face_id(action, requires_biometric), rules.UNDO_MINUTES[kind], device_id, lang,
                 now, now + rules.EXPIRES_AFTER, origin, action.hash, action.tier,
+                Jsonb(marks["field_provenance"]), marks["via"], marks["plan_id"], marks["after_outside"],
             ),
         )  # fmt: skip
 
@@ -280,14 +286,18 @@ class ApprovalsService:
                 raise PisaError(
                     "biometric_required", "Money or Pisa's own code needs Face ID on the phone's card.", ""
                 )
+            marks = await self._provenance(conn, kind, payload)
             await conn.execute(
                 "INSERT INTO approvals (id, kind, summary, details, payload, status, undo_minutes, "
                 "device_id, lang, created_at, expires_at, decided_at, decided_auth, origin, action_hash, "
-                "tier) VALUES (%s, %s, %s, %s, %s, 'approved', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "tier, field_provenance, via, plan_id, after_outside) "
+                "VALUES (%s, %s, %s, %s, %s, 'approved', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+                "%s)",
                 (
                     approval_id, kind, rules.fit(summary, rules.SUMMARY_MAX),
                     Jsonb(rules.fit_details(details)), Jsonb(payload), rules.UNDO_MINUTES[kind], device_id,
                     lang, now, now + rules.EXPIRES_AFTER, now, auth, origin, action.hash, action.tier,
+                    Jsonb(marks["field_provenance"]), marks["via"], marks["plan_id"], marks["after_outside"],
                 ),
             )  # fmt: skip
         _log.info("approval_acted", approval_id=str(approval_id), kind=kind, origin=origin)
@@ -431,7 +441,14 @@ class ApprovalsService:
             action, row["summary"], list(row["details"] or []), verified=row["verified"], lang=row["lang"]
         ) | {"action_hash": row["action_hash"] or action.hash}  # the hash the yes is bound to
         view = rules.view(row, self._clock(), self._owner.tz) | {"preview": preview, "card": card}
-        return view | {"payload": signed["payload"], "recipients": signed["recipients"]}
+        return view | {
+            "payload": signed["payload"],
+            "recipients": signed["recipients"],
+            "field_provenance": row["field_provenance"],
+            "via": row["via"],
+            "plan_id": row["plan_id"],
+            "after_outside": row["after_outside"],
+        }
 
     async def k30_subject(self, approval_id: str) -> dict[str, str]:
         """What the phone signs for this approval, from the row as it is now (the digest binds its kind,
@@ -484,6 +501,18 @@ class ApprovalsService:
         (normalised), and their `digest`. `GET /v1/approvals/{id}` returns the first two, so the phone
         recomputes the third from what it shows."""
         kind, stored = row["kind"], dict(row["payload"])
+        payload = await self._contract(conn, kind, stored)
+        recipients = approval_sign.normalise_recipients([*await self._recipients(conn, kind, stored)])
+        return {
+            "payload": payload,
+            "recipients": recipients,
+            "digest": approval_sign.digest(kind, payload, recipients),
+        }
+
+    async def _contract(self, conn: AsyncConnection, kind: str, stored: dict[str, Any]) -> dict[str, Any]:
+        """The act exactly as the server will run it, as the contract's `payload` gives it: the stored payload
+        without the server's bookkeeping, and for an email its draft's recipients, subject, text and
+        attachments' signs."""
         payload = {k: v for k, v in stored.items() if k not in rules.DIGEST_EXCLUDED}
         if kind == "email_send" and stored.get("draft_id"):
             draft = await (
@@ -504,12 +533,67 @@ class ApprovalsService:
                     "body": body,
                     "attachments": [str(a.get("sign") or "") for a in attachments or []],
                 }
-        recipients = approval_sign.normalise_recipients([*await self._recipients(conn, kind, stored)])
+        return payload
+
+    async def _provenance(self, conn: AsyncConnection, kind: str, stored: dict[str, Any]) -> dict[str, Any]:
+        """Where each field of this approval came from (`pisa.domain.provenance`), and the columns that say
+        it: from a plan's call, the labels its arguments carried (an email's, the draft's own marks, written
+        by the call that made or last edited it); from the chat, what the turn knows. Written once, with the
+        row: no path changes it."""
+        from pisa.services.conversation import current_turn  # a turn's words: the conversation imports this
+
+        contract = await self._contract(conn, kind, stored)
+        call = untrusted.code_call()
+        entries: dict[str, Any] = {}
+        if call is not None:
+            if kind == "email_send" and stored.get("draft_id"):
+                found = await (
+                    await conn.execute(
+                        "SELECT field_provenance FROM email_drafts WHERE id = %s",
+                        (uuid.UUID(stored["draft_id"]),),
+                    )
+                ).fetchone()
+                entries = dict(found[0]) if found and found[0] else {}
+                if not entries:  # a draft no plan's call marked (made in the chat): the chat's reading of it
+                    entries = provenance.build(kind, contract, provenance.chat_profile(
+                        kind, known={}, words=(), today=None))  # fmt: skip
+            else:
+                entries = provenance.build(kind, contract, provenance.code_profile(kind, call))
+            if issues := provenance.problems(kind, contract, entries):
+                _log.error("provenance_invalid", kind=kind, via="code", problems=len(issues))
+                raise PisaError(
+                    "internal", "A plan's approval carried marks the contract does not allow.", ""
+                )
+            return {
+                "field_provenance": entries, "via": "code", "plan_id": call.plan_id,
+                "after_outside": provenance.after_outside(entries, influenced=call.influenced),
+            }  # fmt: skip
+        turn = current_turn.get()
+        reply = False
+        if kind == "email_send" and stored.get("draft_id"):
+            found = await (
+                await conn.execute(
+                    "SELECT thread_id IS NOT NULL FROM email_drafts WHERE id = %s",
+                    (uuid.UUID(stored["draft_id"]),),
+                )
+            ).fetchone()
+            reply = bool(found and found[0])
+        profile = provenance.chat_profile(
+            kind,
+            known=untrusted.current().values(),
+            words=(turn.words,) if turn is not None else (),
+            today=self._owner.day(self._clock()),
+            reply=reply,
+        )
+        entries = provenance.build(kind, contract, profile)
+        if issues := provenance.problems(
+            kind, contract, entries
+        ):  # a bug of ours: logged, never a reason to refuse
+            _log.warning("provenance_invalid", kind=kind, via="chat", problems=len(issues))
         return {
-            "payload": payload,
-            "recipients": recipients,
-            "digest": approval_sign.digest(kind, payload, recipients),
-        }
+            "field_provenance": entries, "via": "chat", "plan_id": None,
+            "after_outside": provenance.after_outside(entries),
+        }  # fmt: skip
 
     async def challenge_subject(
         self, approval_id: str, interrupt_id: str, device_id: uuid.UUID
@@ -540,7 +624,10 @@ class ApprovalsService:
         """The approval's act as it is now (the spoken card's facts)."""
         row = await self._row(_parse(approval_id))
         async with self._pool.connection() as conn:
-            return await self._action(conn, row["kind"], row["payload"])
+            action = await self._action(conn, row["kind"], row["payload"])
+            contract = await self._contract(conn, row["kind"], dict(row["payload"]))
+        outside = provenance.outside_values(row["kind"], contract, row["field_provenance"] or {})
+        return dataclasses.replace(action, outside=tuple(outside))
 
     async def _row(self, approval_id: uuid.UUID, conn: AsyncConnection | None = None) -> dict[str, Any]:
         async def fetch(c: AsyncConnection) -> dict[str, Any] | None:

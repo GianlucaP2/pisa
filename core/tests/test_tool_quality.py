@@ -26,10 +26,15 @@ NEW_TOOLS = [
 
 @pytest.mark.parametrize(("words", "tool", "skill"), NEW_TOOLS)
 def test_the_owner_s_words_bring_the_newer_tool_and_its_skill(words: str, tool: str, skill: str) -> None:
-    from pisa.brain import skills
-    from pisa.domain.tool_choice import tools_for
+    from pisa.brain import routing_words, skills
+    from pisa.domain.tools import entry
 
-    assert tool in tools_for(words)
+    row = entry(tool)
+    assert row is not None
+    if tool in {t for tools, _ in routing_words.RULES.values() for t in tools}:
+        assert tool in routing_words.tools_for(words)  # one of the eleven rules that stay on words
+    else:  # offered by what the turn holds (`when`, a phone extension, a connector, a family), never by words
+        assert tool not in routing_words.tools_for(words)
     ranked = skills.Library(skills.load()).search(words)
     assert ranked and ranked[0][1].name == skill, [(round(s, 2), k.name) for s, k in ranked]
 
@@ -45,14 +50,14 @@ def test_the_owner_s_words_bring_the_newer_tool_and_its_skill(words: str, tool: 
     ],
 )
 def test_ordinary_words_bring_no_newer_tool(words: str) -> None:
-    from pisa.domain.tool_choice import tools_for
+    from pisa.brain.routing_words import tools_for
 
     assert tools_for(words) == frozenset()
 
 
 def test_a_deferred_tool_his_words_name_is_offered_at_once_and_the_rest_stay_deferred() -> None:
+    from pisa.brain.routing_words import tools_for
     from pisa.brain.tool_search import offered
-    from pisa.domain.tool_choice import tools_for
 
     def shown(defs: list[ToolDefinition], words: str) -> list[ToolDefinition]:
         return offered(defs, tools_for(words))
@@ -69,20 +74,17 @@ def test_a_deferred_tool_his_words_name_is_offered_at_once_and_the_rest_stay_def
 
 
 def test_the_skills_name_no_older_tool_for_a_message_and_none_is_a_draft() -> None:
-    import re
     from pathlib import Path
 
     from pisa.brain import skills
 
-    def tools(name: str) -> list[str]:  # the front matter's `tools:` line
-        listed = re.search(r"^tools:(.*)$", (skills.SKILLS_DIR / f"{name}.md").read_text(), re.MULTILINE)
-        line = listed.group(1).split("  #")[0] if listed else ""
-        return [t.strip() for t in line.split(",") if t.strip()]
+    def tools(name: str) -> list[str]:  # the skill's `pisa.tools`
+        return list(skills.named(name).tools)  # type: ignore[union-attr]
 
     assert tools("messages")[0] == "prepare_message"
     assert "prepare_message" in tools("people") and "compose_message" not in tools("people")
-    drafts = [p.name for p in Path(skills.SKILLS_DIR).glob("*.md") if "status: reviewed" not in p.read_text()]
-    assert drafts == []  # a draft is never loaded: the phase-4 rituals skill was one
+    folders = {p.parent.name for p in Path(skills.SKILLS_DIR).glob("*/SKILL.md")}
+    assert folders == {s.name for s in skills.load()}  # every package is loaded: no draft among them
 
 
 # --- row 5: the vault from the research --------------------------------------------------------------------

@@ -42,7 +42,7 @@ from pydantic_ai.toolsets import FunctionToolset
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from pisa.brain import findings as findings_rules
-from pisa.brain import history, owner_scope
+from pisa.brain import history, owner_scope, routing_words
 from pisa.brain import skills as skills_rules
 from pisa.brain import understand as understanding
 from pisa.brain.action_tools import SendToPhone
@@ -71,6 +71,7 @@ from pisa.brain.conversation import (
     system_prompt,
 )
 from pisa.brain.drawing_tools import DrawingTurn, drawing_box_on
+from pisa.brain.executor import PlanTurn
 from pisa.brain.follow_tools import SendDirections
 from pisa.brain.history import chars as history_chars
 from pisa.brain.history import kept as history_kept
@@ -110,7 +111,6 @@ from pisa.domain import (
     restate,
     results,
     tongue,
-    tool_choice,
     wrist,
     yescard,
 )
@@ -1496,6 +1496,8 @@ class ConversationService:
             said_back.append(" ".join(returned.split()))  # what a sentence may echo
             if name == "remember_to" and isinstance(part, ToolReturnPart):  # its own result, by its call
                 reminders_set.append(" ".join(returned.split()))
+            if name == "keep_intention" and isinstance(part, ToolReturnPart):
+                kept_set.append(" ".join(returned.split()))
             if name == FINISH and returned == NOT_READY and (n := call_index.get(tool_call_id)) is not None:
                 # RAIL: finish beside a read: its sentence, written before the read, is held like any words
                 # written before a tool, said only when no later round says anything (quality audit §24 m1:
@@ -1565,7 +1567,7 @@ class ConversationService:
 
         earlier = self._previous.get(device_id)
         # a find, recommend or compare request has the research skill from its
-        # first request (with its tools, `tool_choice`); a follow-up to a research turn too; the rest once a
+        # first request; a follow-up to a research turn too; the rest once a
         # research tool is called (build_agent)
         guide = self._research_follow_up(earlier) or research_rules.asks(text)
         prompt_chars = (
@@ -1669,6 +1671,31 @@ class ConversationService:
         # the model's sentences in another language than the turn's, held: dropped when the turn said its
         # answer in its own language, else asked again in it (LANG_LINE), else said as written (§40)
         other_tongue: list[str] = []
+
+        def foreign_line(sentence: str) -> bool:
+            """In another language than the turn's: by its own words, or as a line of a finish sentence that
+            reads so as a whole (one answer is one language: never its short line joined to another's)."""
+            return turn.loop.foreign or _other_language(sentence, lang)
+
+        # one answer is one language, judged as a whole (§48 l1v-en-1: "Tutto bene, grazie." has no marker of
+        # any language, was said at once, and the rest of its round, in Italian, was held). A spoken round's
+        # line that no marker places in the turn's language waits for the next line of its round to say
+        # which language the round is in, and goes with that line when it is another's. Said aloud
+        # already (an earlier round's lines, the turn's first line) stays said.
+        unsure: list[str] = []
+        round_other = [False]  # a line of the round being streamed was held as another language's
+
+        def unsure_line(sentence: str) -> bool:
+            """A line of Pisa's own prose that no marker puts in the turn's language or in another's (a
+            quote, a list item or a tool's words read back is never one), after the turn's first words."""
+            return (
+                any(x.strip() and x.strip() not in WORKING.values() for x in sent)
+                and not _QUOTED.search(sentence)
+                and not foreign_line(sentence)
+                and not tongue.speaks(sentence, lang)
+                and not _echoes(sentence, said_back)
+            )
+
         asked_again = [0]  # where LANG_LINE's round began in `other_tongue`
         rewrote: list[bool] = []  # … the one rewrite round, once it ran
         corrected: list[str] = []  # a correction is said once, in one line
@@ -1684,6 +1711,7 @@ class ConversationService:
         # as its repeat (§34 L1, W1)
         rest_held = [False]
         said_back: list[str] = []  # this turn's tool results, their spacing folded (a sentence echoing one)
+        kept_set: list[str] = []  # keep_intention's own results (only its unreached mark is read)
         reminders_set: list[str] = []  # remember_to's own results this turn, never another tool's (E1 RM-1)
         # … and on its own topic: their words, or Pisa's answer just before (the one a follow-up may correct)
         previous_reply = next((t.content for t in reversed(turns) if t.role == "assistant"), "")
@@ -1937,7 +1965,9 @@ class ConversationService:
                 ):
                     return what
                 # set, but it can't reach their phone at its time: never "te lo ricordo alle …"
-                if "remember_to" in writes and abilities_rules.promised_unreached(sentence, reminders_set):
+                if writes & {"remember_to", "keep_intention"} and abilities_rules.promised_unreached(
+                    sentence, [*reminders_set, *kept_set]
+                ):
                     return "promise_unreached"
             if what == "tap" and not any(any(mark in r for mark in HANDED_OFF) for r in said_back):
                 return what
@@ -1954,6 +1984,9 @@ class ConversationService:
         turn.loop.answer_now = lambda: research.searched_past_stop
 
         tools = families(self.deps.tools, enabled)
+        # the programs this turn ran, whichever model run asks, and the user's words they may be written by
+        plans = PlanTurn(words=(profile_turn.words,), today=self._owner.day(self._clock()))
+        rows = await self.deps.rows() if self.deps.rows is not None else None  # what `when=` reads
         if tapped:  # only their own utterance writes their Memoria (a tap on a drawing's label never)
             tools["memoria"] = None
 
@@ -1985,6 +2018,8 @@ class ConversationService:
                     unconnected=unconnected,
                     unset=unset,
                     enabled=enabled,
+                    plans=plans,
+                    rows=rows,
                     drawing=drawing,
                     loop=turn.loop,  # `finish` and the shows write to the turn's loop
                 ),
@@ -2000,8 +2035,12 @@ class ConversationService:
                 # from anyone's invite: verification): profile writes then wait for the user's yes.
                 taint = watch_turn(self._owner.day(self._clock()))
                 turn_read.append(taint)
-                taint.read_past(history.outside_kinds(past))  # outside text restored is read now
-                taint.retold(history.outside_texts(past))  # and its words are outside text (owner_scope)
+                taint.read_past(
+                    history.outside_kinds(past, taint.foreign)
+                )  # outside text restored is read now
+                taint.retold(
+                    history.outside_texts(past, taint.foreign)
+                )  # and its words are outside text (owner_scope)
                 # the outside values this conversation read still taint (stored)
                 taint.restore_values(await self._kept_values(conversation_id))
                 taint.read_past([k for t in turns for k in t.outside])  # read by a turn still in the history
@@ -2066,7 +2105,7 @@ class ConversationService:
                     sentence = form.keep(raw, first=not sent, greet=greet)
                     if not sentence:
                         return
-                    if _other_language(sentence, lang) and not _echoes(sentence, said_back):
+                    if foreign_line(sentence) and not _echoes(sentence, said_back):
                         # one language per turn, the turn's (§34 L1, L1V); a tool's own words read back stay.
                         # Held, never lost: a whole answer in another language is asked again (§40)
                         other_tongue.append(sentence.strip())
@@ -2182,6 +2221,28 @@ class ConversationService:
                     await emit(sentence, False)
                     sent.append(sentence)
 
+                async def settle(next_line: str | None) -> bool:
+                    """Decide the lines that wait. `next_line`: the round's next sentence, or None at its end
+                    (its unfinished last words then speak for it). True when `next_line` itself waits."""
+                    if next_line is not None and unsure_line(next_line):
+                        if round_other[0]:  # the round is another language's: never said beside its lines
+                            other_tongue.append(next_line.strip())
+                        else:
+                            unsure.append(next_line)
+                        return True
+                    if unsure:
+                        last = next_line if next_line is not None else splitter.pending()
+                        waiting_lines = list(unsure)
+                        unsure.clear()
+                        if round_other[0] or (foreign_line(last) and not _echoes(last, said_back)):
+                            _log.info("other_language_held", trace_id=trace_id, sentences=len(waiting_lines))
+                            other_tongue.extend(x.strip() for x in waiting_lines)
+                            round_other[0] = True
+                        else:
+                            for one in waiting_lines:
+                                await take(one)
+                    return False
+
                 async def round_end(waiting: list[str], messages: list[Any], unread_from: int) -> None:
                     """A round's words that waited for its end. Written before a tool the model went on to
                     (the next round answers from its result): its questions and its last words are held,
@@ -2206,7 +2267,17 @@ class ConversationService:
                         # a typed round is said whole when one of its sentences waits for the read,
                         # the whole round waits, the words before it too: the read round answers it all
                         # (§36 L1: "Ciao! Tutto bene, grazie." said, then the read round's "I'm good, thanks")
-                        for x in [*waiting, splitter.rest()]:
+                        items = [*waiting, *form.split_sentences(splitter.rest())]
+                        if spoke_and_finished(messages):
+                            # the reply the model gave with finish is its answer, the read only checks it:
+                            # what comes before the sentence that waits is said now, never lost to the read
+                            # round's own words (§45 o1-it-1: "…non è disponibile su PISA." went, and the
+                            # read round's "Dimmi pure cosa ti serve." was the reply)
+                            lead = next((n for n, x in enumerate(items) if unread(x) is not None), 0)
+                            for x in items[:lead]:
+                                await take(x if x[-1:].isspace() else x + " ")
+                            items = items[lead:]
+                        for x in items:
                             if x.strip():
                                 unread_lists.append((x.strip(), unread(x) or AFTER_HELD))
                                 unread_at.setdefault(x.strip(), len(sent))
@@ -2347,16 +2418,23 @@ class ConversationService:
                         # (`before_tools`)
                         whole_round = (style.words is not None and short_talk()) or not streams
                         earlier_rounds[:] = [x for x in sent if x.strip() not in WORKING.values()]
+                        unsure.clear()
+                        round_other[0] = False
                         async for delta in run.stream_text(delta=True, debounce_by=None):
                             ctx.usage.update(done_usage + run.usage)
                             for raw in splitter.feed(delta):
                                 if whole_round or raw.rstrip().endswith("?"):
                                     waiting.append(raw)
                                     continue
+                                if await settle(raw):
+                                    continue
                                 for one in waiting:  # a question in the middle of its round: in its place
                                     await take(one)
                                 waiting.clear()
+                                held_before = len(other_tongue)
                                 await take(raw)
+                                round_other[0] = round_other[0] or len(other_tongue) > held_before
+                        await settle(None)
                         done_usage.incr(run.usage)
                         ctx.usage.update(done_usage)
                         cached.append((run.usage.cache_read_tokens, run.usage.cache_write_tokens))
@@ -2460,7 +2538,7 @@ class ConversationService:
                         SEARCH_LINE.format(lines=f"{unsaid.rule}\n{unsaid.text}"),
                     )
                 if (left := splitter.pending()).strip() and (
-                    other_tongue or any(_other_language(x, lang) for x in form.split_sentences(left))
+                    other_tongue or any(foreign_line(x) for x in form.split_sentences(left))
                 ):  # its last words count too, when they are in another language
                     tail = splitter.rest()
                     await take(tail if tail[-1].isspace() else tail + " ")
@@ -2587,10 +2665,12 @@ class ConversationService:
                     rest, pieces = " ".join(x.strip() for x in cut), cut
             kept_pieces = [x for x in pieces if own_line(x) is None and unread(x) is None]
             # one language per turn, the turn's (§34 L1V); a tool's own words read back stay
-            other_tongue += [
-                x.strip() for x in kept_pieces if _other_language(x, lang) and not _echoes(x, said_back)
-            ]
-            kept_pieces = [x for x in kept_pieces if not _other_language(x, lang) or _echoes(x, said_back)]
+            tail_other = [x.strip() for x in kept_pieces if foreign_line(x) and not _echoes(x, said_back)]
+            other_tongue += tail_other
+            kept_pieces = [x for x in kept_pieces if not foreign_line(x) or _echoes(x, said_back)]
+            if round_other[0] or tail_other:  # one answer, one language: its unplaced lines go with them
+                other_tongue += [x.strip() for x in kept_pieces if unsure_line(x)]
+                kept_pieces = [x for x in kept_pieces if not unsure_line(x)]
             if rest_held[0]:  # the last words after a sentence that waits for the read
                 if not rewrote:
                     unread_lists.extend((x.strip(), AFTER_HELD) for x in kept_pieces if x.strip())
@@ -2811,7 +2891,7 @@ class ConversationService:
             and not turn.done_tools
             and "note_hunch" not in turn.tools
             and not any(r.kind != "day-context" for r in (turn_read[-1].readings() if turn_read else []))
-            and "note_hunch" in tool_choice.tools_for(text)
+            and routing_words.says("note_hunch", text)
             and (guess := ritual_rules.asked_guess("".join(sent) + rest, text)) is not None
         ):
             await rituals.note_hunch(guess[0], [text[:200]], device_id, guess[1])

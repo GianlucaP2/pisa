@@ -117,7 +117,8 @@ def test_keys_refused_without_secrets_key(app_settings, db, fake_models, clock, 
 
     with TestClient(create_app(settings, runtime_factory=factory)) as c:
         response = c.put("/v1/ai/providers/openai/key", headers=auth, json={"key": FAKE_KEY})
-    assert response.status_code == 500
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "secrets_key_missing"
     assert response.json()["error"]["message"].startswith("PISA_SECRETS_KEY is not set")
     assert ".env.example" in response.json()["error"]["action"]
 

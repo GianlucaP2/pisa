@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from pisa.api import schemas
 from pisa.api.deps import DeviceDep, RuntimeDep, SignedDep
+from pisa.brain.models.slots import slot_spec
 from pisa.domain import app_events as app_event_rules
 from pisa.domain.diagnostics import PAYLOAD_MAX_BYTES
 from pisa.domain.errors import PisaError
@@ -171,11 +172,66 @@ async def slots(_: DeviceDep, runtime: RuntimeDep) -> dict[str, object]:
     return {"slots": await runtime.ai.slots()}
 
 
-@router.put("/ai/slots/{slot_id}", response_model=schemas.SlotUpdated, tags=["ai"])
+@router.put(
+    "/ai/slots/{slot_id}",
+    response_model=schemas.SlotUpdated,
+    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    tags=["ai"],
+)
 async def update_slot(
-    slot_id: str, body: schemas.SlotUpdate, _: DeviceDep, runtime: RuntimeDep
+    slot_id: str,
+    body: schemas.SlotUpdate,
+    request: Request,
+    _: DeviceDep,
+    runtime: RuntimeDep,
+    signed: SignedDep,
 ) -> dict[str, object]:
+    """Which model serves the slot decides which provider receives the user's words, so it is signed by the
+    phone (`device` challenge, op `ai_slot`, target `<slot_id>:<SHA-256 hex of the body as sent>`) once Pisa
+    has a Face ID key; 403 `biometric_required` otherwise. An unknown slot (404) is refused before the
+    signature is spent, the signature before any probe reaches the network."""
+    slot_spec(slot_id)
+    target = f"{slot_id}:{digest((await request.body()).decode())}"
+    await runtime.autopilot.keys.guard(
+        "ai_slot", target, signed.nonce, signed.signature, signed.key_id, device_id=signed.device_id
+    )
     return await runtime.ai.update_slot(slot_id, body.model, body.fallback)
+
+
+@router.get("/ai/google-tier", response_model=schemas.GoogleTier, tags=["ai"])
+async def google_tier(_: DeviceDep, runtime: RuntimeDep) -> dict[str, object]:
+    """The Google AI tier and who declared it last, and when (`declared` null while never declared)."""
+    return await runtime.settings_service.google_tier()
+
+
+@router.put(
+    "/ai/google-tier",
+    response_model=schemas.GoogleTier,
+    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    tags=["ai"],
+)
+async def set_google_tier(
+    body: schemas.GoogleTierSet, device: DeviceDep, runtime: RuntimeDep, signed: SignedDep
+) -> dict[str, object]:
+    """Declare the Google AI tier: what Google may receive of the user's words (Gemini API terms). A change to
+    `free_eea_own_use` (from any tier, `paid` included: it is a declaration) and a change to `paid` from a
+    lower tier are signed by the phone, always, a fresh install too (`device` challenge, op `google_ai_tier`,
+    target the new tier): Face ID, or this client's own device key. A change to `free` or `unknown` needs no
+    signature. Who declared and when are recorded and read back as `declared`. `free_eea_own_use` needs the
+    `declaration`, both answers true. The tier is not changed by `PATCH /v1/settings`."""
+
+    async def guard(tier: str) -> str | None:
+        return await runtime.autopilot.keys.guard(
+            "google_ai_tier", tier, signed.nonce, signed.signature, signed.key_id,
+            always=True, device_id=signed.device_id,
+        )  # fmt: skip
+
+    return await runtime.settings_service.set_google_tier(
+        body.tier,
+        declaration=body.declaration.model_dump() if body.declaration else None,
+        device_id=device.id,
+        signed=guard,
+    )
 
 
 @router.get("/ai/models", response_model=schemas.ModelsResponse, tags=["ai"])

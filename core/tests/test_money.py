@@ -25,7 +25,7 @@ from pisa.domain import money_links as links
 from pisa.domain.sheet import SheetData
 from pisa.services import worker_steps
 from tests.actions_fake import OWNER, connect
-from tests.assistant_env import rome, set_settings
+from tests.assistant_env import give_category, rome, set_settings
 from tests.conftest import PROTOCOL_DIR, pair
 
 REST = PROTOCOL_DIR / "fixtures" / "rest"
@@ -62,12 +62,11 @@ def email(
 ) -> None:
     db.execute(
         "INSERT INTO email_messages (id, thread_id, from_name, from_address, to_addresses, subject, sent_at, "
-        "labels, snippet, body, intake_status, intake_category) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, "
-        "%s, "
-        "%s, %s)",
+        "labels, snippet, body, intake_status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (mid, f"t-{mid}", name, address, list(to), subject, at, list(labels), body[:100], body,
-         "done" if triaged else "pending", category if triaged else None),
+         "done" if triaged else "pending"),
     )  # fmt: skip
+    give_category(db, mid, category if triaged else None)
 
 
 FLIGHT = (
@@ -294,7 +293,7 @@ def test_a_notice_from_a_sender_that_sells_no_travel_is_nothing(client, db, owne
         "AZ5287 cancellato",
         "Il tuo volo AZ5287 è stato cancellato.",
     )
-    email(db, "x2", "ITA Airways", "noreply@ita-airways.com", "AZ5287", DELAYED, category="promo_or_spam")
+    email(db, "x2", "ITA Airways", "noreply@ita-airways.com", "AZ5287", DELAYED, labels=("INBOX", "SPAM"))
     scan(client)
     assert db.execute("SELECT count(*) FROM flight_claims").fetchone() == (0,)
 
@@ -304,7 +303,7 @@ def test_an_airline_s_notice_waits_for_the_intake(client, db, owner) -> None:  #
     email(db, "d1", "ITA Airways", "noreply@ita-airways.com", "AZ5287", DELAYED, triaged=False)
     scan(client)
     assert db.execute("SELECT count(*) FROM flight_claims").fetchone() == (0,)
-    db.execute("UPDATE email_messages SET intake_status = 'done', intake_category = 'event_or_booking'")
+    db.execute("UPDATE email_messages SET intake_status = 'done'")
     scan(client)
     assert db.execute("SELECT status FROM flight_claims").fetchone() == ("eligible",)
 
@@ -868,7 +867,7 @@ def test_the_latest_notice_wins_and_a_claim_is_owed_only_once_it_landed(client, 
 def test_every_reader_only_on_triaged_mail_and_a_utility_s_own_domain(client, db, owner) -> None:  # type: ignore[no-untyped-def]
     email(db, "p1", "Rimborsi", "rimborsi@phish.example.invalid", "Rimborso",
           "Riceverai il rimborso di € 499,00.",
-          category="promo_or_spam")  # fmt: skip
+          labels=("INBOX", "CATEGORY_PROMOTIONS"))  # fmt: skip
     email(db, "p2", "Zalando", "service@zalando.example.invalid", "Reso",
           "Riceverai il rimborso di € 49,90 entro il 25/10/2026.", triaged=False)  # fmt: skip
     email(
@@ -883,7 +882,7 @@ def test_every_reader_only_on_triaged_mail_and_a_utility_s_own_domain(client, db
     scan(client)
     assert db.execute("SELECT count(*) FROM refunds_promised").fetchone() == (0,)
     assert db.execute("SELECT count(*) FROM bill_checks").fetchone() == (0,)
-    db.execute("UPDATE email_messages SET intake_status = 'done', intake_category = 'other' WHERE id = 'p2'")
+    db.execute("UPDATE email_messages SET intake_status = 'done' WHERE id = 'p2'")
     scan(client)  # read once the intake judged it
     assert db.execute("SELECT amount FROM refunds_promised").fetchone() == (Decimal("49.90"),)
     assert rules.read_conguaglio(
@@ -912,7 +911,7 @@ def test_every_sum_is_a_count_not_advice(client, db, owner) -> None:  # type: ig
     assert "non una consulenza" in bill and "undisputed" not in bill
     listed = in_turn(client, tools(rt(client).money_back, ProfileTurn(lang="it-IT"))["money_back"])
     assert "non una consulenza" in listed
-    text = (Path(__file__).parents[1] / "pisa/brain/skills/money-back.md").read_text()
+    text = (Path(__file__).parents[1] / "pisa/catalog/skills/money-back/SKILL.md").read_text()
     assert "potrebbero spettarti" in text.lower() and "ti spettano" not in text.lower()
 
 

@@ -225,6 +225,10 @@ def run_worker(settings: Settings) -> int:
     except PisaError as err:
         print(f"error: {err.message} {err.action}.", file=sys.stderr)
         return 2
+    try:  # the storyline log for what was done before it was kept: before any briefing can read it
+        asyncio.run(maintenance.backfill_changes(settings))
+    except Exception as exc:  # a help for the morning's lines: the worker starts without it
+        _log.warning("storyline_changes_backfill_failed", cause=exc.__class__.__name__)
     with _hosts_lock:  # before the launch: a recovered workflow finds them
         for name, size in _POOL_SIZES.items():
             _hosts[name] = WorkerHost(settings, start=starter(size), name=name)

@@ -17,10 +17,11 @@ from pydantic_ai import Agent
 
 from pisa.brain.profile_tools import ProfileTurn
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import memoria as rules
 from pisa.domain.errors import PisaError
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.memoria import MemoriaData
 
 REMEMBER = "remember_instruction"
@@ -34,7 +35,7 @@ def add_memoria_tools(agent: Agent[None, str], memoria: MemoriaData, turn: Profi
     def ask(question: str) -> None:
         turn.asked.append(question)
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def remember_instruction(text: str) -> str:
         """Keep a standing instruction the user gives Pisa in this message, for every later conversation
@@ -58,7 +59,7 @@ def add_memoria_tools(agent: Agent[None, str], memoria: MemoriaData, turn: Profi
             turn_id=turn.turn_id or None,
         )
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def forget_instruction(which: str) -> str:
         """Remove one of the user's standing instructions when they ask in this message ("dimentica che…",
@@ -69,7 +70,7 @@ def add_memoria_tools(agent: Agent[None, str], memoria: MemoriaData, turn: Profi
         """
         return await memoria.forget(which, owner_words=turn.words, outside_now=bool(current().outside_now()))
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def save_note(text: str, title: str | None = None) -> str:
         """Keep a note the user asks Pisa to write down in this message ("annota…", "prendi nota…",
@@ -89,7 +90,7 @@ def add_memoria_tools(agent: Agent[None, str], memoria: MemoriaData, turn: Profi
             return f"Not saved: {err.message}"
         return f"Noted (note {got['id']}). Say it back in a few words."
 
-    @offer(agent)
+    @tool(agent, "read", outside="notes", output=TEXT)
     async def find_note(query: str) -> str:
         """Find the user's own notes (what they asked Pisa to note down: a code, a number, a name), for their
         question ("qual è il codice del cancello?", "what was the wifi password?").

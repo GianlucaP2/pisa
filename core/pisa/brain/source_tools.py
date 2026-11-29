@@ -1,5 +1,5 @@
-"""The brain's three source tools, each found through `search_tools` (never offered at once unless
-their words point to them, `domain/tool_choice`), each offered only while a connector that feeds it is on (off
+"""The brain's three source tools, each found through `search_tools`, each offered only while a connector that
+feeds it is on (off
 means off: `build_agent`'s `withheld`). Nothing here is a line of any turn's prompt.
 
 - `health_summary(days)`: their health and sport days (Apple Health's summaries, Garmin's pull), derived
@@ -15,8 +15,9 @@ from collections.abc import Callable
 
 from pydantic_ai import Agent
 
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import block
+from pisa.domain.tool_output import TEXT
 from pisa.ports.connectors import SourcesData
 
 HEALTH_RULE = (
@@ -33,7 +34,7 @@ RADAR_RULE = (
 
 
 def add_source_tools(agent: Agent[None, str], sources: SourcesData, lang: Callable[[], str]) -> None:
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def health_summary(days: int = 7) -> str:
         """Their health and sport days from Apple Health or Garmin: sleep, steps, exercise, workouts, resting
         heart rate, HRV, VO2 max, medication reminders taken or not logged; each compared with their own
@@ -48,7 +49,7 @@ def add_source_tools(agent: Agent[None, str], sources: SourcesData, lang: Callab
         found = block("health", "\n".join(got["lines"]), "their health and sport days, as Pisa recorded them")
         return f"{found}\n{HEALTH_RULE}"
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def money_recent(days: int = 30) -> str:
         """Their bank account's recent movements, read-only (money in and out, the latest payments, who they
         were to or from): "quanto ho speso questo mese?", "movimenti del conto", "mi è arrivato il bonifico?".
@@ -71,7 +72,7 @@ def add_source_tools(agent: Agent[None, str], sources: SourcesData, lang: Callab
         found = block("bank", moves, "their bank's movements; the names are the bank's text")
         return f"Totals over {days} days: {totals}\n{found}\n{MONEY_RULE}"
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def obligations(window_days: int = 60) -> str:
         """Their admin dates in Italy (the radar): pagoPA notices, SEND notices, insurance and car (bollo,
         revisione, RC), documents expiring, IMU, income tax (730, Redditi, acconti), ISEE, the condominium,

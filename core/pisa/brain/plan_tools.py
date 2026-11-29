@@ -10,9 +10,10 @@ from zoneinfo import ZoneInfo
 from pydantic_ai import Agent
 
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import data_block
 from pisa.domain.errors import PisaError
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.assistant import AssistantData
 
 FREE_FOR_A_TASK_MIN = 15  # what_now suggests a task only for free time at least this long
@@ -125,7 +126,7 @@ def now_and_next(plan: dict[str, Any], now: datetime, tz: ZoneInfo) -> str:
 def add_plan_tools(agent: Agent[None, str], data: AssistantData) -> None:
     tz = ZoneInfo(data.timezone)
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="voice", lists=("read",), output=TEXT)
     async def get_plan() -> str:
         """Today's plan: events, the tasks Pisa placed in the free time (with why), when to leave, and what
         didn't fit."""
@@ -134,7 +135,7 @@ def add_plan_tools(agent: Agent[None, str], data: AssistantData) -> None:
         except PisaError as err:
             return _block(f"No plan: {err.message}")
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="voice", lists=("read",), output=TEXT)
     async def what_now() -> str:
         """What the user should do now: the item in progress, the next one, or a task that fits the free
         time ("Pisa, cosa faccio adesso?")."""
@@ -143,7 +144,7 @@ def add_plan_tools(agent: Agent[None, str], data: AssistantData) -> None:
         except PisaError as err:
             return _block(f"No plan: {err.message}")
 
-    @offer(agent)
+    @tool(agent, "own_write", changes=("move",), output=RESULT)
     @purposeful()
     async def replan() -> str:
         """Make today's plan again now (after a change the user mentions: running late, a task done)."""

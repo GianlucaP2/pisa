@@ -47,7 +47,7 @@ from pisa.brain.models.providers import (
 from pisa.brain.models.slots import SlotState, all_slots, slot_spec, update_slot
 from pisa.db.settings import get_setting, set_setting
 from pisa.domain import disclosure as disclosure_rules
-from pisa.domain import setup_models
+from pisa.domain import google_tier, setup_models
 from pisa.domain.ai import MTOK, SLOTS, ModelRef, missing_capabilities
 from pisa.domain.errors import PisaError
 from pisa.domain.model_caps import ModelCaps, features_needing_tools, thinking_on
@@ -61,6 +61,7 @@ from pisa.ports.speech import SpeechError, SpeechProvider
 from pisa.services import disclosure
 
 _log = get_logger("pisa.services.ai")
+_EMBED_SLOT = "memory.embed"  # the one slot that does not go through the gateway
 
 
 @dataclass(frozen=True)
@@ -543,6 +544,10 @@ class AiService:
         await self._check_added(model, "model")
         if fallback:
             await self._check_added(fallback, "fallback")
+        if slot_id == _EMBED_SLOT:
+            for ref in (model, fallback):
+                if ref:
+                    await self._check_google_tier(ref)
         probes: list[dict[str, Any]] = []
         for ref in (model, fallback):
             probe = await self._probe_for_slot(ref) if ref else None
@@ -553,6 +558,24 @@ class AiService:
             await disclosure.changed(conn)
         _log.info("slot_updated", slot=slot_id, model=model, fallback=fallback)
         return {**slot_view(state), "probes": probes}
+
+    async def _check_google_tier(self, ref_text: str) -> None:
+        """409 `google_ai_tier_not_paid` for a model on a Google host while the tier is not paid: the gateway
+        refuses it at the call, and the embeddings slot (which does not go through the gateway) at the
+        change too."""
+        try:
+            ref = ModelRef.parse(ref_text)
+        except PisaError:
+            return  # update_slot names what is wrong with it
+        async with self._pool.connection() as conn:
+            spec = await resolve_provider(conn, ref.provider, self._ollama)
+            if (
+                spec is not None
+                and google_tier.governs(spec.id, spec.base_url)
+                and not google_tier.models_allowed(await get_setting(conn, "settings"))
+            ):
+                _log.info("google_ai_tier_refused", code=google_tier.CODE, slot=_EMBED_SLOT)
+                raise PisaError(google_tier.CODE, *google_tier.refusal(self._owner.tag, talker=False))
 
     async def _check_added(self, ref_text: str, role: str) -> None:
         """400 `validation_failed` unless `ref_text` names a built-in provider with a key, or a model server

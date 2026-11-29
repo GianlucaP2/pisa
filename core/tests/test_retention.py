@@ -127,11 +127,15 @@ CASCADE: dict[str, str] = {
     "talk_turns": "talk_sessions",
     "thing_items": "things",
     "thing_keys": "things",
-    # v0.1.6: what Pisa derives from their Gmail (the text in it goes at 30 days: `services/mail_purge.py`)
+    # v0.1.6: what Pisa derives from their Gmail (the text in it goes at 30 days: `services/intake_purge.py`)
     "entity_key": "entity",  # also deleted 30 days after the last linked task closed
-    "mail_event": "email_messages",
     "task_evidence": "tasks",  # a task stays; a deleted one takes its reasons
     "storyline_event": "storyline",
+    # v0.1.7: what an item said, found and changed (the text in them goes at the item's `purge_at`)
+    "source_chunk": "source_item",
+    "item_event": "source_item",
+    "storyline_change": "storyline",  # codes and ids, never text: it lives as long as its storyline
+    "forse_item": "item_event",  # the question about one event, codes only: it goes with its event
 }
 
 # table -> why it is kept for life on purpose
@@ -153,6 +157,11 @@ KEPT: dict[str, str] = {
     "model_slots": "configuration: one row a slot",
     "provider_keys": "configuration: one sealed key a provider",
     "model_servers": "configuration: one row an OpenAI-compatible server the user added",
+    "google_ai_tier_log": "accountability (GDPR Art. 5(2)): who declared which Google AI tier and when, a "
+    "row a change, never any text of the user's; append-only, on purpose",
+    "sender_rule": "configuration: one row an address the user said to always show or to mute (codes and an "
+    "address, never text); they forget it, or the erase does",
+    "notice_mutes": "configuration: one row an alert the user cancelled on their phone, gone a day after it",
     "model_capabilities": "configuration: one row a probed or overridden model",
     "place_providers": "configuration: one row a place provider",
     "paid_acks": "configuration: his OK of a paid provider and its monthly cap, one row a provider",
@@ -278,7 +287,7 @@ KEPT: dict[str, str] = {
     "learn_sources": "His papers, pages and files, with their state and licence (learn)",
     "learn_answer_log": "Each answer from his sources: claims, verdicts, latency (learn)",
     # v0.1.6: the owner model and the life graph's foundation, read from his Gmail; all go on a Google
-    # disconnect, and the quotes in them at 30 days (`services/mail_purge.py`)
+    # disconnect, and the quotes in them at 30 days (`services/intake_purge.py`)
     "owner_identity": "Deletable: the addresses he writes from, learned from his sent mail (mail)",
     "email_threads": "Deletable: a thread's times and count, no text (mail)",
     "entity": "Deletable: an order, a parcel, a booking: a kind and an issuer; its keys cascade (mail)",
@@ -286,7 +295,10 @@ KEPT: dict[str, str] = {
     "life_edge": "Deletable: how two things in his life are linked, with its grade and reason (mail)",
     "assertion": "Deletable: a fact about his life with its two time axes and source; the quote goes at 30 "
     "days (mail)",
-    "storyline": "Deletable: a sale, a refund case, a trip; its events cascade (mail)",
+    "storyline": "Deletable: a sale, a refund case, a trip; its events and its log cascade (mail)",
+    "source_item": "Deletable: what a source said or changed (a mail, a chat turn): ids, times, trust; its "
+    "text and facts go at its purge_at, 30 days at most; its chunks and events cascade (mail; chat turns: "
+    "messages)",
     # A security mark that must outlive the sync window
     "event_outside": "Each event or series id marked outside (ids, a time)",
 }
@@ -351,13 +363,16 @@ def test_prunes_are_scheduled() -> None:
 
 def test_every_kept_table_of_his_is_in_a_deletion_family() -> None:
     """What Pisa keeps of his, he can delete: a KEPT reason naming a family lists the table there."""
-    families = {p.table: family for family, parts in erase_rules.FAMILIES.items() for p in parts}
+    families: dict[str, set[str]] = {}
+    for family, parts in erase_rules.FAMILIES.items():
+        for p in parts:
+            families.setdefault(p.table, set()).add(family)  # a table may be shared by `where`
     tables = migration_tables()
     assert set(families) <= tables
     for table, reason in KEPT.items():
         named = re.search(r"\((?:[^)]*; )?(\w+)(?:;[^)]*)?\)$", reason)
         if reason.startswith("Deletable") and named and named.group(1) in erase_rules.FAMILIES:
-            assert families.get(table) == named.group(1), table
+            assert named.group(1) in families.get(table, set()), table
     for table in families:
         assert table == "messages" or table in KEPT or table in CASCADE, f"{table}: deletable, not KEPT"
 

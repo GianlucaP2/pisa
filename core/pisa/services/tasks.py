@@ -37,6 +37,7 @@ from pisa.domain.tasks import (
 )
 from pisa.logging import get_logger
 from pisa.services import foreign
+from pisa.services.mail_category import kinds_sql
 from pisa.services.settings import load as load_settings
 
 AGENDA_DEFAULT_DAYS = 2
@@ -45,15 +46,26 @@ NOTES_MAX, PLACE_MAX = 2_000, 200
 TIMED_DEFAULT_MIN = 30  # a task said with its own time and no length ("alle 19 mi preparo")
 PRIORITY_REASON_MAX = 300
 _COLUMNS: LiteralString = (
-    "id::text, title, notes, status, due_at, due_kind, duration_min, place_text, priority, source_kind, "
+    "id::text, title, notes, status, due_at, due_kind, duration_min, place_text, priority, source_kind, "  # noqa: S608
     "source_ref, source_label, confidence, created_at, updated_at, place_id::text, place_elsewhere, repeat, "
     "place_by_owner, priority_reason, priority_source, expected_from, expected_until, "
     "deadline_source, country, country_by_owner, private, "
     # its email's category and notice, for the reason's check on read (`task_json`)
-    "(SELECT m.intake_category FROM email_messages m WHERE tasks.source_kind = 'email' "
-    "AND m.id = tasks.source_ref) AS email_category, "
+    "(SELECT " + kinds_sql("m") + " FROM email_messages m WHERE tasks.source_kind = 'email' "
+    "AND m.id = tasks.source_ref) AS email_kinds, "
     "(SELECT m.intake_notice FROM email_messages m WHERE tasks.source_kind = 'email' "
-    "AND m.id = tasks.source_ref) AS email_notice"
+    "AND m.id = tasks.source_ref) AS email_notice, "
+    # the lane it came through (`act`, or `owner`: they said it or said yes), the storyline it serves and how
+    # many evidence rows it has, for the app's "why" row (contract 2.6)
+    "CASE WHEN tasks.source_kind IN ('voice', 'manual') THEN 'owner' "
+    "ELSE (SELECT CASE WHEN e.reason = 'owner_yes' THEN 'owner' WHEN e.tier IS NOT NULL THEN 'act' END "
+    "FROM task_evidence te JOIN item_event e ON e.id = te.event_id "
+    "WHERE te.task_id = tasks.id AND te.transition = 'created' LIMIT 1) END AS tier, "
+    "(SELECT jsonb_build_object('id', s.id::text, "
+    "'ref', 's' || left(replace(s.id::text, '-', ''), 6), 'label', s.label, 'state', s.state) "
+    "FROM storyline s WHERE s.entity_id = tasks.entity_id ORDER BY s.created_at LIMIT 1) AS storyline, "
+    "(SELECT count(*) FROM task_evidence te WHERE te.task_id = tasks.id AND te.undone_at IS NULL) "
+    "AS evidence_count"
 )
 _SELECT: LiteralString = "SELECT " + _COLUMNS + " FROM tasks"  # noqa: S608 (constants only)
 _RETURNING: LiteralString = " RETURNING " + _COLUMNS
@@ -140,6 +152,10 @@ def task_json(task: Task, timezone: str, lang: str) -> dict[str, Any]:
         "start_at": rfc3339(task.expected_from, timezone) if task.expected_from else None,
         "source": {"kind": task.source_kind, "ref": task.source_ref, "label": task.source_label},
         "confidence": task.confidence,
+        "tier": task.tier,
+        "ai": task.source_kind == "email",  # made by Pisa from outside text (the AI marker)
+        "storyline": task.storyline,
+        "evidence_count": task.evidence_count,
         "created_at": rfc3339(task.created_at, timezone),
         "updated_at": rfc3339(task.updated_at, timezone),
     }

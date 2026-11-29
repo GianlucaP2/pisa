@@ -309,7 +309,7 @@ def test_deviation_a_his_clean_create_mid_execution_is_his(client: Any, db: Any,
     assert not _foreign(db, _pisa_create_sync(client, db, status, ""))
 
 
-@pytest.mark.parametrize("extra", [', "after_outside": true', ', "outside": [["place", "mail"]]'])
+@pytest.mark.parametrize("extra", [', "after_outside": true'])
 def test_deviation_a_an_approved_outside_create_is_outside(client: Any, db: Any, extra: str) -> None:
     """A create stuck in `approved` (a crash mid-execution) whose payload says outside: outside."""
     assert _foreign(db, _pisa_create_sync(client, db, "approved", extra))

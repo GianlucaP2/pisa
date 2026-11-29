@@ -249,6 +249,31 @@ def test_provider_failures_name_provider_and_status(
     assert db.execute("SELECT status, cost_eur FROM llm_calls").fetchone() == ("failed", Decimal("0"))
 
 
+def test_an_own_exception_is_labelled_as_pisa_not_the_provider(
+    db: psycopg.Connection, secrets_key: str, clock: Clock
+) -> None:
+    fake = FakeModels()
+    fake.default = ValueError("a bug in a tool, with the user's words")  # Pisa's own, not the provider's
+
+    async def go() -> PisaError:
+        async with gateway(dsn(db), secrets_key, fake, clock) as (gw, pool, keys):
+            async with pool.connection() as conn:
+                await keys.set(conn, "openai", FAKE_KEY)
+            with pytest.raises(PisaError) as info:
+                await gw.run("chat.conversation", ask, prompt_chars=40, max_output_tokens=100)
+            return info.value
+
+    with capture_logs() as logs:
+        err = run(go)
+    assert err.code == "internal"
+    assert err.message == "An unexpected error happened in Pisa during the model call (ValueError)."
+    assert "OpenAI" not in err.message and "user's words" not in err.message
+    assert not [e for e in logs if e["event"] == "external_failure"]  # no provider line for Pisa's bug
+    (cause,) = [e for e in logs if e["event"] == "model_call_failed"]
+    assert (cause["code"], cause["cause"]) == ("internal", "ValueError")
+    assert db.execute("SELECT status, error_code FROM llm_calls").fetchone() == ("failed", "internal")
+
+
 def test_unconfigured_slot(db: psycopg.Connection, secrets_key: str, clock: Clock) -> None:
     async def go() -> PisaError:
         async with gateway(dsn(db), secrets_key, FakeModels(), clock) as (gw, _, __):

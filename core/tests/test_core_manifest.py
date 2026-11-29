@@ -227,35 +227,33 @@ def test_every_brain_tool_declares_its_effect() -> None:
     ]
     assert sum(len(g) for g in groups) == len(effects.MANIFEST)  # each tool in one class only
     assert effects.OUTWARD == {"send_draft", "call_place"}
-    assert effects.SPEND == frozenset()
+    assert effects.SPEND == {"run_plan"}  # the one tool that starts work that spends (the executor's)
 
 
 def test_receipts_and_claims_read_the_manifest() -> None:
     from pisa.brain import receipts
-    from pisa.domain import claims, effects, results
+    from pisa.domain import claims, effects, results, tool_table
 
     assert results.WRITE_TOOLS == effects.of("own_write", "outward", "spend")
     assert claims.PROPOSES == effects.of("proposal")
     assert receipts.RECEIPTED == results.WRITE_TOOLS - effects.OWN_LINE
-    # as B4 classified them, and tell_the_team (an own write: their note kept for the team)
-    # + 4 intention writes; + save_drawing; core-taught-1: + rewrite_my_note; Memoria: - rewrite_my_note,
-    # + remember_instruction, forget_instruction, save_note;
-    # Pisa Coder's tools left (start_job, answer_job, start_skill_job, stop_job; merge_job proposed)
-    assert len(results.WRITE_TOOLS) == 75 and len(claims.PROPOSES) == 14
+    # the counts come from the generated table (a new tool moves them with no edit here)
+    writes = [t for t in tool_table.ROWS if t.effect in ("own_write", "outward", "spend")]
+    assert len(results.WRITE_TOOLS) == len(writes)
+    assert len(claims.PROPOSES) == sum(t.effect == "proposal" for t in tool_table.ROWS)
 
 
 def _gate(name: str, now: list[str], past: list[str]) -> str:
     import asyncio
-    from types import SimpleNamespace
 
+    from pisa.brain.broker import Call
     from pisa.brain.receipts import TaintedTurn
 
     async def handler(args: Any) -> str:
         return "ran"
 
     guard = TaintedTurn(lambda: (now, past))
-    part = SimpleNamespace(tool_name=name)
-    return asyncio.run(guard.wrap_tool_execute(None, call=part, tool_def=None, args={}, handler=handler))  # type: ignore[arg-type]
+    return asyncio.run(guard.wrap(Call(name, {}, "chat"), handler))
 
 
 def test_a_tainted_turn_refuses_outward_and_spend_centrally() -> None:

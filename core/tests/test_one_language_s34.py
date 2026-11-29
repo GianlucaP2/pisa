@@ -87,3 +87,25 @@ def test_l1_en_a_call_on_their_list_is_no_calls_ability() -> None:
     assert not _CALLS.search("Vuoi che metta la chiamata all'idraulico nel pomeriggio?")
     assert _CALLS.search("I can call him for you.")
     assert _CALLS.search("Posso chiamarlo io.")
+
+
+def test_l1v_en_a_reply_is_one_language_whole_never_a_short_line_of_the_other(  # type: ignore[no-untyped-def]
+    client, db, fake_models, secrets_key, clock, http_handler
+) -> None:
+    """Audit §45 l1v-en-1 rep 1: an English round before get_tasks, then the answer in Italian. The short
+    "Tutto bene, grazie." passed the language check and was joined to the English lines, the rest of the
+    Italian answer held: "Hi! Going well, thanks. Your afternoon is free. Tutto bene, grazie."."""
+    script = [
+        ["Hi! Going well, thanks. Your afternoon is free. ", c("get_tasks")],
+        [
+            done(
+                "Ciao, tutto bene, grazie. Hai tre cose aperte: pagare la bolletta della luce e chiamare "
+                "l'idraulico, entrambe entro oggi, e prenotare i voli per Lisbona entro lunedì 30 novembre. "
+                "Ti suggerisco di partire dalla chiamata all'idraulico."
+            )
+        ],
+    ]
+    result = _play(client, db, fake_models, secrets_key, clock, http_handler, "en-US",
+                   [{"owner": HOW_IT}], [script], IT_TASKS)  # fmt: skip
+    reply = str(result.turns[0].reply)
+    assert reply.strip() == "Hi! Going well, thanks. Your afternoon is free.", reply

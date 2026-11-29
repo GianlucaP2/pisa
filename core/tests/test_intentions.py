@@ -11,12 +11,13 @@ from psycopg.rows import dict_row
 from pydantic_ai import Agent
 from structlog.testing import capture_logs
 
+from pisa.brain import routing_words
 from pisa.brain.conversation import system_prompt
 from pisa.brain.loop_tools import add_loop_tools
 from pisa.brain.profile_tools import ProfileTurn
 from pisa.brain.tool_search import ALWAYS, VOICE_ALWAYS
 from pisa.brain.untrusted import data_block, watch_turn
-from pisa.domain import effects, tool_choice
+from pisa.domain import effects
 from pisa.domain import erase as erase_rules
 from pisa.domain import intentions as rules
 from pisa.services import home as home_store
@@ -463,8 +464,8 @@ def test_the_tools_are_found_by_search_never_always_and_never_in_the_prompt() ->
         "close_intention": "own_write", "my_intentions": "read", "resume_intention": "read",
     }  # fmt: skip
     for name in LOOP_TOOLS:
-        assert name not in system_prompt(lang="it-IT") and name not in tool_choice.HINTS
-    assert tool_choice.hints("ricordami di chiamare il commercialista") == ""
+        assert name not in system_prompt(lang="it-IT") and name not in routing_words.HINTS
+    assert routing_words.hints("ricordami di chiamare il commercialista", LOOP_TOOLS) == ""
 
 
 @pytest.mark.parametrize(
@@ -475,14 +476,16 @@ def test_the_tools_are_found_by_search_never_always_and_never_in_the_prompt() ->
         ("devo mandare il preventivo a Marco", set()),  # A bare "devo" is no ask
         ("non farmi dimenticare il compleanno di Anna", {"keep_intention"}),
         ("aspetto il contratto da Marco", {"keep_intention"}),
-        ("cosa sto aspettando?", {"my_intentions"}),
-        ("a che punto ero col trasloco?", {"resume_intention"}),
+        # `my_intentions` and `resume_intention` are there while an intention is open (`when`), not on words;
+        # "aspettando" says a wait, so the keep tool is shown too (its body still needs their words)
+        ("cosa sto aspettando?", {"keep_intention"}),
+        ("a che punto ero col trasloco?", set()),
         ("ricordami quando sono da Esselunga di comprare il bagnoschiuma", set()),  # a place note
         ("che tempo fa domani?", set()),
     ],
 )
 def test_his_words_offer_the_tool_at_once(words: str, offered: set[str]) -> None:
-    assert tool_choice.tools_for(words) & LOOP_TOOLS == offered
+    assert routing_words.tools_for(words) & LOOP_TOOLS == offered
 
 
 def test_logs_carry_ids_and_counts_only(client, db, owner, secrets_key) -> None:  # type: ignore[no-untyped-def]

@@ -5,4 +5,4 @@ and pisa-contract-2.schema.json; checks the AG-UI lifecycle per thread; carries 
 approval vectors and a reference emitter. Apache-2.0.
 """
 __version__ = "2.0.0"
-CONTRACT = "2.5"
+CONTRACT = "2.6"

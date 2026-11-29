@@ -32,6 +32,7 @@ from pisa.infra import locks
 from pisa.logging import get_logger
 from pisa.services import email_rules, notifications
 from pisa.services import home as home_store
+from pisa.services.mail_category import category_of, kinds_sql
 from pisa.services.tasks import insert_task
 from pisa.services.zone import Report, primary_phone
 
@@ -202,12 +203,12 @@ class TripsService:
         """Every triaged email not read yet (the last 120 days) into legs and trips; then Pisa's own tasks for
         the new legs of trips they can trust, and the open tasks' countries. Returns the legs added.
 
-        Only emails the intake judged (`done`), never spam, promotions or phishing (`promo_or_spam`,
-        Gmail's labels), never a sender they blocked. A trip from a sender that doesn't sell travel, or a
-        booking in another name, is kept "da confermare" (`doubt`): no tasks, no landing, no residency
-        evidence until they confirm it. Their rule against bookings' tasks keeps the trip and makes none. The
-        same leg again (a resend, an itinerary change) is never a second leg; other times are a proposal,
-        theirs to apply."""
+        Only emails the intake judged (`done`), never spam, promotions or phishing (Gmail's
+        labels: the intake sends none of them to a model), never a sender they blocked. A trip from a
+        sender that doesn't sell travel, or a booking in another name, is kept "da confermare" (`doubt`): no
+        tasks, no landing, no residency evidence until they confirm it. Their rule against bookings' tasks
+        keeps the trip and makes none. The same leg again (a resend, an itinerary change) is never a second
+        leg; other times are a proposal, theirs to apply."""
         now = self._clock()
         added: list[rules.Leg] = []
         no_tasks: set[str] = set()
@@ -216,9 +217,10 @@ class TripsService:
             await conn.execute("SELECT pg_advisory_xact_lock(%s)", (locks.TRIPS,))  # one reader
             rows = await (
                 await conn.execute(
-                    "SELECT id, subject, coalesce(body, snippet), labels, from_address, intake_category, "
-                    "intake_notice FROM email_messages WHERE trip_read_at IS NULL AND intake_status = 'done' "
-                    "AND intake_category IS DISTINCT FROM 'promo_or_spam' AND sent_at > %s "
+                    "SELECT id, subject, coalesce(body, snippet), labels, from_address, "  # noqa: S608
+                    + kinds_sql("email_messages")
+                    + ", intake_notice FROM email_messages WHERE trip_read_at IS NULL "
+                    "AND intake_status = 'done' AND sent_at > %s "
                     "ORDER BY sent_at, id LIMIT %s",  # id: equal sent_at read the same way every time
                     (now - timedelta(days=READ_DAYS), READ_BATCH),
                 )
@@ -229,10 +231,10 @@ class TripsService:
                 extra = tuple(str(d).lower() for d in setting.get("senders") or () if isinstance(d, str))
                 owner_names = await self._owner_names(conn, setting)
                 trips = await self._shapes(conn)
-                for email_id, subject, body, labels, sender, category, notice in rows:
+                for email_id, subject, body, labels, sender, mail_kinds, notice in rows:
                     if set(labels or ()) & NEVER_TO_MODEL_LABELS or (sender or "").lower() in blocked:
                         continue
-                    if email_rules.email_kind(category, notice) in kinds:
+                    if email_rules.email_kind(category_of(mail_kinds), notice) in kinds:
                         no_tasks.add(email_id)  # their "never this kind": the trip, and no task from it
                     read = rules.read_email(email_id, subject or "", body or "", self._owner.home)
                     if read.cancel_refs:
@@ -1103,11 +1105,14 @@ class TripsService:
             mails = await (
                 await conn.execute(
                     "SELECT from_name, subject FROM email_messages WHERE sent_at BETWEEN %s AND %s "
-                    "AND NOT (labels && %s) AND intake_category IS DISTINCT FROM 'promo_or_spam' "
-                    "AND intake_category IS DISTINCT FROM 'info' AND NOT (coalesce(from_address, '') ~* %s) "
+                    "AND NOT (labels && %s) AND (intake_status <> 'done' OR EXISTS (SELECT 1 FROM "
+                    "item_event ke JOIN source_item ki ON ki.id = ke.item_id "
+                    "WHERE ki.source = 'mail' AND ki.source_ref = email_messages.id)) "
+                    "AND NOT (coalesce(from_address, '') ~* %s) "
                     "AND (subject ILIKE %s OR coalesce(body, snippet) ILIKE %s "
                     "OR coalesce(intake_gist::text, '') ILIKE %s "
-                    "OR EXISTS (SELECT 1 FROM mail_event e WHERE e.message_id = email_messages.id "
+                    "OR EXISTS (SELECT 1 FROM item_event e JOIN source_item i ON i.id = e.item_id "
+                    "WHERE i.source = 'mail' AND i.source_ref = email_messages.id "
                     "AND e.quote ILIKE %s)) ORDER BY sent_at LIMIT %s",
                     (
                         start,

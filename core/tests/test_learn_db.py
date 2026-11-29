@@ -458,7 +458,11 @@ def test_the_learn_family_erases_sources_chunks_and_answers(db: psycopg.Connecti
         await w.ask.ask("cosa sonda il paper?", "probes")
         async with w.pool.connection() as conn:
             tables, _ = await erase.count(conn, "learn", date(2026, 11, 9), "Europe/Rome", NOW)
-        assert tables == {"learn_sources": 1, "learn_answer_log": 1}
+        assert tables == {
+            "learn_sources": 1,
+            "learn_answer_log": 1,
+            "assertion": 0,
+        }  # the family also holds the user's corrections
 
     run(db, body, models=models)
     db.execute("DELETE FROM learn_sources")
@@ -538,7 +542,7 @@ class _Learn:
         return []
 
 
-def _tools(words: str, learn: Any) -> set[str]:
+def _tools(rows: frozenset[str], learn: Any) -> set[str]:
     agent = build_agent(
         None,  # type: ignore[arg-type]
         TurnContext(
@@ -546,17 +550,20 @@ def _tools(words: str, learn: Any) -> set[str]:
             clock=lambda: NOW,
             defer=False,
             learn=learn,  # type: ignore[arg-type]
-            profile_turn=ProfileTurn(words=words, lang="it-IT"),
+            rows=rows,
+            profile_turn=ProfileTurn(words="nel paper, perché i layer 5 e 9?", lang="it-IT"),
         ),
     )
     return {n for ts in agent.toolsets for n in getattr(ts, "tools", {})}
 
 
-def test_the_learn_tools_join_only_a_course_turn() -> None:
-    plain = _tools("che tempo fa domani?", None)
-    assert _tools("che tempo fa domani?", _Learn()) == plain  # every other turn: the same tools
-    assert rules.LEARN_TOOLS <= _tools("nel paper, perché i layer 5 e 9?", _Learn())
-    assert not rules.LEARN_TOOLS & _tools("nel paper, perché i layer 5 e 9?", None)
+def test_the_learn_tools_join_only_while_they_have_a_course() -> None:
+    none = frozenset[str]()
+    course = frozenset({"courses"})
+    plain = _tools(none, None)
+    assert _tools(none, _Learn()) == plain  # no course, whatever the words: the same tools
+    assert rules.LEARN_TOOLS <= _tools(course, _Learn())
+    assert not rules.LEARN_TOOLS & _tools(course, None)  # no service, no tools
 
 
 def test_the_fixed_prompt_and_the_always_sent_tools_are_unchanged() -> None:
@@ -588,6 +595,7 @@ def test_the_tool_hands_the_answer_back_as_data() -> None:
             clock=lambda: NOW,
             defer=False,  # type: ignore[arg-type]
             learn=_Learn(),
+            rows=frozenset({"courses"}),
             profile_turn=ProfileTurn(words="nel paper, perché 5 e 9?", lang="it-IT"),
         ),
     )

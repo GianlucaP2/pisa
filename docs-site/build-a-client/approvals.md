@@ -39,7 +39,9 @@ not what would run.
 `pisa-approval-digest/2` = `sha256_hex("pisa-approval-digest/2\n" + kind + "\n" + sha256_hex(JCS(payload)) +
 "\n" + recipients)`, where JCS is RFC 8785 and `recipients` are lowercased, trimmed, deduplicated, sorted and
 joined by `,`. Hash `payload` exactly as the server sent it (parsed, then JCS), never one rebuilt from what you
-show: the vectors' `payloadAsSent` cases show what goes wrong otherwise.
+show: the vectors' `payloadAsSent` cases show what goes wrong otherwise. The digest also covers the `kind`: the same
+payload and recipients under two kinds give two digests (the vectors' `digestBindsKind`), so show the kind's label
+from the same `kind` you hashed, never from the summary.
 
 <!-- include: examples/approvals.py#jcs -->
 ```python
@@ -102,6 +104,29 @@ async def may_offer_approve(session: Session, interrupt: dict[str, Any]) -> bool
     # quoted outside text), detail["recipients"], and when it expires (interrupt["expiresAt"]).
     return approval_digest(meta["kind"], detail["payload"], detail["recipients"]) == meta["digest"]
 ```
+
+## Where each field came from
+
+The detail also carries `field_provenance` (contract 2.6): for each field of `payload` that the user decides on, where its value came from. Show one source line under each field. The server sets it when it makes the approval; it never changes and it is not in the digest, so it does not take part in the check above.
+
+```json
+{"via": "chat", "plan_id": null, "after_outside": true,
+ "field_provenance": {
+   "to":      {"origin": "thread", "label": null, "spans": null,
+               "items": [{"origin": "thread", "label": null}]},
+   "subject": {"origin": "thread", "label": null, "items": null, "spans": null},
+   "body":    {"origin": "derived", "label": "Marta Rossi, example.org", "items": null, "spans": [
+               {"start": 0, "end": 31, "origin": "pisa", "label": null},
+               {"start": 31, "end": 54, "origin": "derived", "label": "Marta Rossi, example.org"}]}}}
+```
+
+- **The paths** are keys of `payload` (`body.summary` is the key `summary` of `body`), and the set is closed. `email_send`: `to`, `cc`, `subject`, `body`, `attachments`. `calendar_create`: `calendar_id`, `body.summary`, `body.start`, `body.end`, `body.location`, `body.recurrence`. `calendar_move`: `calendar_id`, `event_id`, `start`, `end`, `notified`. `calendar_cancel`: `calendar_id`, `event_id`, `notified`. `setting_change`: `setting`, `value`. A path the payload does not hold has no entry.
+- **`origin`** is one of seven. `owner`: from the user's own words. `pisa`: written by Pisa. `records`: from the user's Pisa records. `thread`: from this email thread. `outside`: from an outside source, named in `label`. `derived`: worked out from outside text, or by a program, and named in `label` (`the program` when no single source made it). `system`: set by Pisa's rules (who a change notifies, an end time that keeps the length).
+- **`label`** is a plain name or a host, at most 80 characters, and only for `outside` and `derived`. It is outside text: render it as text, never as markup or a link.
+- **`items`** is for arrays (`to`, `cc`, `attachments`, `notified`): one mark for each element, in the payload's order. **`spans`** is for an email's `body` whose text has more than one origin: sorted, without overlap, covering the whole text, in Unicode code points. `origin` of the field is the lowest of its parts, in this order: `derived` and `outside`, then `thread`, `records`, `pisa`, `owner`; `system` is left out.
+- **Never offer Approve** on a card whose `to`, `cc`, `attachments`, `event_id` or `calendar_id` is `outside` or `derived`: the server never makes one, so it would be a server fault. Do the same for an origin you do not know.
+- **`via`** is `chat` for what Pisa made in the conversation and `code` for what a program Pisa wrote for one request made. Each approval of a program is its own question: a yes to one says nothing about the others, and none is ever done on the user's words alone. `plan_id` is the program's id when `via` is `code`, else null. A client older than 2.6 can list a `code` approval and must not approve it.
+- **`after_outside`** is true when any origin is `outside` or `derived`, or the program read a value from outside text before it made the approval. Show the card as prepared after reading outside text.
 
 ## The decision
 

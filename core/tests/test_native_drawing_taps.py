@@ -60,8 +60,7 @@ def test_the_corpus_skips_pisa_s_own_showing_the_tool_search_and_the_clock() -> 
 
 
 def test_one_read_only_capability_lets_a_tap_answer_and_show() -> None:
-    from pydantic_ai.messages import ToolCallPart
-
+    from pisa.brain.broker import Call
     from pisa.brain.drawing_tools import TAP_OK, DrawingAsk, DrawingTurn
     from pisa.domain import effects
 
@@ -74,10 +73,8 @@ def test_one_read_only_capability_lets_a_tap_answer_and_show() -> None:
 
     ask: Any = DrawingAsk(DrawingTurn(origin="drawing", lang="it-IT"))
     for tool in ("show_sheet", "finish", "search_tools"):
-        asyncio.run(ask.wrap_tool_execute(None, call=ToolCallPart(tool_name=tool, args={}), tool_def=None,
-                                          args={}, handler=handler))  # fmt: skip
-    said = asyncio.run(ask.wrap_tool_execute(None, call=ToolCallPart(tool_name="save_view", args={}),
-                                             tool_def=None, args={}, handler=handler))  # fmt: skip
+        asyncio.run(ask.wrap(Call(tool, {}, "chat"), handler))
+    said = asyncio.run(ask.wrap(Call("save_view", {}, "chat"), handler))
     assert ran == ["ran"] * 3 and "not done: this turn is a tap" in said
 
 

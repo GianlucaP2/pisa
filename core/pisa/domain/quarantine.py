@@ -517,11 +517,30 @@ _OF = {
 }  # fmt: skip
 
 
+_UNNAMED_INVITE = {"it-IT": "da un invito", "en-US": "from an invite"}
+
+
 def source_label(kind: Kind, source: str, lang: str) -> str:
     """Where a value came from, as the card says it: "dalla mail di Marco Rossi" (a plain name or a host,
     never a sentence)."""
     lang = lang if lang in _OF else locale.tag_of(lang)
+    if kind == "invite" and _safe_source(source) == "?":  # an invite's organiser is not always named
+        return _UNNAMED_INVITE[lang]
     return f"{_OF[lang][kind]} {_safe_source(source)}"
+
+
+def plain_of(label: str) -> str:
+    """The plain source a stored source label names ("from the email of Marco Rossi": "Marco Rossi"); the
+    label unchanged when it has no known prefix."""
+    if label in _UNNAMED_INVITE.values():
+        return "?"
+    for table in _OF.values():
+        for prefix in table.values():
+            if label.startswith(prefix + " "):
+                return _safe_source(label[len(prefix) + 1 :])
+            if label == prefix:
+                return "?"
+    return _safe_source(label)
 
 
 def cut(text: str, limit: int) -> str:
@@ -558,6 +577,17 @@ def value_question(tool: str, args: Mapping[str, Any], found: list[tuple[What, s
     lines = "; ".join(f"{part[what].lower()} {value} {verb} {source}" for what, value, source in found)
     head = f"fare «{doing}»" if lang == "it-IT" else f"do «{doing}»"
     return f"{head}{f': «{main}»' if main else ''} ({lines})"
+
+
+_FROM = {"it-IT": ("viene da", "viene dal programma"), "en-US": ("comes from", "comes from the program")}
+
+
+def origin_line(what: What, source: str, lang: str) -> str:
+    """The card's line from a field's mark (`field_provenance`: a plain source, a name or a host, or "the
+    program"): "La data viene da Marco Rossi"."""
+    lang = lang if lang in _PART else locale.tag_of(lang)
+    from_, program = _FROM[lang]
+    return f"{_PART[lang][what]} {program if source == 'the program' else f'{from_} {source}'}"
 
 
 def source_line(what: What, label: str, lang: str) -> str:

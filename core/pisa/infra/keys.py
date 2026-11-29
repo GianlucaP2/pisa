@@ -14,7 +14,7 @@ from pydantic import SecretStr
 from pisa.domain.errors import PisaError
 
 _NO_SECRETS_KEY = PisaError(
-    "internal",
+    "secrets_key_missing",
     "PISA_SECRETS_KEY is not set on the server, so keys can't be stored encrypted.",
     "Set PISA_SECRETS_KEY (see .env.example) and restart Pisa",
 )

@@ -741,3 +741,16 @@ def test_p2m4_his_time_never_becomes_a_date_even_on_his_words(client, db, fake_m
     fake_models.default = model
     play(client, db, secrets_key, model, words, device=device)
     assert db.execute("SELECT due_kind FROM tasks WHERE id = %s", (notary,)).fetchone() == ("datetime",)
+
+
+def test_an_undated_task_made_in_chat_is_in_todays_todo_like_any_other(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    from tests.assistant_env import add_task, rome
+    from tests.test_planner import run
+
+    chat = add_task(db, "Comprare il bagnoschiuma")
+    db.execute("UPDATE tasks SET source_kind = 'voice' WHERE id = %s", (chat,))  # said in chat, no date
+    mail = add_task(db, "Rinnovare l'abbonamento")
+    db.execute("UPDATE tasks SET source_kind = 'email' WHERE id = %s", (mail,))
+    plan = run(db, secrets_key, rome(2026, 11, 2, 11, 0), lambda p, env: p.plan())
+    assert {chat, mail} <= {t["task_id"] for t in plan["todo"]}
+    assert next(t for t in plan["todo"] if t["task_id"] == chat).get("due_at") is None

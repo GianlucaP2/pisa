@@ -34,7 +34,7 @@ from pisa.domain.owner_model import OwnerModel
 from pisa.infra import locks
 from pisa.logging import get_logger
 from pisa.ports.sources import CalendarSource, HistoryExpired, MailSource, SyncTokenExpired
-from pisa.services import owner_identity
+from pisa.services import owner_identity, source_items
 from pisa.services.google import GoogleService, is_off
 from pisa.services.reader import note_hidden
 
@@ -121,8 +121,8 @@ async def _upsert_messages(
         await cur.executemany(
             "INSERT INTO email_messages (id, thread_id, from_name, from_address, to_addresses, "
             "subject, sent_at, "
-            "labels, snippet, body, new_text, quoted, cut_version, owner_authored, intake_status) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "labels, snippet, body, owner_authored, intake_status) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
             "ON CONFLICT (id) DO UPDATE SET labels = EXCLUDED.labels",
             [
                 (
@@ -136,15 +136,26 @@ async def _upsert_messages(
                     list(m.labels),
                     m.snippet,
                     m.body,
-                    m.new_text,
-                    m.quoted,
-                    m.cut_version,
                     _own(owner, m),
                     "skipped" if context and not _own(owner, m) else "pending",
                 )
                 for m in messages
             ],
         )
+        # what each says, as an item the extraction reads (the connector's cut of its new text: one chunk,
+        # and the history under it as another; `source_items.mail_segments` is the seam)
+        for m in messages:
+            await source_items.store_mail(
+                conn,
+                message_id=m.id,
+                thread_id=m.thread_id,
+                sent_at=m.sent_at,
+                new_text=m.new_text,
+                quoted=m.quoted,
+                body=m.body,
+                owner_authored=_own(owner, m),
+                chunks=m.chunks,
+            )
         # the PDFs each email carries (metadata only), for the bills' reader and the accountant
         pdfs = [(m.id, a.part_id, a.filename, a.mime, a.size) for m in messages for a in m.attachments]
         if pdfs:
@@ -242,6 +253,8 @@ async def _gmail_round(
                     await conn.execute(
                         "DELETE FROM email_messages WHERE id = ANY(%s)", (list(changes.deleted),)
                     )
+                    # the FK that took their events along is gone: the adapter's purge does it
+                    await source_items.purge_refs(conn, "mail", list(changes.deleted))
                 await _set_history(conn, changes.history_id)
             if touched is not None:
                 touched.update(m.thread_id for m in changes.added if m.thread_id)
@@ -475,15 +488,15 @@ _PISA_CREATED: LiteralString = (
 
 
 # the mark a row takes when written, whatever Google's copy says now:
-# - Pisa's create whose approval says outside text was behind it (`after_outside`, or an outside value it
-#   carried, `payload.outside`; any status: a `failed` create may have reached Google), event or series;
+# - Pisa's create whose approval says outside text was behind it (`after_outside`, also set when it carried
+#   an outside value; any status: a `failed` create may have reached Google), event or series;
 # - the durable ledger `event_outside` (migration 0110): every event or series id ever marked, kept outside
 #   the sync window, so a row written fresh (back in the window, a new instance) keeps the mark;
 # - a marked copy Pisa already holds: the same event on another of their calendars (a move), or its series.
 # Its parameters: `_outside_params(e)`.
 _PISA_OUTSIDE: LiteralString = (
     "(EXISTS (SELECT 1 FROM approvals a WHERE a.kind = 'calendar_create' "
-    "AND (coalesce((a.payload->>'after_outside')::boolean, false) OR a.payload ? 'outside') "
+    "AND coalesce((a.payload->>'after_outside')::boolean, false) "
     "AND a.payload->'body'->>'id' IN (%s, %s)) "
     "OR EXISTS (SELECT 1 FROM event_outside l WHERE l.event_id IN (%s, %s)) "
     "OR EXISTS (SELECT 1 FROM calendar_events o WHERE o.outside AND (o.id IN (%s, %s) "
@@ -496,7 +509,7 @@ _PISA_OUTSIDE: LiteralString = (
     "AND (a.payload->'body'->>'id' IN (%s, %s) OR replace(a.id::text, '-', '') IN (%s, %s)))) "
     "AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.kind = 'calendar_create' "
     "AND a.status IN ('approved', 'done') AND NOT coalesce((a.payload->>'after_outside')::boolean, false) "
-    "AND NOT (a.payload ? 'outside') AND a.payload->'body'->>'id' IN (%s, %s))))"
+    "AND a.payload->'body'->>'id' IN (%s, %s))))"
 )
 
 

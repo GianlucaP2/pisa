@@ -28,3 +28,4 @@ DerivedData/
 .DS_Store
 .idea/
 .vscode/
+core/pisa/executor_stamp.json

@@ -40,12 +40,14 @@ from pisa.api import connections as connections_api
 from pisa.api import conversations as conversations_api
 from pisa.api import dossier as dossier_api
 from pisa.api import erase as erase_api
+from pisa.api import forse as forse_api
 from pisa.api import intentions as intentions_api
 from pisa.api import learn as learn_api
 from pisa.api import memoria as memoria_api
 from pisa.api import memory as memory_api
 from pisa.api import money as money_api
 from pisa.api import note as note_api
+from pisa.api import notices as notices_api
 from pisa.api import owner as owner_api
 from pisa.api import pairing as pairing_api
 from pisa.api import people as people_api
@@ -230,6 +232,8 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
     app.include_router(connectors.health)
     app.include_router(connectors.obligations)  # the admin radar
     app.include_router(tasks.router)
+    app.include_router(forse_api.router)
+    app.include_router(forse_api.storylines_router)
     app.include_router(intentions_api.router)
     app.include_router(dossier_api.router)
     app.include_router(settings_api.router)
@@ -241,6 +245,7 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
     )  # before places: /v1/places/notes isn't a place id
     app.include_router(places.router, dependencies=[feature("places")])
     app.include_router(connections_api.router)  # Collegamenti: every outside service, the paid OK
+    app.include_router(notices_api.router)  # what waits to reach the user: listed, cancelled
     app.include_router(owner_api.router)  # the addresses the user writes from, confirmed once
     app.include_router(voice.router)
     app.include_router(voice_id_api.router)

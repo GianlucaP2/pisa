@@ -5,7 +5,7 @@ Text the user never sees is the common place to hide instructions for a model. L
 out, and counted (never kept, never logged):
 - **zero-width, bidirectional and tag characters** (`ZERO_WIDTH`);
 - **CSS-hidden elements**: display:none, visibility:hidden, mso-hide:all, zero opacity, the `hidden`
-  attribute, a zero-height box that hides its overflow, a box moved far off the page;
+  attribute, aria-hidden, a zero-height box that hides its overflow, a box moved far off the page;
 - **tiny fonts**: 2 px / 2 pt or less, or under a fifth of an em;
 - **text the colour of what is behind it**: white on white (an email's and a page's background is white
   unless an element sets one: `bgcolor`, `background`), or transparent text.
@@ -17,6 +17,7 @@ weekly report, never the text.
 """
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from html import unescape
 from html.parser import HTMLParser
@@ -149,6 +150,14 @@ def plain(text: str) -> tuple[str, int]:
     return (ZERO_WIDTH.sub("", text) if runs else text), runs
 
 
+# Tags read at most from one markup (as `mail_segments.TAGS_MAX`): past it tags are ignored, the text is not
+TAGS_MAX = 50_000
+# Open elements kept at most: a deeper start tag is not kept and its text is read as hidden (counted, left
+# out), so every scan of `_open` (an end tag's search, an inline end tag's look for a block above it) is
+# bounded however the markup nests
+DEPTH_MAX = 256
+
+
 class _Text(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -157,6 +166,13 @@ class _Text(HTMLParser):
         self.hidden = 0
         self._skip = 0
         self._open: list[str] = []  # every open element, outermost first
+        self._names: Counter[str] = (
+            Counter()
+        )  # how many of each name are in `_open`: an unmatched end tag is O(1)
+        self._tags = 0  # element tags read (see TAGS_MAX)
+        self._overflow: list[str] = []  # tags open past DEPTH_MAX: never kept
+        self._overflow_names: Counter[str] = Counter()
+        self._deep_hidden = False  # the hidden run began at DEPTH_MAX (not at a kept element)
         self._back: list[str | None] = []  # the background each open element sets (None: its parent's)
         self._hidden_at: int | None = None  # where in `_open` the outermost hidden element is
         self._hidden_text = False  # the hidden element holds text (counted once when it ends)
@@ -181,7 +197,8 @@ class _Text(HTMLParser):
         return d | declarations(found.get("style") or "")
 
     def _is_hidden(self, attrs: list[tuple[str, str | None]], d: dict[str, str], back: str | None) -> bool:
-        if "hidden" in dict(attrs) or hides(d):
+        found = dict(attrs)
+        if "hidden" in found or (found.get("aria-hidden") or "").strip().lower() == "true" or hides(d):
             return True
         text = colour(dict(attrs).get("color"))  # <font color>
         if "color" in d:
@@ -196,16 +213,27 @@ class _Text(HTMLParser):
                 if m := re.fullmatch(r"\s*(?:[a-z0-9]+)?([.#][\w-]+)\s*", selector, re.IGNORECASE):
                     self._rules[m.group(1)] = self._rules.get(m.group(1), {}) | d
 
+    def _last(self, tag: str) -> int:
+        """The index of the innermost open `tag` (it is open: `_names` says so), found from the end."""
+        at = len(self._open) - 1
+        while self._open[at] != tag:
+            at -= 1
+        return at
+
     def _close(self, at: int) -> None:
+        self._names.subtract(self._open[at:])
         del self._open[at:]
         del self._back[at:]
         if self._hidden_at is not None and at <= self._hidden_at:
-            self._hidden_at = None
-            self.hidden += self._hidden_text
-            if self._hidden_text:
-                self.hidden_texts.append(" ".join("".join(self._hidden_now).split()))
-            self._hidden_text = False
-            self._hidden_now = []
+            self._close_hidden()
+
+    def _close_hidden(self) -> None:
+        self._hidden_at = None
+        self.hidden += self._hidden_text
+        if self._hidden_text:
+            self.hidden_texts.append(" ".join("".join(self._hidden_now).split()))
+        self._hidden_text = False
+        self._hidden_now = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "script" and (dict(attrs).get("type") or "").lower() == "application/ld+json":
@@ -216,13 +244,22 @@ class _Text(HTMLParser):
         if tag in _SKIP:
             self._skip += 1
             return
-        if tag in _CLOSES_P and "p" in self._open:
-            at = len(self._open) - 1 - self._open[::-1].index("p")
+        self._tags += 1
+        if self._tags > TAGS_MAX:
+            return
+        if tag in _CLOSES_P and self._names["p"] > 0:
+            at = self._last("p")
             if not any(t in _SCOPE for t in self._open[at + 1 :]):
                 self._close(at)
         if tag in _IMPLIED_END and self._open and self._open[-1] in _IMPLIED_END[tag]:
             self._close(len(self._open) - 1)  # <p>…<p>: the first one ends here
-        if tag not in _VOID:
+        if tag not in _VOID and (self._overflow or len(self._open) >= DEPTH_MAX):
+            self._overflow.append(tag)  # deeper than a person's mail nests: never kept as an element
+            self._overflow_names[tag] += 1
+            if self._hidden_at is None:  # and read as hidden until it ends
+                self._hidden_at = len(self._open)
+                self._deep_hidden = True
+        elif tag not in _VOID:
             d = self._declared(attrs)
             back = colour(dict(attrs).get("bgcolor"))
             for name in ("background", "background-color"):
@@ -231,6 +268,7 @@ class _Text(HTMLParser):
             if self._hidden_at is None and self._is_hidden(attrs, d, back):
                 self._hidden_at = len(self._open)
             self._open.append(tag)
+            self._names[tag] += 1
             self._back.append(back)
         if self._hidden_at is None and tag in _BLOCK:
             self.parts.append("\n")
@@ -245,8 +283,20 @@ class _Text(HTMLParser):
             return
         if tag in ("body", "html"):  # a browser closes nothing here: later text joins the open element
             return
-        if tag in self._open:
-            at = len(self._open) - 1 - self._open[::-1].index(tag)
+        self._tags += 1
+        if self._tags > TAGS_MAX:
+            return
+        if self._overflow:  # past DEPTH_MAX an end tag closes only among the tags past it, never a kept one
+            if self._overflow_names[tag] > 0:  # each tag is pushed and popped once: linear overall
+                while (name := self._overflow.pop()) != tag:
+                    self._overflow_names[name] -= 1
+                self._overflow_names[tag] -= 1
+                if not self._overflow and self._deep_hidden:  # the deep run ends: hidden as an element is
+                    self._deep_hidden = False
+                    self._close_hidden()
+            return
+        if self._names[tag] > 0:
+            at = self._last(tag)
             # An inline end tag doesn't close across a block (`<span><div hidden>X</span>…`: still hidden);
             # a block's end tag does (`<div><span hidden>X</div>…`: visible again).
             if tag in _SPECIAL or not any(t in _SPECIAL for t in self._open[at + 1 :]):

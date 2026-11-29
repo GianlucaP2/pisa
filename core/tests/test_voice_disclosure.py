@@ -223,3 +223,29 @@ def test_a_notify_is_not_sent_to_an_uncovered_voice(
         time.sleep(0.3)
         assert app.ping() == []  # no say_audio
     assert speech.texts == []
+
+
+def test_a_turn_refused_for_want_of_consent_runs_once_when_they_allow_it(
+    client: Any, db: psycopg.Connection, fake_models: FakeModels, secrets_key: str
+) -> None:
+    from tests.test_live_v2_socket import connect, hello, opened, run
+
+    set_key(db, secrets_key)
+    device_id, token = pair_v2(db, consent=False)
+    with connect(client, token) as ws:
+        app = opened(ws, hello(device_id))
+        frame = run("ciao")
+        app.send(frame)
+        end = app.run_ends(frame["input"]["runId"])[-1]["event"]
+        assert end["type"] == "RUN_ERROR" and end["code"] == "ai_consent_required", end
+        assert fake_models.seen_messages == []  # refused before any model call
+        consent(client, token)  # they tap Allow: the held turn goes, with no second ask
+        answered = app.until(lambda f: f.get("event", {}).get("type") == "RUN_FINISHED")
+        assert not any(f.get("event", {}).get("type") == "RUN_ERROR" for f in answered)
+        calls = len(fake_models.seen_messages)
+        assert calls > 0
+        # allowing again resumes nothing: the held turn was used up
+        consent(client, token)
+        app.send({"op": "ping"})
+        app.until(lambda f: f.get("control") == "pong")
+        assert len(fake_models.seen_messages) == calls

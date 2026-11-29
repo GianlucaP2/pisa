@@ -1,5 +1,6 @@
-"""The brain's intention tools. Each is found through `search_tools` (offered at once only when their
-words point to one, `domain/tool_choice`); nothing here is a line of any turn's prompt.
+"""The brain's intention tools. Each is found through `search_tools` (`my_intentions` and `resume_intention`
+only while an intention is open: `when`; `keep_intention` is shown at once on their words,
+`brain/routing_words`); nothing here is a line of any turn's prompt.
 
 - `keep_intention`: "ricordami di…", "devo…", "non farmi dimenticare…", or "aspetto il contratto da Marco":
   `{what, cue: time | place | event, next_step}`, kept at once with what it has; a vague *what* or a missing
@@ -12,20 +13,22 @@ words point to one, `domain/tool_choice`); nothing here is a line of any turn's 
   deleted).
 """
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic_ai import Agent
 
+from pisa.brain.follow_tools import UNREACHED
 from pisa.brain.place_tools import resolved
 from pisa.brain.profile_tools import ProfileTurn
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import intentions as rules
 from pisa.domain import rituals as place_rules
 from pisa.domain.errors import PisaError
 from pisa.domain.tasks import parse_when
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.domain.vault import KINDS as DOC_KINDS
 from pisa.ports.assistant import PlaceData
 from pisa.ports.intentions import IntentionsData
@@ -108,13 +111,15 @@ def add_loop_tools(
     small_hours: Callable[[], bool] = lambda: False,
     reminders: bool = True,
     attend: bool = True,
+    reaches: Callable[..., Awaitable[bool]] | None = None,
 ) -> None:
-    """`reminders`: the reminders step fires a time cue; `attend`: attend's step says an event cue."""
+    """`reminders`: the reminders step fires a time cue; `attend`: attend's step says an event cue;
+    `reaches`: whether a task's reminder reaches their phone at its time (as remember_to's rail asks)."""
 
     def lang() -> str:
         return turn.lang
 
-    @offer(agent)
+    @tool(agent, "own_write", lists=("write",), output=RESULT)
     async def keep_intention(
         what: str | None = None,
         next_step: str | None = None,
@@ -218,6 +223,16 @@ def add_loop_tools(
                 turn.dated.append((title, at_dt))
             unsent = _unsent(stored_cue, str(at)[:16].replace("T", " ") if at else None)
         said = _now(stored, f"{kept}.", at_place) + unsent
+        # RAIL: as remember_to's: a time cue that is fired but can't reach their phone is never said as "te
+        # lo ricordo alle …" (`abilities.UNREACHED_MARK` is what the turn's rail reads)
+        task_id = (stored.get("task") or {}).get("id")
+        if stored_cue == "time" and reminders and not unsent and task_id and reaches is not None:
+            try:
+                reached = await reaches(task_id, task=True)
+            except Exception:  # can't tell: the honest side
+                reached = False
+            if not reached:
+                said += f" {UNREACHED}"
         if got["question"]:
             # the turn's one question, said by Pisa's server in these words (the reply's own
             # questions go); recorded as asked only when the turn asks nothing else
@@ -228,7 +243,7 @@ def add_loop_tools(
             )
         return said + " Say it back in a few words, from what is stored."
 
-    @offer(agent)
+    @tool(agent, "own_write", lists=("write",), output=RESULT)
     async def answer_intention(
         which: str,
         what: str | None = None,
@@ -259,7 +274,7 @@ def add_loop_tools(
         got = await loops.answer(one["id"], lang=lang(), **mine)
         return f"Kept. {' · '.join(got['lines'][:3])}. Say it back in a few words."
 
-    @offer(agent)
+    @tool(agent, "read", lists=("read",), when="has_rows:intentions_open", output=TEXT)
     async def my_intentions(kind: Literal["all", "mine", "waiting_for"] = "all") -> str:
         """Their open intentions (what they mean to do, with their cue and next step), the promises Pisa
         proposed from their mail for their yes, and what others owe them ("cosa sto aspettando?", "che
@@ -280,7 +295,7 @@ def add_loop_tools(
             lines.append(f"[{i['id'][:8]}] ({mark}) {i['what'] or '?'}{extra}{step}{due}")
         return _block("\n".join(lines))
 
-    @offer(agent)
+    @tool(agent, "read", lists=("write",), when="has_rows:intentions_open", output=TEXT)
     async def resume_intention(which: str) -> str:
         """Where they were with one intention, in one look ("a che punto ero col preventivo?", "riprendiamo il
         trasloco"): what, why, the last step done, the next step, its cue, the mail, task or document it is
@@ -295,7 +310,7 @@ def add_loop_tools(
         got = await loops.packet(one["id"], lang())
         return _block("\n".join(got["lines"])) + "\nSay the next step first, then the rest if they ask."
 
-    @offer(agent)
+    @tool(agent, "own_write", lists=("write",), output=RESULT)
     async def confirm_intention(which: str) -> str:
         """Their yes to a promise Pisa proposed from their own sent mail or a message they dictated ("sì,
         tienilo"): it becomes theirs, in the pool.
@@ -313,7 +328,7 @@ def add_loop_tools(
         # framed always: a proposed promise's who, cue and next step came from their mail
         return _now(got, "Confirmed.", True) + " Say it in a few words."
 
-    @offer(agent)
+    @tool(agent, "own_write", lists=("write",), output=RESULT)
     async def close_intention(which: str, how: Literal["done", "archive"] = "done") -> str:
         """ "Fatto" (done; a repeating one goes on to its next time), or put an intention away (archive).
         Nothing is ever deleted. A waiting-for item: it arrived.

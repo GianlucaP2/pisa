@@ -25,7 +25,7 @@ from pisa.infra import ledger
 from pisa.infra.fx import refresh_usd_to_eur
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
-from pisa.services import erase, mail_purge, retention, step_runs, worker_steps
+from pisa.services import change_backfill, erase, intake_purge, retention, step_runs, worker_steps
 from pisa.services import settings as owner_settings
 from pisa.services.runtime import Runtime
 from pisa.settings import Settings
@@ -263,10 +263,18 @@ async def prune_places(settings: Settings, now: datetime | None = None) -> dict[
 
 
 async def purge_mail(settings: Settings, now: datetime | None = None) -> dict[str, int]:
-    """Nightly: the text Pisa read from their Gmail goes 30 days after it was fetched, and a thing's keys 30
-    days after its last task closed (`services/mail_purge.py`). Rows, ids and tasks stay."""
+    """Nightly: the text Pisa read from a source goes 30 days after it was recorded, and a thing's keys 30
+    days after its last task closed (`services/intake_purge.py`). Rows, ids and tasks stay."""
     moment = now or datetime.now(UTC)
     async with await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True) as conn:
         if await clock_skewed(conn, "purge_mail"):
             return {}
-        return await mail_purge.purge(conn, moment)
+        return await intake_purge.purge(conn, moment)
+
+
+async def backfill_changes(settings: Settings, now: datetime | None = None) -> int:
+    """At the worker's start, before its schedules: the storyline log rows for what the engine did before it
+    kept one (`services/change_backfill.py`). Idempotent. How many rows were written."""
+    async with await psycopg.AsyncConnection.connect(settings.database_url) as conn:
+        async with conn.transaction():
+            return await change_backfill.backfill_changes(conn, now or datetime.now(UTC))

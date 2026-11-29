@@ -76,6 +76,11 @@ FEATURE_NAMES: tuple[str, ...] = (
     "data_erase",
     "watch",
     "companion",
+    "notices",
+    "google_ai_tier",
+    "forse",
+    "evidence",
+    "storylines",
 )
 # contract 2's id and version for a feature whose id differs from its name (`approvals.signed`: approvals as
 # signed interrupts; `conversation` as in `features_needing_tools`); every other id is its name, version 1
@@ -94,6 +99,8 @@ V2_FEATURES: dict[str, tuple[str, int]] = {
     # contract 2.3 (`pisa.notify`): the phone schedules Pisa's reminders, task, calendar and leave alerts and
     # watches its places itself; listed only while served (`phone_notify_on`)
     "phone_notify": ("notify.local", 1),
+    # contract 2.6: the notices a user may list and cancel; the signed declaration of the Google AI tier
+    "google_ai_tier": ("ai.google_tier", 1),
 }
 # `$defs/FeatureList`: the `/v2/live` welcome's and `discovery`'s
 FEATURES: list[dict[str, Any]] = [
@@ -209,6 +216,8 @@ async def discovery(runtime: Any, scheme: str, host: str) -> dict[str, Any]:
         doc["pairing"] = {"methods": ["qr_v1", "typed_v1"]}
     if revision is not None:
         doc["ai"] = {"disclosureRevision": revision}
+    if runtime.settings.docs_url:  # contract 2.6: set by the operator (PISA_DOCS_URL)
+        doc["docsUrl"] = runtime.settings.docs_url
     return doc
 
 

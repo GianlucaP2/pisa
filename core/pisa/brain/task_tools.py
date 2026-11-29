@@ -16,7 +16,7 @@ from pydantic_ai import Agent
 
 from pisa.brain.follow_tools import Change, Gate, change_words
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import countries, decisions, quarantine, results, tools
 from pisa.domain import tasks_bulk as bulk_rules
@@ -34,6 +34,7 @@ from pisa.domain.tasks import (
     resolve_task,
     state_line,
 )
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.assistant import AssistantData
 
 PREVIEW_TTL = timedelta(minutes=10)
@@ -215,7 +216,14 @@ def add_task_control_tools(
             return f"Not changed: {err.message}"
         return task_now(lead, task, data.timezone)
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        changes=("move", "add", "remove", "note"),
+        lists=("read", "write"),
+        closes=True,
+        output=RESULT,
+    )
     @purposeful()
     async def tasks_bulk(
         action: Literal["done", "dismiss", "delete", "undo"],
@@ -320,7 +328,7 @@ def add_task_control_tools(
             lead += f" NOT changed ({gone} of the {len(preview.ids)} counted, no longer open)."
         return _bulk_said(counted, done, lead, "Say it in one sentence.")
 
-    @offer(agent)
+    @tool(agent, "read", outside="email", output=TEXT)
     async def thing(ref: str) -> str:
         """An order, a booking or a trip as one thing ("a che punto è l'ordine Zalando?", "il volo di
         venerdì"): its emails (newest first, as their gist), its task and its events, linked by the same
@@ -356,7 +364,7 @@ def add_task_control_tools(
         block = data_block("email", "\n".join(lines), what="a thing: its emails' gists, tasks and events")
         return block.render()
 
-    @offer(agent)
+    @tool(agent, "own_write", changes=("move",), lists=("read",), output=RESULT)
     @purposeful()
     async def rename_task(task_ref: str, title: str) -> str:
         """Give an open task a new title ("chiamalo 'Ritirare il pacco'").
@@ -367,7 +375,7 @@ def add_task_control_tools(
         """
         return await change(task_ref, {"title": title}, "Renamed.")
 
-    @offer(agent)
+    @tool(agent, "proposal", lists=("read",), output=TEXT)
     @purposeful()
     async def plan_task(task_ref: str) -> str:
         """Fit an open task into today's plan at a time Pisa picks, ONLY when the user asks ("mettilo oggi
@@ -389,7 +397,7 @@ def add_task_control_tools(
         start = datetime.fromisoformat(str(item["start"])).astimezone(ZoneInfo(data.timezone))
         return _titles(f"Planned: {found.title} at {start:%H:%M} today.")
 
-    @offer(agent)
+    @tool(agent, "own_write", changes=("note",), lists=("read",), output=RESULT)
     @purposeful()
     async def set_task_deadline(task_ref: str, deadline: str, why: str) -> str:
         """Set the deadline Pisa found for an open task: an exhibition's last day from the page you read,
@@ -430,7 +438,16 @@ def add_task_control_tools(
             return f"Not set: {err.message}"
         return task_now(f"Deadline set (from {source}); the task stays in the pool.", task, data.timezone)
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        card=True,
+        grounding="start",
+        held=True,
+        changes=("note",),
+        lists=("read",),
+        output=RESULT,
+    )
     @purposeful()
     async def set_task_start(task_ref: str, when: str) -> str:
         """When to DO an open task ("spostalo alle 15", "il notaio lo chiamo domani alle 10"): a block at that
@@ -453,7 +470,16 @@ def add_task_control_tools(
             return "Not set: a start needs a time (HH:MM) as well as the day."
         return await gated(found, {"start_at": start}, {"when": when})
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        card=True,
+        grounding="reschedule",
+        held=True,
+        changes=("move",),
+        lists=("read",),
+        output=RESULT,
+    )
     @purposeful()
     async def reschedule_task(task_ref: str, when: str) -> str:
         """Move an open task's deadline ("spostalo a domani", "entro venerdì alle 10"), or clear it ("none").
@@ -473,7 +499,7 @@ def add_task_control_tools(
         changes = {"due_at": due, "due_kind": kind}
         return await gated(found, changes, {"when": when})
 
-    @offer(agent)
+    @tool(agent, "own_write", changes=("move", "note"), lists=("read",), output=RESULT)
     @purposeful()
     async def set_task_notes(task_ref: str, notes: str | None) -> str:
         """Write (or clear) an open task's notes ("aggiungi una nota: il codice è nella mail").
@@ -484,7 +510,16 @@ def add_task_control_tools(
         """
         return await change(task_ref, {"notes": notes}, "Notes saved." if notes else "Notes cleared.")
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        card=True,
+        grounding="priority",
+        held=True,
+        changes=("move", "note"),
+        lists=("read",),
+        output=RESULT,
+    )
     @purposeful()
     async def set_task_priority(task_ref: str, priority: Literal[1, 2, 3]) -> str:
         """Set an open task's priority ("è urgente" = 1).
@@ -498,7 +533,7 @@ def add_task_control_tools(
             return found
         return await gated(found, {"priority": priority}, {"priority": str(priority)})
 
-    @offer(agent)
+    @tool(agent, "own_write", changes=("move", "note"), lists=("read",), output=RESULT)
     @purposeful()
     async def set_task_place(task_ref: str, place: str | None) -> str:
         """Set where an open task happens ("il pacco è alla posta di via Roma"), or clear it.
@@ -510,7 +545,7 @@ def add_task_control_tools(
         lead = "Place saved; Pisa finds it on the map." if place else "Place cleared."
         return await change(task_ref, {"place_text": place}, lead)
 
-    @offer(agent)
+    @tool(agent, "own_write", changes=("note",), lists=("read",), output=RESULT)
     @purposeful()
     async def set_task_country(task_ref: str, country: str | None) -> str:
         """Bind an open task to the one country where it can be done ("questo solo in Italia", "da fare
@@ -532,7 +567,7 @@ def add_task_control_tools(
         lead = "Country set." if country else "Freed: anywhere."
         return await change(task_ref, {"country": country}, lead)
 
-    @offer(agent)
+    @tool(agent, "own_write", changes=("move", "note"), lists=("read",), output=RESULT)
     @purposeful()
     async def set_task_repeat(
         task_ref: str, every: Literal["day", "week", "month", "none"], interval: int = 1
@@ -548,7 +583,7 @@ def add_task_control_tools(
         repeat = None if every == "none" else {"every": every, "interval": interval}
         return await change(task_ref, {"repeat": repeat}, "Repeat set." if repeat else "No longer repeats.")
 
-    @offer(agent)
+    @tool(agent, "read", lists=("read",), output=TEXT)
     async def low_priority_list() -> str:
         """What's in low priority ("cosa c'è in bassa priorità?"): the low tasks, never planned or
         reminded, and the emails that became no task. Read them briefly; the user may raise one
@@ -567,7 +602,16 @@ def add_task_control_tools(
             lines += [f"- {e['subject']} · {e['sender']} ({e['why']})" for e in emails]
         return _titles("\n".join(lines))
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        card=True,
+        grounding="dismiss",
+        held=True,
+        changes=("remove",),
+        lists=("read",),
+        output=RESULT,
+    )
     @purposeful()
     async def dismiss_task(task_ref: str) -> str:
         """Drop an open task without doing it ("lascia perdere"). restore_task brings it back. A repeating
@@ -581,7 +625,7 @@ def add_task_control_tools(
             return found
         return await gated(found, {"status": "dismissed"}, {})
 
-    @offer(agent)
+    @tool(agent, "own_write", lists=("read",), output=RESULT)
     @purposeful()
     async def restore_task(task_ref: str | None = None) -> str:
         """Bring back a task that was done or dismissed: the last one ("rimettilo"), or by title.
@@ -609,7 +653,17 @@ def add_task_control_tools(
             task = await data.update_task(target.id, {"status": "open"})
         return task_now("Restored.", task, data.timezone)
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        card=True,
+        own_line=True,
+        grounding="delete",
+        held=True,
+        changes=("remove",),
+        lists=("read",),
+        output=RESULT,
+    )
     @purposeful()
     async def delete_task(task_ref: str) -> str:
         """Delete a task the user said to delete ("cancella il task della spesa"): done at once, no

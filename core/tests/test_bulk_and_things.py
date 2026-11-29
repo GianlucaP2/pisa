@@ -7,7 +7,7 @@ from typing import Any
 
 from pisa.domain import attend as A
 from pisa.infra import hard_limit
-from tests.assistant_env import assistant_data
+from tests.assistant_env import assistant_data, give_category
 from tests.conftest import pair
 from tests.owner import owner_at
 from tests.test_acting import google as google  # the fixture
@@ -648,12 +648,13 @@ def test_the_phone_reads_a_draft_and_an_email_by_ref_never_a_body_or_spam(client
     for mid, labels, category in rows:
         db.execute(
             "INSERT INTO email_messages (id, thread_id, from_name, from_address, subject, sent_at, labels, "
-            "snippet, body, intake_status, intake_category, intake_reason, intake_gist) VALUES (%s, %s, "
-            "'Anna', 'anna@example.com', 'Il pacco', %s, %s, 's', 'IL CORPO SEGRETO', 'done', %s, "
+            "snippet, body, intake_status, intake_reason, intake_gist) VALUES (%s, %s, "
+            "'Anna', 'anna@example.com', 'Il pacco', %s, %s, 's', 'IL CORPO SEGRETO', 'done', "
             "'Solo un avviso.', "
             '\'{"what": "Avviso di consegna"}\')',
-            (mid, f"t-{mid}", at, labels, category),
+            (mid, f"t-{mid}", at, labels),
         )
+        give_category(db, mid, category)
     task = str(uuid.uuid4())
     db.execute(
         "INSERT INTO tasks (id, title, title_key, source_kind, source_ref, created_at, updated_at) "

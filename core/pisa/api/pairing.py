@@ -24,6 +24,7 @@ from pisa.domain import proxies as proxies_rules
 from pisa.logging import get_logger
 from pisa.services import devices, disclosure, endpoints, pairing
 from pisa.services.phone_keys import digest
+from pisa.services.session import FrameError
 
 _log = get_logger("pisa.api.pairing")
 router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
@@ -222,12 +223,24 @@ async def ai_disclosure(device: DeviceDep, runtime: RuntimeDep) -> dict[str, Any
 
 
 @router.post("/ai/consent", status_code=204, tags=["ai"])
-async def ai_consent(body: schemas.AIConsent, device: DeviceDep, runtime: RuntimeDep) -> Response:
+async def ai_consent(
+    body: schemas.AIConsent, request: Request, device: DeviceDep, runtime: RuntimeDep
+) -> Response:
     """Record the user's consent on this device for REST-started work (the watch, Shortcuts): the disclosure
     `revision` they allowed and whether health may go to AI. 409 `ai_consent_required` when the revision is no
-    longer current. A run's own `forwardedProps.pisa.consent` wins over it."""
+    longer current. A run's own `forwardedProps.pisa.consent` wins over it. A turn refused for want of it on
+    the device's live socket goes again, once (`services.held_turns`)."""
     async with runtime.pool.connection() as conn:
         await disclosure.record(
             conn, device.id, body.revision, body.health, runtime.settings.ollama_base_url, runtime.clock()
         )
+    held = runtime.held_turns.take(device.id)
+    session = request.app.state.sessions.session(device.id)
+    if held is not None and session is not None:  # the turn they were refused goes again, once
+        held["runId"] = f"run-{uuid.uuid4()}"
+        session.consent = None  # the refused run's consent was the stale one: the recorded one counts now
+        try:
+            await session.run(held)
+        except FrameError:
+            _log.info("held_turn_dropped", device_id=str(device.id))
     return Response(status_code=204)

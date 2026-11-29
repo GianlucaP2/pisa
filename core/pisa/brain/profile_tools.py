@@ -19,10 +19,11 @@ from typing import Any, Literal
 from pydantic_ai import Agent
 
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import block, current
 from pisa.domain import locale
 from pisa.domain import profile as rules
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.profile import ProfileData
 
 
@@ -88,7 +89,7 @@ def add_profile_tools(agent: Agent[None, str], profile: ProfileData, turn: Profi
     def ask(question: str) -> None:
         turn.asked.append(question)
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def remember_about_me(
         kind: Literal["like", "dislike", "routine", "constraint", "goal", "style", "mobility", "source",
@@ -126,7 +127,7 @@ def add_profile_tools(agent: Agent[None, str], profile: ProfileData, turn: Profi
             device=turn.device, lang=turn.lang, asked=ask, turn=turn.turn_id or None,
         )  # fmt: skip
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def confirm_remember() -> str:
         """Do what Pisa asked the user about (a sensitive claim, a standing instruction in Pisa's words, or a
@@ -134,7 +135,7 @@ def add_profile_tools(agent: Agent[None, str], profile: ProfileData, turn: Profi
         this message (never in the same message as the question)."""
         return await profile.confirm_pending(owner_words(), turn.device, run_change=turn.run_change)
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def forget_about_me(what: str) -> str:
         """Forget something Pisa knows about the user ("dimentica che…", "that's not true").
@@ -151,7 +152,7 @@ def add_profile_tools(agent: Agent[None, str], profile: ProfileData, turn: Profi
             asked=ask,
         )
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def never_learn_about(topic: str) -> str:
         """The user doesn't want Pisa to learn or bring up a topic ("non parlare mai di…", "don't learn
@@ -169,7 +170,7 @@ def add_profile_tools(agent: Agent[None, str], profile: ProfileData, turn: Profi
             asked=ask,
         )
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def set_home(place: str) -> str:
         """The user says where they live ("abito a Testaccio", "vivo in via Torino 40", "I live in …"): that
@@ -188,7 +189,7 @@ def add_profile_tools(agent: Agent[None, str], profile: ProfileData, turn: Profi
             asked=ask,
         )
 
-    @offer(agent)
+    @tool(agent, "read", own=True, output=TEXT)
     async def what_you_know_about_me() -> str:
         """What Pisa knows about the user ("cosa sai di me?"): the main things, and how many more are in the
         app under About you."""
@@ -198,8 +199,10 @@ def add_profile_tools(agent: Agent[None, str], profile: ProfileData, turn: Profi
         text = "\n".join(top) + (f"\n…and {more} more in the app (About you)." if more else "")
         return block("profile", text, "what the user told Pisa about themselves")
 
-    @offer(
+    @tool(
         agent,
+        "own_write",
+        output=RESULT,
         description=f"The first talk: Pisa gets to know the user ({start}; {resume} resumes it). About 6-8 "
         "minutes, one question at a time, the user can skip or stop. start: begin (or start over when the "
         "user asks); next: the section is done; skip: the user said skip; later: the user wants to stop for "

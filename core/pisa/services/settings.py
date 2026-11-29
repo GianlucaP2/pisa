@@ -5,12 +5,14 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from pisa.db.settings import get_setting
+from pisa.domain import google_tier
 from pisa.domain import retention as retention_rules
 from pisa.domain import settings as rules
 from pisa.domain.errors import PisaError
@@ -95,6 +97,13 @@ class SettingsService:
         A shorter `messages_retention` (irreversible: the prune deletes) needs their signature:
         `signed(value)` is the phone-key guard (op `messages_retention`, target the new value), checked under
         the lock against the value it replaces. Lengthening it, or forever, needs none."""
+        if isinstance(patch, dict) and "google_ai_tier" in patch:
+            raise PisaError(
+                "validation_failed",
+                "The Google AI tier is not changed with the settings: it is a declaration of the user's, "
+                "recorded with who made it and when.",
+                "Use PUT /v1/ai/google-tier",
+            )
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute(
                 "INSERT INTO app_settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
@@ -140,6 +149,94 @@ class SettingsService:
         _log.info("settings_updated", fields=sorted(_paths(patch)))
         return resolved
 
+    async def google_tier(self) -> dict[str, Any]:
+        """The Google AI tier and its last declaration (`declared`: null while it was never declared)."""
+        async with self._pool.connection() as conn:
+            tier = rules.with_defaults(await get_setting(conn, KEY), self._owner.tag)["google_ai_tier"]
+            return {"tier": tier, "declared": await last_google_declaration(conn, self._owner.tz)}
+
+    async def set_google_tier(
+        self,
+        tier: str,
+        *,
+        declaration: dict[str, Any] | None = None,
+        device_id: uuid.UUID | None = None,
+        signed: Callable[[str], Awaitable[str | None]] | None = None,
+        host: bool = False,
+    ) -> dict[str, Any]:
+        """Declare the Google AI tier (PUT /v1/ai/google-tier; `pisa setup`, with `host`), under the settings'
+        row lock, and record who and when in the append-only log (one row a change, in the same transaction).
+
+        A change to `free_eea_own_use` (from any tier, `paid` included), or to `paid` from a lower tier
+        (`google_tier.needs_signature`), needs the phone's signature: `signed(tier)` is the guard (op
+        `google_ai_tier`, target the new tier) and returns the signing key's kind; the host operator's own
+        `pisa setup` needs none. A change to `free` or `unknown` needs none (`via` `session`). The same tier
+        again changes and records nothing. `free_eea_own_use` needs `declaration` with both `in_eea_ch_uk` and
+        `sole_user` true (the answers are not kept: the tier says it)."""
+        if self._locked and not host:
+            raise PisaError(
+                "connector_off",
+                "This is a demo server (App Store review mode): its settings are set by its operator.",
+                "Use the settings this server already has",
+            )
+        if tier not in google_tier.TIERS:
+            raise PisaError(
+                "validation_failed",
+                "The Google AI tier must be unknown, free, free_eea_own_use or paid.",
+                "Pick one of the four values",
+            )
+        if tier == "free_eea_own_use" and not (
+            isinstance(declaration, dict)
+            and declaration.get("in_eea_ch_uk") is True
+            and declaration.get("sole_user") is True
+        ):
+            raise PisaError(
+                "validation_failed",
+                "The free own-use tier needs the declaration: in the EEA, Switzerland or the UK, and the "
+                "only person who uses this Pisa with this key (in_eea_ch_uk and sole_user, both true).",
+                "Send the declaration with both answers true, or choose paid",
+            )
+        async with self._pool.connection() as conn, conn.transaction():
+            await conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+                (KEY, Jsonb(rules.defaults(self._owner.tag))),
+            )
+            row = await (
+                await conn.execute("SELECT value FROM app_settings WHERE key = %s FOR UPDATE", (KEY,))
+            ).fetchone()
+            current = rules.with_defaults(row[0] if row else None, self._owner.tag)
+            previous = current["google_ai_tier"]
+            if tier == previous:
+                return {"tier": tier, "declared": await last_google_declaration(conn, self._owner.tz)}
+            via = "host" if host else "session"
+            if google_tier.needs_signature(previous, tier) and not host:
+                if signed is None:
+                    raise PisaError(
+                        "biometric_required",
+                        "Letting Google receive more needs Face ID on the iPhone.",
+                        "Confirm the change on the iPhone",
+                    )
+                kind = await signed(tier)
+                via = "face_id" if kind == "biometric" else "device_key"
+            updated = rules.apply_patch(current, {"google_ai_tier": tier})
+            await conn.execute(
+                "UPDATE app_settings SET value = %s, updated_at = now() WHERE key = %s", (Jsonb(updated), KEY)
+            )
+            name = None
+            if device_id is not None:
+                found = await (
+                    await conn.execute("SELECT name FROM devices WHERE id = %s", (device_id,))
+                ).fetchone()
+                name = found[0][:100] if found else None
+            await conn.execute(
+                "INSERT INTO google_ai_tier_log (tier, previous, device_id, device_name, via, declared_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (tier, previous, device_id, name, via, self._clock()),
+            )
+            declared = await last_google_declaration(conn, self._owner.tz)
+        _log.info("google_ai_tier_declared", tier=tier, previous=previous, via=via)
+        return {"tier": tier, "declared": declared}
+
     async def messages_preview(self, value: str) -> dict[str, Any]:
         """How many messages `value` would remove, and from when (the first 03:30 a day after a
         change)."""
@@ -152,6 +249,25 @@ class SettingsService:
         async with self._pool.connection() as conn:
             current = rules.with_defaults(await get_setting(conn, KEY), self._owner.tag)["messages_retention"]
             return await retention.preview(conn, value, current, self._owner.tz)
+
+
+async def last_google_declaration(conn: AsyncConnection, tz: str) -> dict[str, Any] | None:
+    """The last row of the Google AI tier log as the API shows it (the time in the server's zone `tz`): when,
+    by whom, how, and the tier before; or None while the tier was never declared."""
+    row = await (
+        await conn.execute(
+            "SELECT declared_at, device_id, device_name, via, previous FROM google_ai_tier_log "
+            "ORDER BY id DESC LIMIT 1"
+        )
+    ).fetchone()
+    if row is None:
+        return None
+    at, device, name, via, previous = row
+    return {
+        "at": at.astimezone(ZoneInfo(tz)).isoformat(),
+        "by": {"device_id": str(device) if device else None, "device_name": name, "via": via},
+        "previous": previous,
+    }
 
 
 def _paths(patch: Any, prefix: str = "") -> list[str]:

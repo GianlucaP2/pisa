@@ -706,7 +706,7 @@ class BriefingService:
 
     async def _important_mail(self, now: datetime) -> list[brain.Mail]:
         """Mail whose events matter to the owner since the previous briefing (a request to him, an
-        appointment, a delivery, a cancellation, a refund decision), read from `mail_event`: sender and
+        appointment, a delivery, a cancellation, a refund decision), read from `item_event`: sender and
         subject only."""
         async with self._pool.connection() as conn:
             row = await (await conn.execute("SELECT max(created_at) FROM briefings")).fetchone()
@@ -714,8 +714,9 @@ class BriefingService:
             rows = await (
                 await conn.execute(
                     "SELECT coalesce(from_name, from_address, ''), subject FROM email_messages m "
-                    "WHERE NOT owner_authored AND NOT (labels && %s) AND EXISTS (SELECT 1 FROM mail_event e "
-                    "WHERE e.message_id = m.id AND e.kind = ANY(%s) AND e.created_at > %s) "
+                    "WHERE NOT owner_authored AND NOT (labels && %s) AND EXISTS (SELECT 1 FROM item_event e "
+                    "JOIN source_item i ON i.id = e.item_id WHERE i.source = 'mail' AND i.source_ref = m.id "
+                    "AND e.kind = ANY(%s) AND e.created_at > %s) "
                     "ORDER BY sent_at DESC LIMIT %s",
                     (list(NEVER_TO_MODEL_LABELS), sorted(IMPORTANT_EVENTS), since, MAX_MAIL),
                 )

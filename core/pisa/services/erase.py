@@ -56,7 +56,9 @@ _log = get_logger("pisa.erase")
 
 def _older(part: rules.Part) -> LiteralString:
     """The part's clause; a conversation message also keeps the safe rule (a live row cites it)."""
-    return retention.GOING if part.table == "messages" else part.older
+    if part.table == "messages":
+        return retention.GOING
+    return f"({part.older}) AND ({part.where})" if part.where else part.older
 
 
 def _family(family: str) -> tuple[rules.Part, ...]:

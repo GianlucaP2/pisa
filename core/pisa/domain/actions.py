@@ -33,7 +33,7 @@ from pisa.domain.lexicon.months import EN_MONTHS_TITLE, IT_MONTHS, MONTHS_SHORT
 from pisa.domain.lexicon.weekdays import EN_WEEKDAYS_TITLE, IT_WEEKDAYS, WEEKDAYS_SHORT
 from pisa.domain.tasks import MATCH_THRESHOLD, clock_times, day_named, match_score, parse_when
 from pisa.domain.text import fold_apostrophe
-from pisa.domain.tools import Grounding
+from pisa.domain.tool_decl import Grounding
 
 DETAIL_LINE = 200  # a detail line's limit (the protocol's)
 

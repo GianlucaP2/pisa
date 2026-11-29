@@ -4,6 +4,8 @@ outcome of the same call: a success clears the earlier failure of the same tool 
 of its own (its arguments were all that changed); a failure of one named object still stands beside another's
 success ("move A" failed, "move B" done). Scripted models only."""
 
+from typing import Any
+
 import pytest
 
 from tests.replay.scenarios import c
@@ -20,9 +22,16 @@ CASES = [
 
 @pytest.mark.parametrize("case", CASES, ids=[k[0] for k in CASES])
 def test_a_retried_keep_intention_that_saved_is_said_as_saved(  # type: ignore[no-untyped-def]
-    client, db, fake_models, secrets_key, clock, http_handler, case
+    client, db, fake_models, secrets_key, clock, http_handler, case, monkeypatch
 ) -> None:
+    from pisa.services import phone_notify
     from tests.test_replay import _play  # pyright: ignore[reportPrivateUsage]
+
+    async def reaches(self: Any, ref: str, *, task: bool = False) -> bool:
+        return True
+
+    # their phone receives it (keep_intention's time cue honours the same reach rail as remember_to)
+    monkeypatch.setattr(phone_notify.Reach, "__call__", reaches)
 
     lang, words, wrong, what, when, reply = case
     script = [

@@ -12,9 +12,10 @@ from typing import Any, Literal, Protocol
 from pydantic_ai import Agent
 
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.domain import app_actions as rules
 from pisa.domain import app_map as app_map_rules
+from pisa.domain.tool_output import RESULT, TEXT
 
 # opens one of the app's screens (target, id) and returns the app's report: "ok", its reason, "unconfirmed",
 # "unsent" (`pisa.services.session.DeviceSession.app_action`)
@@ -28,7 +29,7 @@ class SettingChanges(Protocol):
 
 
 def add_app_tools(agent: Agent[None, str], app_action: AppAction) -> None:
-    @offer(agent)
+    @tool(agent, "read", own=True, output=TEXT)
     @purposeful(None)
     async def open_in_app(
         target: Literal["tab", "riepilogo", "task", "ai_privacy", "riepilogo_refresh"],
@@ -52,7 +53,15 @@ def add_app_tools(agent: Agent[None, str], app_action: AppAction) -> None:
 
 
 def add_setting_tools(agent: Agent[None, str], settings: SettingChanges) -> None:
-    @offer(agent)
+    @tool(
+        agent,
+        "proposal",
+        card=True,
+        own_line=True,
+        approval="setting_change",
+        undo_minutes=1440,
+        output=RESULT,
+    )
     @purposeful("propose")
     async def propose_setting_change(
         setting: Literal[

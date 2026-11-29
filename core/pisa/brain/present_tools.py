@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent
 
 from pisa.brain.place_tools import PlaceCard
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.spoken import TERMINAL, Round, presented
 from pisa.brain.untrusted import current
 from pisa.domain import coverage, decisions, visual
@@ -56,6 +56,7 @@ from pisa.domain.sheet import (
     moment,
 )  # fmt: skip
 from pisa.domain.tasks import day_named
+from pisa.domain.tool_output import TEXT
 
 Focus = Literal["take", "offer", "quiet"]
 Status = Literal["shown", "queued", "deferred", "unavailable", "unsupported", "sent_unconfirmed"]
@@ -923,7 +924,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
     def done(ack: Ack | str) -> str:
         return ack if isinstance(ack, str) else ack.text()
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="always", shows=True, output=TEXT)
     async def show_plan(
         day: str = "today", focus: Focus = "offer", highlight: str | None = None,
         options_id: str | None = None, purpose: str = "",
@@ -964,7 +965,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             )  # fmt: skip
         return done(ack) + (" No plan for that day yet: its agenda is shown." if agenda else "")
 
-    @offer(agent)
+    @tool(agent, "read", tier="always", shows=True, output=TEXT)
     async def show_place(
         place: str, detail: Literal["card", "full"] = "card", focus: Focus = "offer", purpose: str = ""
     ) -> str:
@@ -998,7 +999,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
 
     # show_places is the research toolset's: registered there, in this place of the order.
 
-    @offer(agent)
+    @tool(agent, "read", tier="always", shows=True, output=TEXT)
     async def compare_places(
         place_ids: list[str],
         criteria: list[str],
@@ -1050,7 +1051,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         unknown = sum(c["status"] == "unknown" for r in rows for c in r["cells"])
         return done(ack) + (f" {unknown} cell(s) unknown: not checked this turn." if unknown else "")
 
-    @offer(agent)
+    @tool(agent, "read", tier="always", shows=True, output=TEXT)
     async def show_item(
         ref: str, focus: Focus = "offer", highlight: str | None = None, purpose: str = ""
     ) -> str:
@@ -1074,7 +1075,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             return done(await p.show("show_item", "item", item, purpose, focus, ref={"ref": item},
                                      highlight=highlight))  # fmt: skip
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="always", shows=True, output=TEXT)
     async def show_changes(since: str | None = None, focus: Focus = "offer", purpose: str = "") -> str:
         """Show what Pisa did or proposed (Changes): each with its why and its Undo while it lasts.
 
@@ -1098,7 +1099,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         with decisions.intending(purpose):
             return done(await p.show("show_changes", "changes", object_id, purpose, focus, ref=ref))
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="always", shows=True, output=TEXT)
     async def show_setting(
         section: Section, highlight: str | None = None, focus: Focus = "take", purpose: str = ""
     ) -> str:
@@ -1120,7 +1121,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             return done(await p.show("show_setting", "setting", object_id, purpose, focus,
                                      ref={"section": section}, highlight=highlight))  # fmt: skip
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="always", shows=True, tap_ok=True, output=TEXT)
     async def show_note(
         title: str, lines: list[str], kind: Literal["info", "warning"] = "info", purpose: str = "",
         focus: Focus = "offer",
@@ -1153,7 +1154,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
                                fallback=(lambda: note(heading, kept, kind)) if note else None)  # fmt: skip
         return done(ack) + (f" {len(lines) - len(kept)} line(s) left out." if len(kept) < len(lines) else "")
 
-    @offer(agent)
+    @tool(agent, "read", own=True, shows=True, tap_ok=True, output=TEXT)
     async def show_sheet(
         title: str,
         blocks: list[SheetBlockIn],
@@ -1238,7 +1239,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         line = " Say one sentence: what it shows and the one thing to notice." if drawn else ""
         return done(ack) + left + (line if ack.status in TERMINAL else "")
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="always", shows=True, output=TEXT)
     async def ask_choice(
         question: str,
         options: list[ChoiceOption],
@@ -1299,7 +1300,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             )  # fmt: skip
         return done(ack)
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="always", shows=True, tap_ok=True, output=TEXT)
     async def focus_object(object_id: str, highlight: str | None = None, purpose: str = "") -> str:
         """Bring an object you already showed back in front, or point at a part of it ("guarda la seconda").
 
@@ -1323,7 +1324,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         presented(p.loop, "focus_object", ack.status)
         return ack.text()
 
-    @offer(agent)
+    @tool(agent, "read", own=True, tier="always", shows=True, tap_ok=True, output=TEXT)
     async def close_object(object_id: str) -> str:
         """Take an object you showed off the screen (it stays in the history).
 

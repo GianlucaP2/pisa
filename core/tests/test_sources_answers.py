@@ -13,7 +13,7 @@ import pytest
 
 from pisa.brain import answer_tools, findings
 from pisa.brain.research_turn import ResearchTurn
-from pisa.domain import answers, decisions, effects, tool_choice, visual
+from pisa.domain import answers, decisions, effects, visual
 from pisa.domain.sheet import SheetData
 
 FIXTURES = Path(__file__).resolve().parents[2] / "protocol" / "fixtures" / "proposed-answers"
@@ -386,25 +386,6 @@ def test_the_new_tools_only_read_and_are_deferred() -> None:
     assert not names & (ALWAYS | VOICE_ALWAYS)
 
 
-@pytest.mark.parametrize(
-    ("words", "tool"),
-    [
-        ("dove le compro al prezzo migliore?", "shop_prices"),
-        ("cuffie ANC sotto 200 euro, dove al prezzo migliore", "shop_prices"),
-        ("cosa c'è stasera a Roma?", "events_on"),
-        ("concerti sabato?", "events_on"),
-        ("c'è posto stasera da Fittizia?", "table_slots"),
-    ],
-)
-def test_his_words_offer_the_tool(words: str, tool: str) -> None:
-    assert tool in tool_choice.tools_for(words)
-
-
-def test_everyday_words_offer_none() -> None:
-    for words in ("che ore sono?", "sposta la palestra a domani", "quanto costa il biglietto del bus"):
-        assert not {"shop_prices", "events_on", "table_slots"} & tool_choice.tools_for(words), words
-
-
 def test_event_checks_and_slots_read_the_day() -> None:
     day = date(2026, 11, 14)
     ok = answers.event_checked(PROGRAMME, day, title="Coro dei bambini", time="18:00", venue="Sala Petrassi",
@@ -567,8 +548,3 @@ def test_a_row_s_open_at_asked_or_recognition_off_the_contract_is_left_out() -> 
     out = answers.place_row(1, row_in, {"open_now": True}, pick=True)
     assert out["open_at_asked"] == {"ok": True, "source": "map"} and "recognition" not in out
     SheetData.model_validate({"title": "x", "blocks": [{"type": "findings", "rows": [out]}]})
-
-
-def test_l_a_booking_request_doesn_t_offer_the_availability_tool() -> None:
-    assert "table_slots" not in tool_choice.tools_for("prenotami un tavolo da Gabri venerdì alle 21 per 2")
-    assert "table_slots" in tool_choice.tools_for("c'è posto stasera da Fittizia?")

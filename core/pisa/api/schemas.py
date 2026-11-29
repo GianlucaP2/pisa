@@ -15,6 +15,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.config import JsonDict
 
 from pisa.domain import approvals, locale
 from pisa.domain import protocol_versions as versions
@@ -164,6 +165,13 @@ class ServerDiscovery(_Discovery):
     pairing: DiscoveryPairing | None = None
     ai: DiscoveryAi | None = None
     deprecations: list[DiscoveryDeprecation] | None = None  # none announced: absent
+    docsUrl: str | None = Field(
+        default=None,
+        max_length=200,
+        pattern=r"^https://",
+        description="Contract 2.6: where this server's documentation is (https). Present only when the "
+        "operator set one (PISA_DOCS_URL); a client shows its help link only when it is",
+    )
 
 
 class LastTest(BaseModel):
@@ -334,6 +342,47 @@ class SlotUpdate(BaseModel):
     fallback: str | None
 
 
+class GoogleTierDeclaration(BaseModel):
+    """The user's own declaration for `free_eea_own_use` (the Gemini API's terms): both must be true."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    in_eea_ch_uk: bool = Field(description="I am in the EEA, Switzerland or the UK")
+    sole_user: bool = Field(description="I am the only person who uses this Pisa with this key")
+
+
+class GoogleTierSet(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tier: Literal["unknown", "free", "free_eea_own_use", "paid"]
+    declaration: GoogleTierDeclaration | None = Field(
+        default=None, description="Required for `free_eea_own_use`, both answers true; ignored otherwise"
+    )
+
+
+class GoogleTierBy(BaseModel):
+    device_id: str | None = Field(description="the declaring device; null for the server's operator")
+    device_name: str | None = Field(description="its name when it declared; null for the operator")
+    via: Literal["face_id", "device_key", "session", "host"] = Field(
+        description="`face_id`: the phone's Face ID key signed it; `device_key`: a device's own key; "
+        "`session`: a lowering, which needs no signature; `host`: the operator's own `pisa setup`"
+    )
+
+
+class GoogleTierDeclared(BaseModel):
+    at: DateTime = Field(description="when the tier was last changed")
+    by: GoogleTierBy
+    previous: Literal["unknown", "free", "free_eea_own_use", "paid"]
+
+
+class GoogleTier(BaseModel):
+    tier: Literal["unknown", "free", "free_eea_own_use", "paid"] = Field(
+        description="The Google AI key's terms as declared; see `Settings.google_ai_tier` for what each lets "
+        "Google receive"
+    )
+    declared: GoogleTierDeclared | None = Field(description="the last change; null while never declared")
+
+
 class Price(BaseModel):
     input: float
     output: float
@@ -439,6 +488,46 @@ class PaidAckState(BaseModel):
     at: str = Field(description="when (ISO 8601)")
 
 
+class NoticeSource(BaseModel):
+    kind: Literal["reminder", "task", "event", "trip", "check_in"]
+    id: str = Field(
+        description="the reminder's or task's id; for an event or a trip, the phone's own id for it"
+    )
+
+
+class Notice(BaseModel):
+    id: str = Field(
+        description="a notification's id, or `local:<id>` for an alert the phone holds itself; the "
+        "`{id}` of DELETE /v1/notices/{id}"
+    )
+    kind: Literal["reminder", "briefing", "replan", "alert", "info", "check_in", "done"]
+    text: str = Field(
+        description="as Pisa worded it; may carry words from outside (a task's title taken from a mail)",
+        json_schema_extra={"x-pisa-outside-text": True},
+    )
+    priority: Literal["low", "normal", "urgent"]
+    state: Literal["queued", "held", "scheduled_on_phone"] = Field(
+        description="`queued`: stored, not yet delivered; `held`: kept back by quiet mode; "
+        "`scheduled_on_phone`: an alert the phone will show at `fire_at` by itself"
+    )
+    fire_at: DateTime = Field(description="when it goes out (RFC 3339, the server's zone)")
+    device_id: str | None = Field(description="the device it is for or on; null: every device")
+    created_at: DateTime | None = Field(description="when Pisa made it; null for an alert on the phone")
+    source: NoticeSource | None = Field(description="what it is about; null when it is about nothing else")
+
+
+class NoticesResponse(BaseModel):
+    notices: list[Notice]
+    next_cursor: str | None = Field(
+        description="pass it as `cursor` for the next page; null: that was the last"
+    )
+
+
+class GoogleTierState(BaseModel):
+    value: Literal["unknown", "free", "free_eea_own_use", "paid"]
+    declared: GoogleTierDeclared | None = Field(description="the last change; null while never declared")
+
+
 class ConnectionEntry(BaseModel):
     id: str = Field(description="unique: `<category>.<provider>`, e.g. `ai.anthropic`, `maps.google`")
     kind: Literal[
@@ -477,6 +566,11 @@ class ConnectionEntry(BaseModel):
         default=None,
         description="its free quota or tier, in the user's language, only where the docs state one; null: "
         "none known. Optional: an older server leaves it out",
+    )
+    tier: GoogleTierState | None = Field(
+        default=None,
+        description="Contract 2.6, `ai.google` only: the Google AI tier and its last declaration, so the "
+        "screen needs no second call",
     )
 
 
@@ -609,6 +703,14 @@ class Task(BaseModel):
     private: bool = Field(default=False, description="They marked it private (PATCH private)")
     source: TaskSource
     confidence: float | None
+    tier: Literal["act", "owner"] | None = Field(
+        default=None,
+        description="the lane it came through: `act` Pisa read it with an exact link, `owner` the user said "
+        "it or said yes; null for a task older than the tiers",
+    )
+    ai: bool = Field(default=False, description="made by Pisa from outside text (the AI marker)")
+    storyline: "StorylineRef | None" = Field(default=None, description="the storyline it serves")
+    evidence_count: int = Field(default=0, description="0: no `GET /v1/tasks/{id}/evidence`")
     created_at: DateTime
     updated_at: DateTime
 
@@ -1101,11 +1203,15 @@ class Settings(BaseModel):
     )
     google_ai_tier: Literal["unknown", "free", "free_eea_own_use", "paid"] = Field(
         default="unknown",
-        description="The Google AI key's terms, as the operator declares them. `paid`: billing on for its "
-        "project (Google's models and Gemini Live). `free_eea_own_use`: the operator's own declaration, "
-        "'I am in the EEA, Switzerland or the UK, and I am the only person who uses this Pisa with this "
-        "key' (Gemini Live only; anyone serving other users must use paid). Otherwise nothing goes to "
-        "Google (409 `google_ai_tier_not_paid`)",
+        description="Read-only here: PATCH refuses it (400 `validation_failed`); declare it with "
+        "`PUT /v1/ai/google-tier` (a change to `free_eea_own_use`, or to `paid` from a lower tier, is "
+        "signed: op `google_ai_tier`). "
+        "The terms of your Google AI (Gemini API) key, from Google AI Studio, as the operator "
+        "declares them. `paid`: billing on for the key (it shows in AI Studio → API keys → the key's plan), "
+        "for Google's models and Gemini Live. `free_eea_own_use`: the operator's own declaration, 'I am in "
+        "the EEA, Switzerland or the UK, and I am the only person who uses this Pisa with this key' (Gemini "
+        "Live only; anyone serving other users must use paid). Otherwise nothing goes to Google (409 "
+        "`google_ai_tier_not_paid`)",
     )
 
 
@@ -2154,6 +2260,35 @@ class ApprovalWhy(BaseModel):
     )
 
 
+ProvenanceOrigin = Literal["owner", "pisa", "records", "thread", "outside", "derived", "system"]
+
+
+class FieldMark(BaseModel):
+    origin: ProvenanceOrigin
+    label: str | None = Field(
+        max_length=80,
+        description="The plain source (a person's name or a host) when `origin` is `outside` or `derived`; "
+        "`the program` when no single source made the value; null for every other origin. Never a subject "
+        "and never a sentence. Render it as text.",
+    )
+
+
+class FieldSpan(FieldMark):
+    start: int = Field(ge=0, description="Unicode code points into the payload's string, inclusive")
+    end: int = Field(ge=0, description="Unicode code points into the payload's string, exclusive")
+
+
+class FieldProvenance(FieldMark):
+    items: list[FieldMark] | None = Field(
+        description="Arrays only (`to`, `cc`, `attachments`, `notified`): one mark for each element of the "
+        "payload's array, in its order; null otherwise. `origin` is then the lowest of them."
+    )
+    spans: list[FieldSpan] | None = Field(
+        description="An email's `body` only, when its text has more than one origin: sorted spans with no "
+        "overlap that cover the whole text; null when the text has one origin"
+    )
+
+
 class ApprovalDetail(Approval):
     preview: str | None = Field(
         description="email_send: the whole text that will be sent (the details show its start); "
@@ -2168,6 +2303,35 @@ class ApprovalDetail(Approval):
     recipients: list[str] = Field(
         description="Contract 2: every address it writes to or notifies, exactly as hashed (lowercased, "
         "trimmed, once each, sorted)"
+    )
+    field_provenance: dict[str, FieldProvenance] = Field(
+        description="Contract 2.6: where each field of `payload` came from, by the payload's own path "
+        "(`body.summary` is the key `summary` of `body`). It has an entry for each of these paths that the "
+        "payload holds, and for no other. email_send: `to`, `cc`, `subject`, `body`, `attachments`. "
+        "calendar_create: `calendar_id`, `body.summary`, `body.start`, `body.end`, `body.location`, "
+        "`body.recurrence`. calendar_move: `calendar_id`, `event_id`, `start`, `end`, `notified`. "
+        "calendar_cancel: `calendar_id`, `event_id`, `notified`. setting_change: `setting`, `value`. "
+        "Origins: owner (from the user's words), pisa (written by Pisa), records (from the user's Pisa "
+        "records), thread (from this email thread), outside (from an outside source, `label` names it), "
+        "derived (worked out from outside text or by a program, `label` names it), system (set by Pisa's "
+        "rules). It is set by the server when the approval is made, never changes and is not part of the "
+        "digest. `to`, `cc`, `attachments`, `event_id` and `calendar_id` are never `outside` or `derived`: "
+        "if one is, do not offer Approve. An origin you do not know: do not offer Approve either."
+    )
+    via: Literal["chat", "code"] = Field(
+        description="Contract 2.6: `chat` when Pisa made it in the conversation; `code` when a program "
+        "that Pisa wrote for one request made it (a program's call is its own approval: the user's yes "
+        "to one says nothing of the others). A client older than 2.6 can list a `code` approval but "
+        "must not approve it."
+    )
+    plan_id: str | None = Field(
+        description="Contract 2.6: the program's id when `via` is `code`, else null. The same id on "
+        "every approval one program made."
+    )
+    after_outside: bool = Field(
+        description="Contract 2.6: true when any origin is `outside` or `derived`, or the program read a "
+        "value from outside text before it made this approval. Show the card as prepared after reading "
+        "outside text."
     )
 
 
@@ -2887,3 +3051,241 @@ class VoiceScript(BaseModel):
 
 class VoiceDeleted(BaseModel):
     deleted: int = Field(description="Rows removed (prints, recordings, consent)")
+
+
+# ---- contract 2.6: the Forse lane, the evidence view and the storylines -----
+
+Outside: JsonDict = {"x-pisa-outside-text": True}
+
+
+class EvidenceBy(BaseModel):
+    role: Literal["owner", "counterpart", "third", "unknown"] = Field(
+        description="who wrote the quoted words"
+    )
+    name: str | None = Field(
+        description="the counterpart's name as the message gave it; null for anyone else",
+        json_schema_extra=Outside,
+    )
+
+
+class EvidenceSource(BaseModel):
+    kind: str = Field(description="the source: `mail`, `chat`, `calendar`, `phone`, `owner`; an open string")
+    ref: str = Field(description="the source item's id (a uuid): the `{id}` of `GET /v1/items/{id}/evidence`")
+    label: str | None = Field(description="the item's title (a mail's subject)", json_schema_extra=Outside)
+    route: str = Field(
+        description="`/v1/items/{ref}/evidence?chunks=<id>,<id>`: the item and only the chunks it cites"
+    )
+    available: bool = Field(description="false once the message text is purged; the quote stays")
+    purge_at: DateTime = Field(description="when the message text goes (30 days after it came)")
+
+
+class EvidenceItem(BaseModel):
+    quote: str | None = Field(
+        description="the words that back the event, verbatim; null once they are purged",
+        json_schema_extra=Outside,
+    )
+    by: EvidenceBy
+    origin: Literal["new", "forwarded"] = Field(description="quoted text is never evidence")
+    occurred_at: DateTime
+    source: EvidenceSource
+    basis: str | None = Field(
+        description="the extraction's one line on why (at most 120 characters), not a trace of reasoning. "
+        "It is the model's own reading, never a quote or evidence",
+        json_schema_extra=Outside,
+    )
+    grade: Literal["hard", "structural", "soft"] | None = Field(
+        description="how the item is linked to its storyline; null while it is linked to none"
+    )
+    confidence: Literal["high", "medium", "low"] | None
+
+
+class Evidence(BaseModel):
+    ai: bool = Field(description="made by Pisa from outside text (the AI marker)")
+    items: list[EvidenceItem]
+
+
+class ItemEvidenceItem(BaseModel):
+    id: str
+    source: str = Field(
+        description="the source: `mail`, `chat`, `calendar`, `phone`, `owner`; an open string"
+    )
+    occurred_at: DateTime
+    label: str | None = Field(description="the item's title (a mail's subject)", json_schema_extra=Outside)
+    purge_at: DateTime
+    available: bool = Field(description="false once the text is purged: every `text` is then null")
+
+
+class ItemEvidenceChunk(BaseModel):
+    id: str = Field(description="the chunk's id, `c<number>`")
+    author: EvidenceBy
+    origin: Literal["new", "quoted", "forwarded", "signature"]
+    text: str | None = Field(description="the words as written; null once purged", json_schema_extra=Outside)
+
+
+class ItemEvidence(BaseModel):
+    item: ItemEvidenceItem
+    chunks: list[ItemEvidenceChunk] = Field(description="only the cited chunks, in the item's order")
+
+
+class StorylineRef(BaseModel):
+    id: str
+    ref: str = Field(description="`s` and the first 6 characters of the id, as the chat shows it")
+    label: str | None = Field(json_schema_extra=Outside)
+    state: Literal["open", "waiting", "done", "cancelled"]
+
+
+Task.model_rebuild()
+TasksResponse.model_rebuild()
+
+
+class ForseProposedDue(BaseModel):
+    kind: Literal["none", "date", "datetime"]
+    at: DateTime | None = Field(description="the date as Pisa read it; null while it is only words")
+    expression: str | None = Field(description="the date as written", json_schema_extra=Outside)
+
+
+class ForseProposed(BaseModel):
+    title: str = Field(
+        description="the task's title, worded by Pisa; it may carry the other side's name",
+        json_schema_extra=Outside,
+    )
+    due: ForseProposedDue
+    priority: Literal[1, 2, 3]
+
+
+class ForseSender(BaseModel):
+    name: str | None = Field(json_schema_extra=Outside)
+    address: str = Field(json_schema_extra=Outside)
+
+
+class ForseRule(BaseModel):
+    id: str
+    sentence: str = Field(description="the rule in the user's language")
+
+
+class ForseItem(BaseModel):
+    id: str
+    state: Literal["open", "snoozed", "accepted", "rejected", "expired"]
+    created_at: DateTime
+    kind: str = Field(description="the catalog's event kind; an open string, an unknown one is generic")
+    kind_label: str = Field(description="what the event is, in the user's language")
+    playbook: str | None
+    stakes: Literal["normal", "money", "health", "legal"]
+    why_forse: list[str] = Field(
+        description="why it waits, as codes the app words: `medium_confidence`, `second_reading`, "
+        "`unresolved_date`, `high_stakes`, `recheck_disagreed`, `unexpected`, `no_opener`; an unknown one is "
+        'shown as "check this"'
+    )
+    proposed: ForseProposed | None = Field(
+        description="the task a yes would make; null when the change the card proposes implies none"
+    )
+    storyline: StorylineRef | None
+    sender: ForseSender | None
+    rule: ForseRule | None = Field(description="the rule made by `always_sender`, once it was")
+    ai: bool = Field(description="always true for a Forse item")
+    evidence: Evidence
+
+
+class ForseBudget(BaseModel):
+    per_day: int = Field(description='how many items the lane shows a day before "see all"')
+    shown_today: int
+    held_back: int = Field(description="more than 0: more items exist than `limit` returned")
+
+
+class ForseList(BaseModel):
+    items: list[ForseItem]
+    next_cursor: str | None = Field(description="pass it as `cursor` for the next page; null: the last")
+    open_count: int = Field(description="items waiting for an answer, for the badge")
+    budget: ForseBudget
+
+
+ForseReason = Literal["not_a_request", "already_done", "wrong_person", "wrong_date", "wrong_kind", "other"]
+
+
+class ForseAnswer(BaseModel):
+    action: Literal["yes", "no", "not_now", "always_sender"]
+    reason: ForseReason | None = Field(
+        default=None, description="required for `no`: a code, never text; an unknown one is `other`"
+    )
+    until: DateTime | None = Field(
+        default=None, description="`not_now` only: when to bring it back; without it, when the thread moves"
+    )
+
+
+class ForseUndo(BaseModel):
+    method: Literal["POST"]
+    path: str
+
+
+class ForseAnswered(BaseModel):
+    item: ForseItem
+    task: Task | None = Field(
+        default=None, description="`yes` and `always_sender`: the task it made, if it made one"
+    )
+    undo: ForseUndo | None = Field(default=None, description="not for `not_now`")
+    rule: ForseRule | None = Field(
+        default=None,
+        description="`always_sender`: the rule made; null with a 200 when none was (money, health, the law)",
+    )
+    resurfaces: Literal["thread_moves", "at"] | None = Field(default=None, description="`not_now` only")
+
+
+class StorylineDate(BaseModel):
+    kind: Literal["last_event", "not_before", "window_closes"]
+    at: DateTime
+
+
+class StorylineMove(BaseModel):
+    key: str
+    label: str | None
+    task_id: str | None
+
+
+class StorylineEvent(BaseModel):
+    id: str
+    kind: str
+    kind_label: str
+    actor: Literal["owner", "other"]
+    occurred_at: DateTime | None
+    proposed: bool = Field(description="a proposal on the card: not replayed until the user says yes")
+    pending: str | None = Field(
+        default=None,
+        description="evidence that waits on the storyline, not replayed: the code of why (`unexpected`, "
+        "`medium_confidence`, `provisional`, `nothing_changed` for a message that was only read, ...; an "
+        'unknown one is shown as "check this"); its question, when it has one, is in the Forse lane. Null '
+        "when it replays or is a proposal",
+    )
+    evidence: EvidenceItem | None
+    undone_at: DateTime | None
+
+
+class StorylineCard(BaseModel):
+    id: str
+    ref: str
+    playbook: str
+    playbook_label: str = Field(description="the playbook's name in the user's language")
+    key: str | None = Field(
+        description="the order, booking or invoice number as written", json_schema_extra=Outside
+    )
+    counterpart: str | None = Field(json_schema_extra=Outside)
+    state: Literal["open", "waiting", "done", "cancelled"]
+    standing: Literal["provisional", "confirmed"] = Field(
+        default="confirmed",
+        description="provisional: it rests on a reading Pisa is not sure of, and nothing has confirmed it "
+        "yet; its actions are proposals, it closes nothing, and its question is in the Forse lane",
+    )
+    waiting_on: Literal["owner", "other", "none"]
+    next_move: StorylineMove | None
+    dates: list[StorylineDate]
+    last_evidence: EvidenceItem | None
+    source: str | None = Field(description="the source of its first item")
+    ai: bool = Field(description="always true: made by Pisa from outside text")
+
+
+class StorylineDetail(StorylineCard):
+    events: list[StorylineEvent] = Field(description="in order, undone ones included and marked")
+
+
+class StorylinesResponse(BaseModel):
+    storylines: list[StorylineCard]
+    next_cursor: str | None

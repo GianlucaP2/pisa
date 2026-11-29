@@ -7,7 +7,7 @@ English and Italian, with scripted models only:
 - M9: "stop everything" / "ferma tutto" stops Pisa by code, whatever the model would have answered;
 - S11: a plain timed reminder kept as an intention asks no "first concrete step"."""
 
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -151,8 +151,7 @@ def test_m8_every_google_tool_says_not_connected_while_google_waits() -> None:
 def test_m8_the_tool_layer_answers_not_connected_and_runs_nothing(tool: str) -> None:
     import asyncio
 
-    from pydantic_ai.messages import ToolCallPart
-    from pydantic_ai.tools import ToolDefinition
+    from pisa.brain.broker import Call
 
     ran: list[Any] = []
 
@@ -162,13 +161,7 @@ def test_m8_the_tool_layer_answers_not_connected_and_runs_nothing(tool: str) -> 
 
     async def call(unconnected: dict[str, str]) -> Any:
         cap = Unconnected(lambda: unconnected)
-        return await cap.wrap_tool_execute(
-            cast(Any, None),
-            call=ToolCallPart(tool, {}),
-            tool_def=ToolDefinition(name=tool),
-            args={},
-            handler=handler,
-        )
+        return await cap.wrap(Call(tool, {}, "chat"), handler)
 
     said = asyncio.run(call(connector_rules.tools_unconnected({"google": "needs_owner"})))
     assert "Google is not connected" in said and "never that nothing was found" in said and ran == []

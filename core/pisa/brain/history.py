@@ -31,7 +31,7 @@ from pydantic_ai.messages import (
 )
 
 from pisa.brain.prefix import unthought
-from pisa.brain.untrusted import OWN_KINDS, data_block
+from pisa.brain.untrusted import LIST_KINDS, OWN_KINDS, data_block
 from pisa.domain import results
 from pisa.domain.ai import CHARS_PER_TOKEN
 
@@ -216,28 +216,42 @@ def _finish_said(message: ModelRequest) -> ModelRequest:
     return ModelRequest(parts=parts, instructions=message.instructions)
 
 
-def outside_kinds(messages: list[ModelMessage]) -> list[str]:
-    """The outside text (email, pages) the history gives back whole: read this turn too."""
+def _outside_kinds_of(text: str, foreign: tuple[str, ...] | None) -> list[str]:
+    """The outside kinds one result's blocks carry. A block of Pisa's own list kinds counts too (as
+    `invite`) when it names a title a stranger wrote, as `Taint.read_block` counts this turn's lists:
+    `foreign` are those titles, None when unknown (every list is then outside text)."""
     kinds: list[str] = []
-    for message in messages:
-        for part in message.parts:
-            if isinstance(part, ToolReturnPart):  # a block's tag is named twice (its rule, its opening)
-                tags = dict.fromkeys(_OPENED.findall(_text(part)))
-                kinds += [kind for tag in tags if (kind := tag.rsplit("-", 1)[0]) not in OWN_KINDS]
+    for tag in dict.fromkeys(_OPENED.findall(text)):  # a block's tag is named twice (its rule, its opening)
+        kind = tag.rsplit("-", 1)[0]
+        if kind in LIST_KINDS:
+            body = text.rpartition(f"<{tag}>")[2].partition(f"</{tag}>")[0]
+            if foreign is None or any(title in body for title in foreign):
+                kind = "invite"
+        if kind not in OWN_KINDS:
+            kinds.append(kind)
     return kinds
 
 
-def outside_texts(messages: list[ModelMessage]) -> list[str]:
+def outside_kinds(messages: list[ModelMessage], foreign: tuple[str, ...] | None = ()) -> list[str]:
+    """The outside text (email, pages) the history gives back whole: read this turn too."""
+    return [
+        kind
+        for message in messages
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+        for kind in _outside_kinds_of(_text(part), foreign)
+    ]
+
+
+def outside_texts(messages: list[ModelMessage], foreign: tuple[str, ...] | None = ()) -> list[str]:
     """The tool results the history gives back that hold outside text (email, pages), as the model sees them:
     an argument copied from one is no more the user's words than one copied from this turn's read."""
-    texts: list[str] = []
-    for message in messages:
-        for part in message.parts:
-            if isinstance(part, ToolReturnPart) and any(
-                tag.rsplit("-", 1)[0] not in OWN_KINDS for tag in _OPENED.findall(_text(part))
-            ):
-                texts.append(_text(part))
-    return texts
+    return [
+        _text(part)
+        for message in messages
+        for part in message.parts
+        if isinstance(part, ToolReturnPart) and _outside_kinds_of(_text(part), foreign)
+    ]
 
 
 def _receipt(message: ModelRequest, index: int) -> ModelRequest:

@@ -14,7 +14,7 @@ Logs carry ids and counts only.
 import asyncio
 import hashlib
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -119,6 +119,32 @@ class ReaderService:
         while len(self._kept) > KEPT:
             self._kept.popitem(last=False)
         return said, list(found)
+
+    async def fields(
+        self, kind: quarantine.Kind, text: str, spec: Mapping[str, brain.FieldType]
+    ) -> dict[str, Any] | None:
+        """The values one text states for the fields a program named (`extract`), by the tool-less reader, or
+        None when no reader could read it. Never kept: each call reads afresh."""
+        if self._gateway is None or not text.strip():
+            return None
+        instructions, user = brain.extract_prompt(kind, text, spec)
+        found: dict[str, Any] = {}
+
+        async def call(ctx: CallContext) -> None:
+            values, usage = await brain.extract(ctx.model, kind, text, spec)
+            ctx.usage.update(usage)
+            found.update(values)
+
+        for slot in (brain.SLOT, brain.FALLBACK_SLOT):
+            try:
+                await self._gateway.run(
+                    slot, call, prompt_chars=len(instructions) + len(user),
+                    max_output_tokens=brain.EXTRACT_OUTPUT_TOKENS,
+                )  # fmt: skip
+                return found
+            except Exception as err:
+                _log.info("reader_failed", slot=slot, error=type(err).__name__)
+        return None
 
     async def page(
         self, url: str, text: str, hidden: int, lang: str, question: str | None = None

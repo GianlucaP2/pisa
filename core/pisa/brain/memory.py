@@ -17,8 +17,9 @@ from pisa.domain.lexicon.languages import name_by_prefix
 SLOT = "chat.conversation"  # the conversation slot's own tier; no new app-visible slot
 
 INSTRUCTIONS = (
-    "You read what the user said to Pisa in one conversation and list what it shows about HIS OWN tastes and "
-    "habits: what they like or dislike (music, food, places, evenings, travel, style…) and what they usually "
+    "You read what the user said to Pisa in one conversation and list what it shows about THEIR OWN "
+    "tastes and habits: what they like or dislike (music, food, places, evenings, travel, style…) "
+    "and what they usually "
     'do (routines). Each item has a short subject in {lang} ("musica", "colazione", "serate"), a value '
     'in {lang} saying what exactly ("house, in particolare tech house", "seduto, con calma"), and the quote: '
     "their exact words that say it, copied character for character. Only what they say about themselves, "

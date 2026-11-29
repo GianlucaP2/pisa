@@ -630,6 +630,11 @@
       },
       "ApprovalDetail": {
         "properties": {
+          "after_outside": {
+            "description": "Contract 2.6: true when any origin is `outside` or `derived`, or the program read a value from outside text before it made this approval. Show the card as prepared after reading outside text.",
+            "title": "After Outside",
+            "type": "boolean"
+          },
           "card": {
             "$ref": "#/components/schemas/YesCard",
             "description": "The phone's card, the same facts Pisa reads out"
@@ -652,6 +657,14 @@
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
+          },
+          "field_provenance": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldProvenance"
+            },
+            "description": "Contract 2.6: where each field of `payload` came from, by the payload's own path (`body.summary` is the key `summary` of `body`). It has an entry for each of these paths that the payload holds, and for no other. email_send: `to`, `cc`, `subject`, `body`, `attachments`. calendar_create: `calendar_id`, `body.summary`, `body.start`, `body.end`, `body.location`, `body.recurrence`. calendar_move: `calendar_id`, `event_id`, `start`, `end`, `notified`. calendar_cancel: `calendar_id`, `event_id`, `notified`. setting_change: `setting`, `value`. Origins: owner (from the user's words), pisa (written by Pisa), records (from the user's Pisa records), thread (from this email thread), outside (from an outside source, `label` names it), derived (worked out from outside text or by a program, `label` names it), system (set by Pisa's rules). It is set by the server when the approval is made, never changes and is not part of the digest. `to`, `cc`, `attachments`, `event_id` and `calendar_id` are never `outside` or `derived`: if one is, do not offer Approve. An origin you do not know: do not offer Approve either.",
+            "title": "Field Provenance",
+            "type": "object"
           },
           "id": {
             "title": "Id",
@@ -683,6 +696,18 @@
             "description": "Contract 2: the action exactly as the server will run it, as hashed by `pisa-approval-digest/2` (an email's draft_id, version, to, cc, subject, body and attachments' signs; a calendar change's fields)",
             "title": "Payload",
             "type": "object"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.6: the program's id when `via` is `code`, else null. The same id on every approval one program made.",
+            "title": "Plan Id"
           },
           "preview": {
             "anyOf": [
@@ -778,6 +803,15 @@
             "description": "After it ran, whether the provider's own state confirmed it (read back); null before it ran",
             "title": "Verified"
           },
+          "via": {
+            "description": "Contract 2.6: `chat` when Pisa made it in the conversation; `code` when a program that Pisa wrote for one request made it (a program's call is its own approval: the user's yes to one says nothing of the others). A client older than 2.6 can list a `code` approval but must not approve it.",
+            "enum": [
+              "chat",
+              "code"
+            ],
+            "title": "Via",
+            "type": "string"
+          },
           "why": {
             "anyOf": [
               {
@@ -805,7 +839,11 @@
           "preview",
           "card",
           "payload",
-          "recipients"
+          "recipients",
+          "field_provenance",
+          "via",
+          "plan_id",
+          "after_outside"
         ],
         "title": "ApprovalDetail",
         "type": "object"
@@ -2047,7 +2085,9 @@
                   "pairing_confirm",
                   "paid_ack",
                   "conversation",
-                  "alias_confirm"
+                  "alias_confirm",
+                  "google_ai_tier",
+                  "ai_slot"
                 ],
                 "type": "string"
               },
@@ -2093,7 +2133,7 @@
                 "type": "null"
               }
             ],
-            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`)",
+            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, `free_eea_own_use` or `paid`; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`)",
             "title": "Target"
           },
           "type": {
@@ -2929,6 +2969,17 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoogleTierState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.6, `ai.google` only: the Google AI tier and its last declaration, so the screen needs no second call"
           }
         },
         "required": [
@@ -5310,7 +5361,10 @@
                   "device_revoked",
                   "ai_consent_required",
                   "provider_in_use",
-                  "other_device"
+                  "other_device",
+                  "secrets_key_missing",
+                  "notice_delivered",
+                  "forse_decided"
                 ],
                 "type": "string"
               }
@@ -5584,6 +5638,364 @@
         "title": "EventsResponse",
         "type": "object"
       },
+      "Evidence": {
+        "properties": {
+          "ai": {
+            "description": "made by Pisa from outside text (the AI marker)",
+            "title": "Ai",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ai",
+          "items"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "EvidenceBy": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the counterpart's name as the message gave it; null for anyone else",
+            "title": "Name",
+            "x-pisa-outside-text": true
+          },
+          "role": {
+            "description": "who wrote the quoted words",
+            "enum": [
+              "owner",
+              "counterpart",
+              "third",
+              "unknown"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "name"
+        ],
+        "title": "EvidenceBy",
+        "type": "object"
+      },
+      "EvidenceItem": {
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the extraction's one line on why (at most 120 characters), not a trace of reasoning. It is the model's own reading, never a quote or evidence",
+            "title": "Basis",
+            "x-pisa-outside-text": true
+          },
+          "by": {
+            "$ref": "#/components/schemas/EvidenceBy"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hard",
+                  "structural",
+                  "soft"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how the item is linked to its storyline; null while it is linked to none",
+            "title": "Grade"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "origin": {
+            "description": "quoted text is never evidence",
+            "enum": [
+              "new",
+              "forwarded"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the words that back the event, verbatim; null once they are purged",
+            "title": "Quote",
+            "x-pisa-outside-text": true
+          },
+          "source": {
+            "$ref": "#/components/schemas/EvidenceSource"
+          }
+        },
+        "required": [
+          "quote",
+          "by",
+          "origin",
+          "occurred_at",
+          "source",
+          "basis",
+          "grade",
+          "confidence"
+        ],
+        "title": "EvidenceItem",
+        "type": "object"
+      },
+      "EvidenceSource": {
+        "properties": {
+          "available": {
+            "description": "false once the message text is purged; the quote stays",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "the source: `mail`, `chat`, `calendar`, `phone`, `owner`; an open string",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the item's title (a mail's subject)",
+            "title": "Label",
+            "x-pisa-outside-text": true
+          },
+          "purge_at": {
+            "description": "when the message text goes (30 days after it came)",
+            "format": "date-time",
+            "title": "Purge At",
+            "type": "string"
+          },
+          "ref": {
+            "description": "the source item's id (a uuid): the `{id}` of `GET /v1/items/{id}/evidence`",
+            "title": "Ref",
+            "type": "string"
+          },
+          "route": {
+            "description": "`/v1/items/{ref}/evidence?chunks=<id>,<id>`: the item and only the chunks it cites",
+            "title": "Route",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "label",
+          "route",
+          "available",
+          "purge_at"
+        ],
+        "title": "EvidenceSource",
+        "type": "object"
+      },
+      "FieldMark": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain source (a person's name or a host) when `origin` is `outside` or `derived`; `the program` when no single source made the value; null for every other origin. Never a subject and never a sentence. Render it as text.",
+            "title": "Label"
+          },
+          "origin": {
+            "enum": [
+              "owner",
+              "pisa",
+              "records",
+              "thread",
+              "outside",
+              "derived",
+              "system"
+            ],
+            "title": "Origin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "origin",
+          "label"
+        ],
+        "title": "FieldMark",
+        "type": "object"
+      },
+      "FieldProvenance": {
+        "properties": {
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldMark"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Arrays only (`to`, `cc`, `attachments`, `notified`): one mark for each element of the payload's array, in its order; null otherwise. `origin` is then the lowest of them.",
+            "title": "Items"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain source (a person's name or a host) when `origin` is `outside` or `derived`; `the program` when no single source made the value; null for every other origin. Never a subject and never a sentence. Render it as text.",
+            "title": "Label"
+          },
+          "origin": {
+            "enum": [
+              "owner",
+              "pisa",
+              "records",
+              "thread",
+              "outside",
+              "derived",
+              "system"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "spans": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldSpan"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An email's `body` only, when its text has more than one origin: sorted spans with no overlap that cover the whole text; null when the text has one origin",
+            "title": "Spans"
+          }
+        },
+        "required": [
+          "origin",
+          "label",
+          "items",
+          "spans"
+        ],
+        "title": "FieldProvenance",
+        "type": "object"
+      },
+      "FieldSpan": {
+        "properties": {
+          "end": {
+            "description": "Unicode code points into the payload's string, exclusive",
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plain source (a person's name or a host) when `origin` is `outside` or `derived`; `the program` when no single source made the value; null for every other origin. Never a subject and never a sentence. Render it as text.",
+            "title": "Label"
+          },
+          "origin": {
+            "enum": [
+              "owner",
+              "pisa",
+              "records",
+              "thread",
+              "outside",
+              "derived",
+              "system"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "start": {
+            "description": "Unicode code points into the payload's string, inclusive",
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "origin",
+          "label",
+          "start",
+          "end"
+        ],
+        "title": "FieldSpan",
+        "type": "object"
+      },
       "FirstTalkStarted": {
         "properties": {
           "first_talk": {
@@ -5637,6 +6049,454 @@
           "at"
         ],
         "title": "FlaggedOut",
+        "type": "object"
+      },
+      "ForseAnswer": {
+        "properties": {
+          "action": {
+            "enum": [
+              "yes",
+              "no",
+              "not_now",
+              "always_sender"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_a_request",
+                  "already_done",
+                  "wrong_person",
+                  "wrong_date",
+                  "wrong_kind",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "required for `no`: a code, never text; an unknown one is `other`",
+            "title": "Reason"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`not_now` only: when to bring it back; without it, when the thread moves",
+            "title": "Until"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ForseAnswer",
+        "type": "object"
+      },
+      "ForseAnswered": {
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/ForseItem"
+          },
+          "resurfaces": {
+            "anyOf": [
+              {
+                "enum": [
+                  "thread_moves",
+                  "at"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`not_now` only",
+            "title": "Resurfaces"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForseRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`always_sender`: the rule made; null with a 200 when none was (money, health, the law)"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Task"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`yes` and `always_sender`: the task it made, if it made one"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForseUndo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "not for `not_now`"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "title": "ForseAnswered",
+        "type": "object"
+      },
+      "ForseBudget": {
+        "properties": {
+          "held_back": {
+            "description": "more than 0: more items exist than `limit` returned",
+            "title": "Held Back",
+            "type": "integer"
+          },
+          "per_day": {
+            "description": "how many items the lane shows a day before \"see all\"",
+            "title": "Per Day",
+            "type": "integer"
+          },
+          "shown_today": {
+            "title": "Shown Today",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "per_day",
+          "shown_today",
+          "held_back"
+        ],
+        "title": "ForseBudget",
+        "type": "object"
+      },
+      "ForseItem": {
+        "properties": {
+          "ai": {
+            "description": "always true for a Forse item",
+            "title": "Ai",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "the catalog's event kind; an open string, an unknown one is generic",
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "description": "what the event is, in the user's language",
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "playbook": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playbook"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForseProposed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the task a yes would make; null when the change the card proposes implies none"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForseRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the rule made by `always_sender`, once it was"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForseSender"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stakes": {
+            "enum": [
+              "normal",
+              "money",
+              "health",
+              "legal"
+            ],
+            "title": "Stakes",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "snoozed",
+              "accepted",
+              "rejected",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "storyline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StorylineRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "why_forse": {
+            "description": "why it waits, as codes the app words: `medium_confidence`, `second_reading`, `unresolved_date`, `high_stakes`, `recheck_disagreed`, `unexpected`, `no_opener`; an unknown one is shown as \"check this\"",
+            "items": {
+              "type": "string"
+            },
+            "title": "Why Forse",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "created_at",
+          "kind",
+          "kind_label",
+          "playbook",
+          "stakes",
+          "why_forse",
+          "proposed",
+          "storyline",
+          "sender",
+          "rule",
+          "ai",
+          "evidence"
+        ],
+        "title": "ForseItem",
+        "type": "object"
+      },
+      "ForseList": {
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/ForseBudget"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ForseItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pass it as `cursor` for the next page; null: the last",
+            "title": "Next Cursor"
+          },
+          "open_count": {
+            "description": "items waiting for an answer, for the badge",
+            "title": "Open Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "open_count",
+          "budget"
+        ],
+        "title": "ForseList",
+        "type": "object"
+      },
+      "ForseProposed": {
+        "properties": {
+          "due": {
+            "$ref": "#/components/schemas/ForseProposedDue"
+          },
+          "priority": {
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "title": "Priority",
+            "type": "integer"
+          },
+          "title": {
+            "description": "the task's title, worded by Pisa; it may carry the other side's name",
+            "title": "Title",
+            "type": "string",
+            "x-pisa-outside-text": true
+          }
+        },
+        "required": [
+          "title",
+          "due",
+          "priority"
+        ],
+        "title": "ForseProposed",
+        "type": "object"
+      },
+      "ForseProposedDue": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the date as Pisa read it; null while it is only words",
+            "title": "At"
+          },
+          "expression": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the date as written",
+            "title": "Expression",
+            "x-pisa-outside-text": true
+          },
+          "kind": {
+            "enum": [
+              "none",
+              "date",
+              "datetime"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at",
+          "expression"
+        ],
+        "title": "ForseProposedDue",
+        "type": "object"
+      },
+      "ForseRule": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "the rule in the user's language",
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sentence"
+        ],
+        "title": "ForseRule",
+        "type": "object"
+      },
+      "ForseSender": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string",
+            "x-pisa-outside-text": true
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "x-pisa-outside-text": true
+          }
+        },
+        "required": [
+          "name",
+          "address"
+        ],
+        "title": "ForseSender",
+        "type": "object"
+      },
+      "ForseUndo": {
+        "properties": {
+          "method": {
+            "const": "POST",
+            "title": "Method",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "path"
+        ],
+        "title": "ForseUndo",
         "type": "object"
       },
       "FoundItems": {
@@ -5840,6 +6700,198 @@
           "expires_at"
         ],
         "title": "GoogleStart",
+        "type": "object"
+      },
+      "GoogleTier": {
+        "properties": {
+          "declared": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoogleTierDeclared"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the last change; null while never declared"
+          },
+          "tier": {
+            "description": "The Google AI key's terms as declared; see `Settings.google_ai_tier` for what each lets Google receive",
+            "enum": [
+              "unknown",
+              "free",
+              "free_eea_own_use",
+              "paid"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier",
+          "declared"
+        ],
+        "title": "GoogleTier",
+        "type": "object"
+      },
+      "GoogleTierBy": {
+        "properties": {
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the declaring device; null for the server's operator",
+            "title": "Device Id"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its name when it declared; null for the operator",
+            "title": "Device Name"
+          },
+          "via": {
+            "description": "`face_id`: the phone's Face ID key signed it; `device_key`: a device's own key; `session`: a lowering, which needs no signature; `host`: the operator's own `pisa setup`",
+            "enum": [
+              "face_id",
+              "device_key",
+              "session",
+              "host"
+            ],
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "device_name",
+          "via"
+        ],
+        "title": "GoogleTierBy",
+        "type": "object"
+      },
+      "GoogleTierDeclaration": {
+        "additionalProperties": false,
+        "description": "The user's own declaration for `free_eea_own_use` (the Gemini API's terms): both must be true.",
+        "properties": {
+          "in_eea_ch_uk": {
+            "description": "I am in the EEA, Switzerland or the UK",
+            "title": "In Eea Ch Uk",
+            "type": "boolean"
+          },
+          "sole_user": {
+            "description": "I am the only person who uses this Pisa with this key",
+            "title": "Sole User",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "in_eea_ch_uk",
+          "sole_user"
+        ],
+        "title": "GoogleTierDeclaration",
+        "type": "object"
+      },
+      "GoogleTierDeclared": {
+        "properties": {
+          "at": {
+            "description": "when the tier was last changed",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "$ref": "#/components/schemas/GoogleTierBy"
+          },
+          "previous": {
+            "enum": [
+              "unknown",
+              "free",
+              "free_eea_own_use",
+              "paid"
+            ],
+            "title": "Previous",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "by",
+          "previous"
+        ],
+        "title": "GoogleTierDeclared",
+        "type": "object"
+      },
+      "GoogleTierSet": {
+        "additionalProperties": false,
+        "properties": {
+          "declaration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoogleTierDeclaration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for `free_eea_own_use`, both answers true; ignored otherwise"
+          },
+          "tier": {
+            "enum": [
+              "unknown",
+              "free",
+              "free_eea_own_use",
+              "paid"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tier"
+        ],
+        "title": "GoogleTierSet",
+        "type": "object"
+      },
+      "GoogleTierState": {
+        "properties": {
+          "declared": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoogleTierDeclared"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the last change; null while never declared"
+          },
+          "value": {
+            "enum": [
+              "unknown",
+              "free",
+              "free_eea_own_use",
+              "paid"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "declared"
+        ],
+        "title": "GoogleTierState",
         "type": "object"
       },
       "GuardianRule": {
@@ -6572,6 +7624,121 @@
           "holding"
         ],
         "title": "Interruptions",
+        "type": "object"
+      },
+      "ItemEvidence": {
+        "properties": {
+          "chunks": {
+            "description": "only the cited chunks, in the item's order",
+            "items": {
+              "$ref": "#/components/schemas/ItemEvidenceChunk"
+            },
+            "title": "Chunks",
+            "type": "array"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemEvidenceItem"
+          }
+        },
+        "required": [
+          "item",
+          "chunks"
+        ],
+        "title": "ItemEvidence",
+        "type": "object"
+      },
+      "ItemEvidenceChunk": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/EvidenceBy"
+          },
+          "id": {
+            "description": "the chunk's id, `c<number>`",
+            "title": "Id",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "new",
+              "quoted",
+              "forwarded",
+              "signature"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the words as written; null once purged",
+            "title": "Text",
+            "x-pisa-outside-text": true
+          }
+        },
+        "required": [
+          "id",
+          "author",
+          "origin",
+          "text"
+        ],
+        "title": "ItemEvidenceChunk",
+        "type": "object"
+      },
+      "ItemEvidenceItem": {
+        "properties": {
+          "available": {
+            "description": "false once the text is purged: every `text` is then null",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the item's title (a mail's subject)",
+            "title": "Label",
+            "x-pisa-outside-text": true
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "purge_at": {
+            "format": "date-time",
+            "title": "Purge At",
+            "type": "string"
+          },
+          "source": {
+            "description": "the source: `mail`, `chat`, `calendar`, `phone`, `owner`; an open string",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "occurred_at",
+          "label",
+          "purge_at",
+          "available"
+        ],
+        "title": "ItemEvidenceItem",
         "type": "object"
       },
       "ItemOut": {
@@ -8986,6 +10153,163 @@
           "at"
         ],
         "title": "NoteVersion",
+        "type": "object"
+      },
+      "Notice": {
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when Pisa made it; null for an alert on the phone",
+            "title": "Created At"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the device it is for or on; null: every device",
+            "title": "Device Id"
+          },
+          "fire_at": {
+            "description": "when it goes out (RFC 3339, the server's zone)",
+            "format": "date-time",
+            "title": "Fire At",
+            "type": "string"
+          },
+          "id": {
+            "description": "a notification's id, or `local:<id>` for an alert the phone holds itself; the `{id}` of DELETE /v1/notices/{id}",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "reminder",
+              "briefing",
+              "replan",
+              "alert",
+              "info",
+              "check_in",
+              "done"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "priority": {
+            "enum": [
+              "low",
+              "normal",
+              "urgent"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoticeSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what it is about; null when it is about nothing else"
+          },
+          "state": {
+            "description": "`queued`: stored, not yet delivered; `held`: kept back by quiet mode; `scheduled_on_phone`: an alert the phone will show at `fire_at` by itself",
+            "enum": [
+              "queued",
+              "held",
+              "scheduled_on_phone"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "description": "as Pisa worded it; may carry words from outside (a task's title taken from a mail)",
+            "title": "Text",
+            "type": "string",
+            "x-pisa-outside-text": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "priority",
+          "state",
+          "fire_at",
+          "device_id",
+          "created_at",
+          "source"
+        ],
+        "title": "Notice",
+        "type": "object"
+      },
+      "NoticeSource": {
+        "properties": {
+          "id": {
+            "description": "the reminder's or task's id; for an event or a trip, the phone's own id for it",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "reminder",
+              "task",
+              "event",
+              "trip",
+              "check_in"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "NoticeSource",
+        "type": "object"
+      },
+      "NoticesResponse": {
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pass it as `cursor` for the next page; null: that was the last",
+            "title": "Next Cursor"
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/Notice"
+            },
+            "title": "Notices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "notices",
+          "next_cursor"
+        ],
+        "title": "NoticesResponse",
         "type": "object"
       },
       "ObligationOut": {
@@ -15173,7 +16497,8 @@
                 "2.2",
                 "2.3",
                 "2.4",
-                "2.5"
+                "2.5",
+                "2.6"
               ]
             },
             "features": [
@@ -15246,6 +16571,20 @@
               }
             ],
             "title": "Deprecations"
+          },
+          "docsUrl": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "pattern": "^https://",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.6: where this server's documentation is (https). Present only when the operator set one (PISA_DOCS_URL); a client shows its help link only when it is",
+            "title": "Docsurl"
           },
           "features": {
             "description": "The `/v2/live` welcome's list",
@@ -15481,7 +16820,7 @@
           },
           "google_ai_tier": {
             "default": "unknown",
-            "description": "The Google AI key's terms, as the operator declares them. `paid`: billing on for its project (Google's models and Gemini Live). `free_eea_own_use`: the operator's own declaration, 'I am in the EEA, Switzerland or the UK, and I am the only person who uses this Pisa with this key' (Gemini Live only; anyone serving other users must use paid). Otherwise nothing goes to Google (409 `google_ai_tier_not_paid`)",
+            "description": "Read-only here: PATCH refuses it (400 `validation_failed`); declare it with `PUT /v1/ai/google-tier` (a change to `free_eea_own_use`, or to `paid` from a lower tier, is signed: op `google_ai_tier`). The terms of your Google AI (Gemini API) key, from Google AI Studio, as the operator declares them. `paid`: billing on for the key (it shows in AI Studio → API keys → the key's plan), for Google's models and Gemini Live. `free_eea_own_use`: the operator's own declaration, 'I am in the EEA, Switzerland or the UK, and I am the only person who uses this Pisa with this key' (Gemini Live only; anyone serving other users must use paid). Otherwise nothing goes to Google (409 `google_ai_tier_not_paid`)",
             "enum": [
               "unknown",
               "free",
@@ -16497,6 +17836,506 @@
         "title": "Store",
         "type": "object"
       },
+      "StorylineCard": {
+        "properties": {
+          "ai": {
+            "description": "always true: made by Pisa from outside text",
+            "title": "Ai",
+            "type": "boolean"
+          },
+          "counterpart": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterpart",
+            "x-pisa-outside-text": true
+          },
+          "dates": {
+            "items": {
+              "$ref": "#/components/schemas/StorylineDate"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the order, booking or invoice number as written",
+            "title": "Key",
+            "x-pisa-outside-text": true
+          },
+          "last_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_move": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StorylineMove"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "playbook": {
+            "title": "Playbook",
+            "type": "string"
+          },
+          "playbook_label": {
+            "description": "the playbook's name in the user's language",
+            "title": "Playbook Label",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the source of its first item",
+            "title": "Source"
+          },
+          "standing": {
+            "default": "confirmed",
+            "description": "provisional: it rests on a reading Pisa is not sure of, and nothing has confirmed it yet; its actions are proposals, it closes nothing, and its question is in the Forse lane",
+            "enum": [
+              "provisional",
+              "confirmed"
+            ],
+            "title": "Standing",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "waiting",
+              "done",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "waiting_on": {
+            "enum": [
+              "owner",
+              "other",
+              "none"
+            ],
+            "title": "Waiting On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "playbook",
+          "playbook_label",
+          "key",
+          "counterpart",
+          "state",
+          "waiting_on",
+          "next_move",
+          "dates",
+          "last_evidence",
+          "source",
+          "ai"
+        ],
+        "title": "StorylineCard",
+        "type": "object"
+      },
+      "StorylineDate": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "last_event",
+              "not_before",
+              "window_closes"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at"
+        ],
+        "title": "StorylineDate",
+        "type": "object"
+      },
+      "StorylineDetail": {
+        "properties": {
+          "ai": {
+            "description": "always true: made by Pisa from outside text",
+            "title": "Ai",
+            "type": "boolean"
+          },
+          "counterpart": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterpart",
+            "x-pisa-outside-text": true
+          },
+          "dates": {
+            "items": {
+              "$ref": "#/components/schemas/StorylineDate"
+            },
+            "title": "Dates",
+            "type": "array"
+          },
+          "events": {
+            "description": "in order, undone ones included and marked",
+            "items": {
+              "$ref": "#/components/schemas/StorylineEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the order, booking or invoice number as written",
+            "title": "Key",
+            "x-pisa-outside-text": true
+          },
+          "last_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_move": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StorylineMove"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "playbook": {
+            "title": "Playbook",
+            "type": "string"
+          },
+          "playbook_label": {
+            "description": "the playbook's name in the user's language",
+            "title": "Playbook Label",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the source of its first item",
+            "title": "Source"
+          },
+          "standing": {
+            "default": "confirmed",
+            "description": "provisional: it rests on a reading Pisa is not sure of, and nothing has confirmed it yet; its actions are proposals, it closes nothing, and its question is in the Forse lane",
+            "enum": [
+              "provisional",
+              "confirmed"
+            ],
+            "title": "Standing",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "waiting",
+              "done",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "waiting_on": {
+            "enum": [
+              "owner",
+              "other",
+              "none"
+            ],
+            "title": "Waiting On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "playbook",
+          "playbook_label",
+          "key",
+          "counterpart",
+          "state",
+          "waiting_on",
+          "next_move",
+          "dates",
+          "last_evidence",
+          "source",
+          "ai",
+          "events"
+        ],
+        "title": "StorylineDetail",
+        "type": "object"
+      },
+      "StorylineEvent": {
+        "properties": {
+          "actor": {
+            "enum": [
+              "owner",
+              "other"
+            ],
+            "title": "Actor",
+            "type": "string"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidenceItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_label": {
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "evidence that waits on the storyline, not replayed: the code of why (`unexpected`, `medium_confidence`, `provisional`, `nothing_changed` for a message that was only read, ...; an unknown one is shown as \"check this\"); its question, when it has one, is in the Forse lane. Null when it replays or is a proposal",
+            "title": "Pending"
+          },
+          "proposed": {
+            "description": "a proposal on the card: not replayed until the user says yes",
+            "title": "Proposed",
+            "type": "boolean"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "kind_label",
+          "actor",
+          "occurred_at",
+          "proposed",
+          "evidence",
+          "undone_at"
+        ],
+        "title": "StorylineEvent",
+        "type": "object"
+      },
+      "StorylineMove": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "task_id"
+        ],
+        "title": "StorylineMove",
+        "type": "object"
+      },
+      "StorylineRef": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "x-pisa-outside-text": true
+          },
+          "ref": {
+            "description": "`s` and the first 6 characters of the id, as the chat shows it",
+            "title": "Ref",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "waiting",
+              "done",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "label",
+          "state"
+        ],
+        "title": "StorylineRef",
+        "type": "object"
+      },
+      "StorylinesResponse": {
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "storylines": {
+            "items": {
+              "$ref": "#/components/schemas/StorylineCard"
+            },
+            "title": "Storylines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "storylines",
+          "next_cursor"
+        ],
+        "title": "StorylinesResponse",
+        "type": "object"
+      },
       "Sub": {
         "properties": {
           "amount": {
@@ -17056,6 +18895,12 @@
       },
       "Task": {
         "properties": {
+          "ai": {
+            "default": false,
+            "description": "made by Pisa from outside text (the AI marker)",
+            "title": "Ai",
+            "type": "boolean"
+          },
           "confidence": {
             "anyOf": [
               {
@@ -17135,6 +18980,12 @@
               }
             ],
             "title": "Duration Min"
+          },
+          "evidence_count": {
+            "default": 0,
+            "description": "0: no `GET /v1/tasks/{id}/evidence`",
+            "title": "Evidence Count",
+            "type": "integer"
           },
           "id": {
             "title": "Id",
@@ -17246,6 +19097,33 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "storyline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StorylineRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the storyline it serves"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "act",
+                  "owner"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the lane it came through: `act` Pisa read it with an exact link, `owner` the user said it or said yes; null for a task older than the tiers",
+            "title": "Tier"
           },
           "title": {
             "title": "Title",
@@ -19696,7 +21574,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.6"
+    "version": "0.1.7"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -20077,7 +21955,7 @@
     },
     "/v1/ai/consent": {
       "post": {
-        "description": "Record the user's consent on this device for REST-started work (the watch, Shortcuts): the disclosure\n`revision` they allowed and whether health may go to AI. 409 `ai_consent_required` when the revision is no\nlonger current. A run's own `forwardedProps.pisa.consent` wins over it.",
+        "description": "Record the user's consent on this device for REST-started work (the watch, Shortcuts): the disclosure\n`revision` they allowed and whether health may go to AI. 409 `ai_consent_required` when the revision is no\nlonger current. A run's own `forwardedProps.pisa.consent` wins over it. A turn refused for want of it on\nthe device's live socket goes again, once (`services.held_turns`).",
         "operationId": "ai_consent_v1_ai_consent_post",
         "requestBody": {
           "content": {
@@ -20277,6 +22155,287 @@
           }
         },
         "summary": "Ai Disclosure",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/google-tier": {
+      "get": {
+        "description": "The Google AI tier and who declared it last, and when (`declared` null while never declared).",
+        "operationId": "google_tier_v1_ai_google_tier_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleTier"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Google Tier",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "description": "Declare the Google AI tier: what Google may receive of the user's words (Gemini API terms). A change to\n`free_eea_own_use` (from any tier, `paid` included: it is a declaration) and a change to `paid` from a\nlower tier are signed by the phone, always, a fresh install too (`device` challenge, op `google_ai_tier`,\ntarget the new tier): Face ID, or this client's own device key. A change to `free` or `unknown` needs no\nsignature. Who declared and when are recorded and read back as `declared`. `free_eea_own_use` needs the\n`declaration`, both answers true. The tier is not changed by `PATCH /v1/settings`.",
+        "operationId": "set_google_tier_v1_ai_google_tier_put",
+        "parameters": [
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleTierSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleTier"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Set Google Tier",
         "tags": [
           "ai"
         ]
@@ -21887,6 +24046,7 @@
     },
     "/v1/ai/slots/{slot_id}": {
       "put": {
+        "description": "Which model serves the slot decides which provider receives the user's words, so it is signed by the\nphone (`device` challenge, op `ai_slot`, target `<slot_id>:<SHA-256 hex of the body as sent>`) once Pisa\nhas a Face ID key; 403 `biometric_required` otherwise. An unknown slot (404) is refused before the\nsignature is spent, the signature before any probe reaches the network.",
         "operationId": "update_slot_v1_ai_slots__slot_id__put",
         "parameters": [
           {
@@ -21896,6 +24056,63 @@
             "schema": {
               "title": "Slot Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
             }
           }
         ],
@@ -21949,6 +24166,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required"
           },
           "404": {
             "content": {
@@ -26684,7 +28911,7 @@
         ]
       },
       "post": {
-        "description": "Delete the family's rows older than `before` (in the background, batched). Needs a signature (a\nFace ID key's, or this device's own key `device-<its id>`): 403 `biometric_required` otherwise; a day\nafter today: 400 `validation_failed`. The same family and day while a job is queued or running: that\njob, not a second.",
+        "description": "Delete the family's rows older than `before` (in the background, batched). Needs a signature (a\nFace ID key's, or this device's own key `device-<its id>`): 403 `biometric_required` otherwise; a day\nafter tomorrow: 400 `validation_failed` (tomorrow reads as all of it, up to now). The same family and\nday while a job is queued or running: that job, not a second.",
         "operationId": "erase_v1_data_erase_post",
         "parameters": [
           {
@@ -29850,6 +32077,614 @@
         ]
       }
     },
+    "/v1/forse": {
+      "get": {
+        "description": "What Pisa is not sure enough of to act on, newest first, with its evidence. It is a lane of its own,\nnever mixed with the tasks.",
+        "operationId": "list_forse_v1_forse_get",
+        "parameters": [
+          {
+            "description": "`open` (the default): waiting for an answer; `snoozed`: put off; `answered`: accepted, rejected or expired; `all`: every one",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "description": "`open` (the default): waiting for an answer; `snoozed`: put off; `answered`: accepted, rejected or expired; `all`: every one",
+              "enum": [
+                "open",
+                "snoozed",
+                "answered",
+                "all"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`next_cursor` of the page before",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the page before",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForseList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "List Forse",
+        "tags": [
+          "forse"
+        ]
+      }
+    },
+    "/v1/forse/rules/{rule_id}": {
+      "delete": {
+        "description": "Forget the rule an `always_sender` made. Not signed; a rule already gone: 204 again.",
+        "operationId": "delete_sender_rule_v1_forse_rules__rule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Delete Sender Rule",
+        "tags": [
+          "forse"
+        ]
+      }
+    },
+    "/v1/forse/{item_id}": {
+      "get": {
+        "description": "One item with its evidence. 404 `not_found` for an unknown id.",
+        "operationId": "get_forse_v1_forse__item_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForseItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Get Forse",
+        "tags": [
+          "forse"
+        ]
+      }
+    },
+    "/v1/forse/{item_id}/answer": {
+      "post": {
+        "description": "One of the four answers: `yes`; `no` with a `reason` code; `not_now` (with `until`, or until the thread\nmoves); `always_sender` (yes, and this sender's items are shown at once, except money, health and\nthe law).\nNot signed: it changes only the user's own list and sends nothing, and it can be undone for 24 hours. 400\n`validation_failed` for a `no` without a reason or an `until` in the past; 404 `not_found`; 409\n`forse_decided` when it was answered already.",
+        "operationId": "answer_forse_v1_forse__item_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForseAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForseAnswered"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Answer Forse",
+        "tags": [
+          "forse"
+        ]
+      }
+    },
+    "/v1/forse/{item_id}/undo": {
+      "post": {
+        "description": "Take the last answer back: the item is open again, a yes takes its event out of the storyline, and the\nrule an `always_sender` made goes. 409 `undo_expired` after 24 hours or when there is no answer.",
+        "operationId": "undo_forse_v1_forse__item_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForseAnswered"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Undo Forse",
+        "tags": [
+          "forse"
+        ]
+      }
+    },
     "/v1/guardian/holding": {
       "get": {
         "description": "What Pisa holds now and has not yet let out: a count, light enough to read every\nfew minutes; it changes nothing.",
@@ -30763,6 +33598,132 @@
         "summary": "Done",
         "tags": [
           "intentions"
+        ]
+      }
+    },
+    "/v1/items/{item_id}/evidence": {
+      "get": {
+        "description": "\"Open the message\": the item and only the chunks an evidence cites, never the whole message. After the\n30 days `available` is false and every `text` is null. Not signed. 404 `not_found` for an unknown item or\na chunk it does not hold.",
+        "operationId": "item_evidence_v1_items__item_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the chunk ids the evidence cites, comma apart (`c1,c2`)",
+            "in": "query",
+            "name": "chunks",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "the chunk ids the evidence cites, comma apart (`c1,c2`)",
+              "maxLength": 400,
+              "title": "Chunks",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemEvidence"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Item Evidence",
+        "tags": [
+          "forse"
         ]
       }
     },
@@ -34657,6 +37618,265 @@
         "summary": "Delete Warranty",
         "tags": [
           "money"
+        ]
+      }
+    },
+    "/v1/notices": {
+      "get": {
+        "description": "What is waiting to reach the user, soonest first.",
+        "operationId": "list_notices_v1_notices_get",
+        "parameters": [
+          {
+            "description": "`pending`: stored and not yet delivered; `held`: kept back by quiet mode; `scheduled`: alerts the phone holds itself; `all`: the three",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "description": "`pending`: stored and not yet delivered; `held`: kept back by quiet mode; `scheduled`: alerts the phone holds itself; `all`: the three",
+              "enum": [
+                "pending",
+                "held",
+                "scheduled",
+                "all"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`next_cursor` of the page before",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the page before",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "List Notices",
+        "tags": [
+          "notices"
+        ]
+      }
+    },
+    "/v1/notices/{notice_id}": {
+      "delete": {
+        "description": "Cancel one notice (no signature: it only stops something). A stored one is closed as never delivered;\nan alert on the phone (`local:<id>`) is left out of the next schedule, so the phone cancels it. It never\ncloses or deletes the task, event or reminder behind it. 404 `not_found`; 409 `notice_delivered` once it\nreached the user. A repeat is 204.",
+        "operationId": "cancel_notice_v1_notices__notice_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notice_id",
+            "required": true,
+            "schema": {
+              "title": "Notice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Cancel Notice",
+        "tags": [
+          "notices"
         ]
       }
     },
@@ -44815,6 +48035,271 @@
         ]
       }
     },
+    "/v1/storylines": {
+      "get": {
+        "description": "The storylines Pisa follows, most recently moved first, as structured cards. Read only.",
+        "operationId": "list_storylines_v1_storylines_get",
+        "parameters": [
+          {
+            "description": "`open` (the default), `closed` or `all`",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "open",
+              "description": "`open` (the default), `closed` or `all`",
+              "enum": [
+                "open",
+                "closed",
+                "all"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`next_cursor` of the page before",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 20,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the page before",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorylinesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "List Storylines",
+        "tags": [
+          "storylines"
+        ]
+      }
+    },
+    "/v1/storylines/{storyline_id}": {
+      "get": {
+        "description": "One storyline: its card and its events in order, the ones taken back included and marked. 404\n`not_found`.",
+        "operationId": "get_storyline_v1_storylines__storyline_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "storyline_id",
+            "required": true,
+            "schema": {
+              "title": "Storyline Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorylineDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Get Storyline",
+        "tags": [
+          "storylines"
+        ]
+      }
+    },
     "/v1/talk/sessions": {
       "post": {
         "description": "A conversation starts (a press, the wake word, an App Intent or a notice): the talker's session opens\nand Pisa answers the phone's WebRTC offer. One per device: a new one ends the previous.\n\nWhen natural mode can't run now it answers 409 `talk_economy` (the setting, or the budget guard: see\n`economy_reason`), 409 `provider_key_missing` (no key for the talker's provider), 402 `budget_exceeded`\n(a cap refuses the first minute) or 502 `talker_unavailable`: the app talks in economy. An enrolment\n(`purpose: enrol`) answers 409 `voice_consent_missing` or `voice_cohort_missing` until it can start.\n400 `validation_failed` for a body or an offer Pisa can't use; 401 for the session token.",
@@ -44888,7 +48373,7 @@
                 }
               }
             },
-            "description": "talk_economy: natural mode is off, or the budget guard is on (`economy_reason`: setting, day_guard, month_guard); provider_key_missing: the talker's provider has no key (`provider`); voice_consent_missing or voice_cohort_missing: an enrolment that can't start yet. The first two: talk in economy"
+            "description": "talk_economy: natural mode is off, or the budget guard is on (`economy_reason`: setting, day_guard, month_guard); provider_key_missing: the talker's provider has no key (`provider`); google_ai_tier_not_paid: a Gemini Live talk while the Google AI tier is too low (PUT /v1/ai/google-tier); ai_consent_required: the user's AI consent doesn't cover this talk; voice_consent_missing or voice_cohort_missing: an enrolment that can't start yet. The first two: talk in economy"
           },
           "429": {
             "content": {
@@ -45865,6 +49350,119 @@
         "summary": "Dismiss Task",
         "tags": [
           "tasks"
+        ]
+      }
+    },
+    "/v1/tasks/{task_id}/evidence": {
+      "get": {
+        "description": "What a task rests on: the quoted words that made it, who wrote them, where they came from. 404\n`not_found` for a task with none (one the user made themselves).",
+        "operationId": "task_evidence_v1_tasks__task_id__evidence_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evidence"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Task Evidence",
+        "tags": [
+          "forse"
         ]
       }
     },

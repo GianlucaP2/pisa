@@ -128,14 +128,19 @@ TEXT: dict[str, dict[str, str]] = {
             "need your health consent too, in the app or with `pisa consent --health`."
         ),
         "talk.ask_natural": "Use natural voice talks? (yes/no)",
-        "google.ask_paid": "Is billing on for this key's Google Cloud project? (yes/no)",
+        "google.ask_paid": (
+            "Is billing on for your Google AI (Gemini API) key, from Google AI Studio (it shows in AI Studio "
+            "→ API keys → the key's plan)? (yes/no)"
+        ),
         "google.ask_eea": "Are you in the EEA, Switzerland or the UK? (yes/no)",
-        "google.ask_only_user": "Are you the only person who uses this Pisa with this key? (yes/no)",
+        "google.ask_only_user": (
+            "Are you the only person who uses this Pisa with your Google AI (Gemini API) key? (yes/no)"
+        ),
         "google.answer_no": "no",
         "google.unpaid": (
-            "Google AI stays off: the Gemini API's terms allow your data only on a paid key, or on a free "
-            "one used only by you in the EEA, Switzerland or the UK. Set Google AI tier in the app "
-            "(Settings) or run `pisa setup` again."
+            "Google AI stays off: the Gemini API's terms allow your data only on a paid plan for your Google "
+            "AI (Gemini API) key, from Google AI Studio, or on a free one used only by you in the EEA, "
+            "Switzerland or the UK. Set Google AI tier in the app (Settings) or run `pisa setup` again."
         ),
         "talk.answer_yes": "yes",
         "talk.kept_economy": (
@@ -380,14 +385,20 @@ TEXT: dict[str, dict[str, str]] = {
             "(Google): serve anche il tuo consenso per la salute, nell'app o con `pisa consent --health`."
         ),
         "talk.ask_natural": "Usare le conversazioni vocali naturali? (sì/no)",
-        "google.ask_paid": "La fatturazione è attiva sul progetto Google Cloud di questa chiave? (sì/no)",
+        "google.ask_paid": (
+            "La fatturazione è attiva per la tua chiave Google AI (Gemini API), da Google AI Studio (si vede "
+            "in AI Studio → API keys → il piano della chiave)? (sì/no)"
+        ),
         "google.ask_eea": "Sei nel SEE, in Svizzera o nel Regno Unito? (sì/no)",
-        "google.ask_only_user": "Sei l'unica persona che usa questo Pisa con questa chiave? (sì/no)",
+        "google.ask_only_user": (
+            "Sei l'unica persona che usa questo Pisa con la tua chiave Google AI (Gemini API)? (sì/no)"
+        ),
         "google.answer_no": "no",
         "google.unpaid": (
-            "Google AI resta spento: i termini dell'API Gemini permettono i tuoi dati solo con una chiave a "
-            "pagamento, o con una gratuita usata solo da te nel SEE, in Svizzera o nel Regno Unito. Imposta "
-            "il piano di Google AI nell'app (Impostazioni) o rilancia `pisa setup`."
+            "Google AI resta spento: i termini dell'API Gemini permettono i tuoi dati solo con un piano a "
+            "pagamento per la tua chiave Google AI (Gemini API), da Google AI Studio, o con uno gratuito "
+            "usato solo da te nel SEE, in Svizzera o nel Regno Unito. Imposta il piano di Google AI nell'app "
+            "(Impostazioni) o rilancia `pisa setup`."
         ),
         "talk.answer_yes": "sì",
         "talk.kept_economy": (
@@ -637,6 +648,10 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "insecure_loopback_pairing": "PISA_INSECURE_LOOPBACK_PAIRING is on: clients pair and talk over plain "
         "http, and only this machine is answered. Fine for development; turn it off and set up TLS "
         "(PISA_TLS_CERT) before any phone or other machine uses this server.",
+        "executor_off": "The executor (run_plan) is off by default. To turn it on, set "
+        "PISA_EXPERIMENTAL=executor (or all) and restart Pisa; it starts only when the suite's stamp matches "
+        "this server (the stamp is written only once the injection suite, test_injection_scripted, is "
+        "green), and the log says executor_off with a reason when it does not.",
     },
     "it": {
         "ok": "Niente da sistemare.",
@@ -657,6 +672,10 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "insecure_loopback_pairing": "PISA_INSECURE_LOOPBACK_PAIRING è attiva: i client si collegano e "
         "parlano in http in chiaro, e risponde solo a questa macchina. Va bene per lo sviluppo; spegnila e "
         "imposta TLS (PISA_TLS_CERT) prima che un telefono o un'altra macchina usi questo server.",
+        "executor_off": "L'executor (run_plan) è spento per impostazione predefinita. Per accenderlo "
+        "imposta PISA_EXPERIMENTAL=executor (o all) e riavvia Pisa; parte solo se il timbro della suite "
+        "corrisponde a questo server (il timbro viene scritto solo quando la suite di iniezioni, "
+        "test_injection_scripted, è verde), e il log dice executor_off con un motivo quando non corrisponde.",
     },
 }
 

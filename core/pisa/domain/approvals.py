@@ -18,7 +18,8 @@ from datetime import datetime, timedelta
 from typing import Any, Literal, get_args
 from zoneinfo import ZoneInfo
 
-from pisa.domain.tools import TOOLS, ApprovalKind
+from pisa.domain.tool_decl import ApprovalKind
+from pisa.domain.tools import TOOLS
 
 Kind = ApprovalKind
 Status = Literal["pending", "approved", "rejected", "expired", "done", "failed", "superseded"]

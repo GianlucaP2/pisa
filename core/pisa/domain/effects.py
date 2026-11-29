@@ -14,7 +14,8 @@ read it. RAIL: in a tainted turn `outward` and `spend` are refused centrally
 fails when any tool lacks an entry in the registry (`tests/test_core_manifest.py`).
 """
 
-from pisa.domain.tools import REGISTRY, TOOLS, Effect, named
+from pisa.domain.tool_decl import Effect
+from pisa.domain.tools import REGISTRY, TOOLS, named
 
 __all__ = ["Effect"]
 

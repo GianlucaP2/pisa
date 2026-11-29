@@ -119,9 +119,12 @@ def test_the_hunch_asked_in_words_is_his_yes_to_answer(
 
 
 def test_the_habit_hint_says_never_to_state_it() -> None:
-    from pisa.domain import tool_choice
+    from pisa.brain import routing_words
 
-    assert "Never say their habit as a fact" in tool_choice.hints("stasera di nuovo sushi, che buono")
+    assert "Never say their habit as a fact" in routing_words.hints(
+        "stasera di nuovo sushi, che buono", {"note_hunch"}
+    )
+    assert routing_words.hints("stasera di nuovo sushi, che buono", set()) == ""  # no tool, no line
 
 
 # --- Row 3: the clock said as people say it (p5-03) --------------------------------------------------------------
@@ -151,13 +154,14 @@ def test_the_time_in_words_or_digits_and_never_a_morning_for_an_evening() -> Non
 def test_a_held_change_asks_for_pisa_s_own_act_and_m6_is_unchanged() -> None:
     """The held change's result and the turn's hint ask for Pisa's own act in the present with each time; a maybe
     still binds nothing (M6, the rule at the merge)."""
-    from pisa.domain import actions, results, tool_choice
+    from pisa.brain import routing_words
+    from pisa.domain import actions, results
 
     fed = results.needs_yes(
         "ab12", "ab12 proposed", reason="Anna is invited", ask="Sposto «Call con Anna» a oggi alle 16?"
     )
     assert "never as a maybe" in fed and "own act in the present" in fed
-    hint = tool_choice.hints("sono in ritardo di un'ora, sistemami il pomeriggio")
+    hint = routing_words.hints("sono in ritardo di un'ora, sistemami il pomeriggio", ())
     assert hint.startswith("No options to put to them") and "never as a maybe" in hint
     call = {"title": "Call con Anna", "when": "2026-10-30 16:00"}
     assert not actions.says_change("calendar_move", call, "Sposterei la call con Anna alle 16. Va bene?")

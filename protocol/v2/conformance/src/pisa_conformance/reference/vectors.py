@@ -48,6 +48,16 @@ def _digest_cases() -> list[dict[str, Any]]:
              "digest": digest(k, p, r)} for k, p, r in cases]
 
 
+def _digest_kind_case() -> dict[str, Any]:
+    """One payload and one recipient list under two kinds: only the kind differs, so the digests differ (the
+    digest binds what the approval is, not only what it carries)."""
+    payload, recipients = {"event": "evt-1", "attendees": []}, []
+    return {
+        "payload": payload, "recipients": recipients, "jcsPayload": jcs(payload),
+        "kinds": [{"kind": k, "digest": digest(k, payload, recipients)} for k in ("calendar_move", "calendar_cancel")],
+    }
+
+
 def _canonical_fields(interrupt_id: str = "int-1", row: dict[str, Any] = ROW) -> dict[str, Any]:
     return {"server": SERVER, "device": DEVICE, "approval_id": row["approval_id"], "interrupt_id": interrupt_id, "decision": "approve",
             "kind": row["kind"], "digest_hex": digest(row["kind"], row["payload"], row["recipients"]),
@@ -132,6 +142,7 @@ def build(sign) -> dict[str, Any]:
         "signature": {"algorithm": "ECDSA P-256 SHA-256, DER, base64", "keyId": KEY_ID},
         "jcs": [{"input": v, "output": jcs(v)} for v in JCS_CASES],
         "digest": _digest_cases(),
+        "digestBindsKind": _digest_kind_case(),
         "canonical": [{"fields": _canonical_fields(), "text": good_text},
                       {"fields": _canonical_fields("int-2", dict(ROW, kind="calendar_move", payload={"event": "evt-1"}, recipients=[])),
                        "text": canonical(**_canonical_fields("int-2", dict(ROW, kind="calendar_move", payload={"event": "evt-1"}, recipients=[])))}],

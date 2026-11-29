@@ -33,14 +33,14 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from pisa.brain.untrusted import carried_lines, carried_now, current, data_block
+from pisa.brain.untrusted import carried_lines, carried_now, code_call, current, data_block
 from pisa.connectors.google import oauth
 from pisa.connectors.google.calendar_write import GoogleCalendarWriter
 from pisa.connectors.google.drafts import GmailDrafts
 from pisa.connectors.google.errors import ConnectorError
 from pisa.domain import actions as rules
 from pisa.domain import claims as claim_rules
-from pisa.domain import decisions, quarantine, results, wrist, yescard, zone
+from pisa.domain import decisions, provenance, quarantine, results, wrist, yescard, zone
 from pisa.domain.approvals import EXPIRES_AFTER, TOOL_OF, UNANSWERED_KEPT, outcome_sentence
 from pisa.domain.errors import PisaError
 from pisa.domain.mail import NEVER_TO_MODEL_LABELS
@@ -1073,28 +1073,40 @@ class ActionsService:
         # a value only outside text gave asks, its source on the card
         if carried_now():
             mode, reason = "held", "a value in it comes from outside text: the user's yes decides"
+        # a program's call: never the user's own words (no `words` origin from code), never an autonomy level;
+        # each call is its own yes. Held when a value in it, or the program's reading, was not clean.
+        program = code_call()
+        if program is not None:
+            held = program.influenced or any(not label.clean for label in program.args.values())
+            mode = "held" if held else "proposal"
+            reason = (
+                "a program prepared it" + (" after outside text" if held else "") + ": the user's yes decides"
+            )
         approval_id = approval_id or uuid.uuid4()
         payload = payload | {"approval_id": str(approval_id)} | ({"said": did} if did else {})
-        if carried_now():  # the card's hash binds that it named the source; its read-out says it
-            payload["outside"] = [list(c) for c in carried_now()]
         if turn is not None:  # the words a correction of this proposal may cite (`owner_said`)
             payload["owner_words"] = turn.words[:1000]
         if current().outside():  # a correction of it stays held
             payload["after_outside"] = True
             if MAIL_KINDS & set(current().outside()):  # an email's request may be behind it
                 payload["after_mail"] = True
-        if kind == "calendar_create" and (payload.get("after_outside") or carried_now()):
+        if kind == "calendar_create" and (
+            payload.get("after_outside") or carried_now() or (program is not None and mode == "held")
+        ):
             # the event itself carries the mark (its Google tag, read back at every sync, and
             # its row once written): its title and place stay outside text whatever becomes of the approval
             payload["after_outside"] = True
             payload["body"] = _outside_body(payload["body"])
         # RAIL: provenance by code: outside text read first; then the user's words (an act, or one yes for
         # the people invited); "held" is Pisa's reading of words that didn't name it.
-        said = decisions.provenance(said=mode != "held", outside=bool(current().outside()))
+        said = decisions.provenance(
+            said=mode != "held" and program is None,
+            outside=bool(current().outside()) or (mode == "held" and program is not None),
+        )
         # a change Pisa would hold for a yes acts at the user's own level for its kind (`tell`,
         # `silent`); outside text, people notified, money and a stop keep it at `ask` (the gate's rail).
         level = "ask"
-        if mode == "held" and self.autonomy is not None and not carried_now():
+        if mode == "held" and self.autonomy is not None and not carried_now() and program is None:
             # a proposal made after outside text and re-made later (a correction) stays asked
             # Pisa's own lists carry invite and email titles too, and the day's context
             # names today's invites in every turn: after any of them a change Pisa proposes stays asked. A
@@ -1390,7 +1402,7 @@ class ActionsService:
                     "ORDER BY m.executed_at DESC LIMIT 1), "
                     "(a.payload->'body'->'start'->>'dateTime')::timestamptz), "
                     "coalesce(c.name, a.payload->>'calendar_id'), coalesce(c.access_role, 'owner'), "
-                    "coalesce((a.payload->>'after_outside')::boolean, false) OR a.payload ? 'outside' "
+                    "coalesce((a.payload->>'after_outside')::boolean, false) "
                     "FROM approvals a LEFT JOIN calendars c ON c.id = a.payload->>'calendar_id' "
                     "WHERE a.kind = 'calendar_create' AND a.status = 'done' AND a.undone_at IS NULL "
                     "AND a.executed_at > %s AND NOT EXISTS (SELECT 1 FROM approvals x WHERE "
@@ -1423,7 +1435,7 @@ class ActionsService:
                 f"{rules.clean(r[2])} ({r[3].astimezone(tz):%a %d %b %H:%M})" for r in close[:4]
             )
             if any(r[6] for r in close[:4]):  # a stranger's title listed: outside text
-                current().read_foreign(listed)
+                current().read_foreign(listed, await self._owner.lang(self._pool))
             return f"Several events match: {listed}. Ask the user which one (a day narrows it); don't guess."
         calendar_id, event_id, _, _, calendar_name, role, _ = close[0]
         if role != "owner":
@@ -1702,6 +1714,7 @@ class ActionsService:
             except ConnectorError as exc:
                 _log.warning("email_old_draft_kept", status=exc.status)
         _log.info("email_draft_saved", draft_id=str(draft_id), outsiders=len(outsiders))
+        await self._mark_draft(draft_id, reply=True)
         await self._propose_send(draft_id)
         return await self._read_back(draft_id, "Draft saved in Gmail, in the thread: " + WAITING)
 
@@ -1739,6 +1752,7 @@ class ActionsService:
                  body, now, now),
             )  # fmt: skip
         _log.info("email_new_draft_saved", draft_id=str(draft_id), outsiders=int(outsider))
+        await self._mark_draft(draft_id, reply=False)
         await self._propose_send(draft_id)
         said = await self._read_back(draft_id, "Draft saved in Gmail, a new email: " + WAITING)
         # they are away and it is night at home, where their people are: say their time, ask before sending
@@ -1943,6 +1957,7 @@ class ActionsService:
         _log.info("email_draft_edited", draft_id=str(row["id"]))
         if row["approval_id"] is not None:  # the old version's approval: a later "sì" answers only this one
             await self._approvals.supersede(str(row["approval_id"]))
+        await self._mark_draft(row["id"], reply=row["thread_id"] is not None, before=row)
         await self._propose_send(row["id"])
         return await self._read_back(row["id"], "Draft changed: " + WAITING)
 
@@ -2068,6 +2083,40 @@ class ActionsService:
     async def _ask_send(self, view: dict[str, Any]) -> str:
         return _waiting(view)
 
+    async def _mark_draft(self, draft_id: Any, *, reply: bool, before: dict[str, Any] | None = None) -> None:
+        """A plan's call made or changed this draft: write where each of its fields came from (`provenance`),
+        before its approval is made. A chat call writes none: its marks are made when the approval is (they
+        are a function of the values). `before`: the draft as it was, for the marks the recipients kept."""
+        call = code_call()
+        if call is None:
+            return
+        async with self._pool.connection() as conn:
+            found = await (
+                await conn.execute(
+                    "SELECT to_addresses, cc_addresses, subject, body, attachments FROM email_drafts "
+                    "WHERE id = %s",
+                    (draft_id if isinstance(draft_id, uuid.UUID) else uuid.UUID(str(draft_id)),),
+                )
+            ).fetchone()
+            if found is None:
+                return
+            to, cc, subject, body, attached = found
+            payload = {"to": list(to), "cc": list(cc), "subject": subject, "body": body,
+                       "attachments": [str(a.get("sign") or "") for a in attached or []]}  # fmt: skip
+            entries = provenance.draft_entries(
+                call,
+                payload,
+                reply=reply,
+                previous=(before or {}).get("field_provenance") or None,
+                before={"to": list(before["to_addresses"]), "cc": list(before["cc_addresses"])}
+                if before
+                else None,
+            )
+            await conn.execute(
+                "UPDATE email_drafts SET field_provenance = %s WHERE id = %s",
+                (Jsonb(entries), draft_id if isinstance(draft_id, uuid.UUID) else uuid.UUID(str(draft_id))),
+            )
+
     async def _propose_send(self, draft_id: Any) -> dict[str, Any]:
         """The read-back's approval: what "sì" sends, exactly this version."""
         row = await self._draft(str(draft_id))
@@ -2112,8 +2161,6 @@ class ActionsService:
         )
         payload = {"draft_id": str(row["id"]), "version": row["version"], "lang": lang,
                    "names": rules.names(to + cc), "fingerprint": shown, "voice": voice}  # fmt: skip
-        if outside:  # its read-out names the source
-            payload["outside"] = outside
         view = await self._approvals.create(
             "email_send", summary, details, payload,
             requires_biometric=bool(row["outsiders"]) or bool(files),  # documents leave: Face ID

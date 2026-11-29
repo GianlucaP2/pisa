@@ -80,6 +80,8 @@ DeviceOp = Literal[
     "paid_ack",  # Collegamenti: the user's OK of a paid maps or web provider and its monthly cap
     "conversation",  # a device's conversation deleted, target its thread `conversation:<deviceId>`
     "alias_confirm",  # an address confirmed as the user's own (its mail becomes their words), target it
+    "google_ai_tier",  # the Google AI tier set to `free_eea_own_use` or `paid` (contract 2.6)
+    "ai_slot",  # a feature slot's model set (contract 2.6), target `<slot id>:<SHA-256 hex of the body>`
 ]
 # a `device` signature travels in headers (the routes keep their bodies; DELETE has none)
 NONCE_HEADER, SIGNATURE_HEADER, KEY_ID_HEADER = "x-pisa-nonce", "x-pisa-signature", "x-pisa-key-id"
@@ -449,21 +451,24 @@ class PhoneKeys:
         *,
         always: bool = False,
         device_id: uuid.UUID | None = None,
-    ) -> None:
+    ) -> str | None:
         """RAIL: an owner action needs a signature over a `device` challenge naming it, once the store holds
         a key: a Face ID key's, a server-made signer's, or a device key of the device sending the request
         (`device_id`). 403 `biometric_required` otherwise. `always` (their deletion by family): signed even on
         a fresh install (no Face ID key yet: the device's own key signs it). A watch signs no device op, and
-        is refused one even unsigned on a fresh install."""
+        is refused one even unsigned on a fresh install. Returns the signing key's kind, or None when a fresh
+        install needed no signature."""
         if device_id is not None and await self._platform(device_id) == "watchos":
             _log.info("phone_signature_refused", why="a watch only rejects", op=op)
             raise _refused()
         if not always and not await self.any_key():
-            return  # a fresh install: the first key isn't there yet (only a host-paired iPhone registers it)
+            return None  # a fresh install: no key yet (only a host-paired iPhone registers the first)
         if not (nonce and signature and key_id):
             _log.info("phone_signature_refused", why="unsigned owner action", op=op)
             raise _refused()
-        await self.verify("device", device_subject(op, target), nonce, signature, key_id, device_id=device_id)
+        return await self.verify(
+            "device", device_subject(op, target), nonce, signature, key_id, device_id=device_id
+        )
 
     async def verify(
         self,

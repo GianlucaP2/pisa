@@ -41,6 +41,13 @@ regex (https://github.com/mrabarnett/mrab-regex)
   Labs AB and licensed under CNRI's Python 1.6 license. All additions and alterations are licensed under the
   Apache 2.0 License."
 
+pydantic-monty, pydantic-monty-runtime (https://pypi.org/project/pydantic-monty/)
+  Copyright (c) Pydantic Services Inc. 2026 to present. The runtime wheel is licensed "MIT AND Python-2.0.1 AND
+  Apache-2.0" (its metadata): the interpreter under the MIT licence, the CPython standard-library modules it embeds
+  under the Python licence (PSF License Version 2), and its Rust dependencies under their own permissive licences
+  (listed in the SBOM inside the wheel, in the package's *.dist-info/sboms directory). The licence text is
+  in the package's *.dist-info/licenses directory inside the image.
+
 locate
   Licensed under the MIT License (its LICENSE file), although its package classifier says otherwise.
 

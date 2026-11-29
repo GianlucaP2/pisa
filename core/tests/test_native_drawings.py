@@ -432,8 +432,8 @@ def test_6_a_tap_grounds_nothing_whatever_its_label_says() -> None:
 
 @pytest.mark.parametrize("tool", ["save_view", "cancel_event", "add_task", "draft_reply"])
 def test_6_a_tap_s_turn_runs_reads_only(tool: str) -> None:
-    from pydantic_ai.messages import ToolCallPart
 
+    from pisa.brain.broker import Call
     from pisa.brain.drawing_tools import DrawingAsk, DrawingTurn
 
     ran: list[str] = []
@@ -442,14 +442,14 @@ def test_6_a_tap_s_turn_runs_reads_only(tool: str) -> None:
         ran.append(tool)
         return "Fatto."
 
-    call = ToolCallPart(tool_name=tool, args={})
+    call = Call(tool, {}, "chat")
     tap: Any = DrawingAsk(DrawingTurn(origin="drawing", lang="it-IT"))
-    said = asyncio.run(tap.wrap_tool_execute(None, call=call, tool_def=None, args={}, handler=handler))
+    said = asyncio.run(tap.wrap(call, handler))
     assert ran == [] and "not done: this turn is a tap" in said
-    read = ToolCallPart(tool_name="get_agenda", args={})
-    asyncio.run(tap.wrap_tool_execute(None, call=read, tool_def=None, args={}, handler=handler))
+    read = Call("get_agenda", {}, "chat")
+    asyncio.run(tap.wrap(read, handler))
     words: Any = DrawingAsk(DrawingTurn(lang="it-IT"))
-    asyncio.run(words.wrap_tool_execute(None, call=call, tool_def=None, args={}, handler=handler))
+    asyncio.run(words.wrap(call, handler))
     assert ran == [tool, tool]
 
 
@@ -480,7 +480,7 @@ def test_6_object_event_asked_carries_an_element_id_only() -> None:
 
 
 def test_his_words_ask_to_see_a_drawing_and_the_sheet_is_offered() -> None:
-    from pisa.domain.tool_choice import tools_for
+    from pisa.brain.routing_words import tools_for
 
     for words in ("come fa un modello a parlare con un database?", "fammi un grafico delle massime",
                   "fammelo vedere dal lato del database", "draw how DNS works"):  # fmt: skip

@@ -15,6 +15,7 @@ from rapidfuzz import fuzz
 from pisa.domain import cards, quarantine, visible
 from pisa.domain import tasks_bulk as bulk_rules
 from pisa.domain.cards import Cards
+from pisa.domain.chat_turn import ChatEvent
 from pisa.domain.errors import PisaError
 from pisa.domain.mail import EMAIL_REF_MIN, NEVER_TO_MODEL_LABELS, EmailHit
 from pisa.domain.settings import is_quiet
@@ -87,7 +88,7 @@ class AssistantDataService:
         self._last_plan: dict[str, Any] = {}
         # whether a timed reminder reaches the user (`phone_notify.Reach`: a push path, or the phone's own
         # notifications working), set by the runtime; None: not known here, taken as reaching (as before)
-        self.reach: Callable[[str], Awaitable[bool]] | None = None
+        self.reach: Callable[..., Awaitable[bool]] | None = None
 
     def today(self) -> date:
         return self._tasks.owner.day(self._tasks.now())
@@ -137,14 +138,15 @@ class AssistantDataService:
             return None
         return {"what": row[0], "condition": row[1], "due_at": row[2], "place": row[3]}
 
-    async def reaches(self, promise_id: str) -> bool:
-        """The timed reminder `promise_id` will reach the user at its time: a push path to a device of theirs,
-        or their phone's own notifications working (it acked recently, notifications allowed) with the
-        reminder in its schedule. False: they'll see it when they open the app."""
+    async def reaches(self, ref: str, *, task: bool = False) -> bool:
+        """The timed reminder `ref` (a promise's id; with `task`, a task's) will reach the user at its
+        time: a push path to a device of theirs, or their phone's own notifications working (it acked
+        recently, notifications allowed) with the reminder in its schedule. False: they'll see it when
+        they open the app."""
         if self.reach is None:
             return True
         try:
-            return await self.reach(promise_id)
+            return await self.reach(ref, task=task)
         except Exception as exc:  # can't tell: the honest side
             _log.warning("reminder_reach_unknown", cause=exc.__class__.__name__)
             return False
@@ -412,12 +414,12 @@ class AssistantDataService:
             _log.warning("storyline_cards_skipped", cause=exc.__class__.__name__)
             return Cards()
 
-    async def storyline_progress(self, ref: str, kind: str, quote: str, words: str, turn: str) -> str:
+    async def storyline_progress(self, event: ChatEvent, words: str, turn: str) -> str:
         """The user's own word on a storyline (`services/storyline_chat`): what the tool says."""
         async with self._pool.connection() as conn, conn.transaction():
             owner = await storylines.owner_context(conn, self._tasks.owner)
             got = await storyline_chat.progress(
-                conn, ref=ref, kind=kind, quote=quote, words=words, turn=turn, now=self.now(), owner=owner
+                conn, event=event, words=words, turn=turn, now=self.now(), owner=owner
             )
         return got.text
 
@@ -455,7 +457,7 @@ class AssistantDataService:
         if any(title and str(title) in text for (title,) in rows):
             return True
         # a card holds the other side's name, key and quote: outside text, as an email-made title is
-        return cards.HEADER in text and any(s in text for s in (await self.storyline_cards()).foreign)
+        return cards.header() in text and any(s in text for s in (await self.storyline_cards()).foreign)
 
     async def today_seen(self) -> str | None:
         """The latest plan of today, the times the user sees in Today.
@@ -615,12 +617,15 @@ class AssistantDataService:
                 await conn.execute(
                     "SELECT m.from_address, coalesce(m.intake_gist, "
                     "(SELECT jsonb_build_object('what', e.quote) "
-                    "FROM mail_event e WHERE e.message_id = m.id AND e.quote IS NOT NULL "
+                    "FROM item_event e JOIN source_item si ON si.id = e.item_id WHERE si.source = 'mail' "
+                    "AND si.source_ref = m.id AND e.quote IS NOT NULL "
                     "ORDER BY e.created_at LIMIT 1)), coalesce(m.intake_keys, (SELECT "
                     "coalesce(jsonb_agg(jsonb_build_object('kind', CASE k.key_kind "
                     "WHEN 'order_id' THEN 'order' WHEN 'booking_ref' THEN 'booking' WHEN 'tracking' "
                     "THEN 'tracking' ELSE 'reference' END, 'value', k.verbatim_source)), '[]'::jsonb) "
-                    "FROM entity_key k WHERE k.message_id = m.id)) FROM email_messages m WHERE m.id = %s",
+                    "FROM entity_key k JOIN source_item ki ON ki.id::text = k.message_id "
+                    "WHERE ki.source = 'mail' AND ki.source_ref = m.id)) "
+                    "FROM email_messages m WHERE m.id = %s",
                     (hit.id,),
                 )
             ).fetchone()
@@ -637,7 +642,7 @@ class AssistantDataService:
                     ).fetchone()
                 )
         text, _ = visible.plain(body)
-        # the intake's one line: the first event's own sentence (`mail_event.quote`), or the gist an older
+        # the intake's one line: the first event's own sentence (`item_event.quote`), or the gist an older
         # intake wrote; a voice
         # turn never waits on a reader: no event yet is the fields alone
         said = quarantine.gist_summary(gist)
@@ -657,8 +662,10 @@ class AssistantDataService:
             rows = await (
                 await conn.execute(
                     "SELECT m.id, coalesce(m.intake_gist->>'what', e.quote), m.from_address "
-                    "FROM email_messages m LEFT JOIN LATERAL (SELECT quote FROM mail_event "
-                    "WHERE message_id = m.id AND quote IS NOT NULL ORDER BY created_at LIMIT 1) e ON true "
+                    "FROM email_messages m LEFT JOIN LATERAL (SELECT e.quote FROM item_event e "
+                    "JOIN source_item si ON si.id = e.item_id WHERE si.source = 'mail' "
+                    "AND si.source_ref = m.id AND e.quote IS NOT NULL "
+                    "ORDER BY e.created_at LIMIT 1) e ON true "
                     "WHERE m.id = ANY(%s) "
                     "AND coalesce(m.intake_gist->>'what', e.quote) IS NOT NULL",
                     (ids,),

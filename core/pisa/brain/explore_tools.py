@@ -8,7 +8,8 @@ from typing import Literal
 from pydantic_ai import Agent
 
 from pisa.brain.present_tools import Focus, Presenter
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
+from pisa.domain.tool_output import TEXT
 from pisa.ports.explore import ExploreData
 
 
@@ -32,7 +33,7 @@ def add_explore_tools(
         ack = await p.show(tool, "sheet", object_id, purpose or str(data["title"]), focus, data=data)
         return ack if isinstance(ack, str) else ack.text()
 
-    @offer(agent)
+    @tool(agent, "read", own=True, when="has_rows:explore", output=TEXT)
     async def show_fog_of_war(purpose: str = "", focus: Focus = "take") -> str:
         """Show their fog of war ("la nebbia", "dove non sono mai stato?"): how much of the ground around
         home they know, by direction, and the places nearby where they have never been, as a sheet on the
@@ -47,7 +48,7 @@ def add_explore_tools(
             "Pisa doesn't know where they go yet (no stays). Say so in one line.",
         )  # fmt: skip
 
-    @offer(agent)
+    @tool(agent, "read", own=True, when="has_rows:explore", output=TEXT)
     async def show_map_of_life(
         season: Literal["current", "last"] = "current", purpose: str = "", focus: Focus = "take"
     ) -> str:

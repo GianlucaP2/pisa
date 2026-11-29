@@ -9,11 +9,24 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.32@sha256:df4cae8f3a96d175e2e5f992e5975500
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1
 WORKDIR /app
 
+# PyICU (dates, 2.11) has no wheel: it is built against libicu-dev here. The compiler goes after the build; the
+# ICU libraries stay, since the extension links to them at run time.
+RUN apt-get update && apt-get install -y --no-install-recommends g++ pkg-config libicu-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY pisa ./pisa
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev \
+    && apt-get purge -y --auto-remove g++ pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+
+# The executor's suite stamp, written here so it names this image's own worker binary (it differs per
+# architecture). CI runs the same command after the tests (.github/workflows/pisa-ci.yml); an image is only
+# built from a green commit. Without the stamp the executor stays off.
+# (pisa_tools is not in the image, so this calls what that module calls.)
+RUN /app/.venv/bin/python -c "from pisa.brain import executor_stamp as s; s.write(s.worker_binary())"
 
 # The user-voice gate's ONNX models (speaker embeddings, VAD, end of turn), fetched here once and
 # checked against their pinned SHA-256 (pisa/connectors/voice_models.py); never at request time. ≈ 36 MB.

@@ -24,7 +24,7 @@ from pydantic_ai.models.function import DeltaToolCall
 
 import tests.research_world as research_world
 from pisa.brain import findings, reader
-from pisa.domain import quarantine, tool_choice
+from pisa.domain import quarantine
 from pisa.domain import research as research_rules
 from pisa.services.conversation import ConversationService
 from pisa.services.profile import ProfileService
@@ -273,12 +273,13 @@ LONG_REPLY = (
 def test_a_pick_consults_maps_and_guides_in_one_parallel_round(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     t = talk(db, secrets_key, [("Dove posso fare colazione qui vicino?", [ROUND_1], "Ecco.")]).turns[0]
     first = t.requests[0]
-    assert {"map_search", "web_search", "read_page", "walk_times", "show_findings", "place_details"} <= first[
-        "tools"
-    ]
+    # found through the search, not shown on their words (the guide is: it names the tools)
+    assert not {"map_search", "web_search", "read_page", "walk_times", "place_details"} & first["tools"]
     assert "How to research" in first["instructions"] and "Criteria first" in first["instructions"]
-    assert t.responses[0] == ["map_search", "map_search", "web_search"]  # one response, no search_tools round
-    assert [n for n, _ in t.returns][:3] == ["map_search", "map_search", "web_search"]
+    # one search round finds the tools, then the whole pick in one response
+    assert t.responses[0] == ["search_tools"]
+    assert t.responses[1] == ["map_search", "map_search", "web_search"]
+    assert [n for n, _ in t.returns if n != "search_tools"][:3] == ["map_search", "map_search", "web_search"]
     assert all("No place on the map" not in text for name, text in t.returns if name == "map_search")
 
 
@@ -294,7 +295,6 @@ def test_a_quick_request_takes_no_research_path(db, secrets_key) -> None:  # typ
         "cerca la mail di Marco",
     ):
         assert not research_rules.asks(words), words
-        assert "show_findings" not in tool_choice.tools_for(words)
 
 
 # --- 2, 4, 5, 6, 7: the breakfast, end to end --------------------------------------------------------------
@@ -637,6 +637,16 @@ def test_a_model_that_repeats_one_call_is_stopped_and_answers_itself(db, secrets
                     )
                 }
                 return
+            found = any(
+                isinstance(p, ToolReturnPart) and p.tool_name == "search_tools"
+                for m in messages
+                for p in getattr(m, "parts", [])
+            )
+            if not none and not found:  # the tool is found through the search first
+                yield {
+                    0: DeltaToolCall(name="search_tools", json_args=json.dumps({"queries": ["map_search"]}))
+                }
+                return
             yield final
 
         return reply
@@ -647,7 +657,8 @@ def test_a_model_that_repeats_one_call_is_stopped_and_answers_itself(db, secrets
     ).turns[0]
     assert t.reply.endswith("Non ne ho trovati qui vicino.") and "Ho cercato a lungo" not in t.reply
     assert len(t.requests) < 20 and t.requests[-1]["none"] and not any(r["none"] for r in t.requests[:-1])
-    assert all(r["tools"] == t.requests[0]["tools"] for r in t.requests)  # one tool list for the whole turn
+    # one tool list for the rest of the turn once the search has found the tools
+    assert all(r["tools"] == t.requests[1]["tools"] for r in t.requests[1:])
     assert any("found nothing new" in x for n, x in t.returns if n == "map_search")
 
 

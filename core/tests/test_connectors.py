@@ -21,7 +21,7 @@ from pisa.brain.conversation import TurnContext, build_agent, system_prompt
 from pisa.connectors.sources.garmin import BASE as GARMIN
 from pisa.connectors.sources.garmin import PATHS
 from pisa.domain import connectors as rules
-from pisa.domain import effects, tool_choice
+from pisa.domain import effects
 from pisa.domain import health_days as health_rules
 from pisa.domain import night as night_rules
 from pisa.domain import obligations as radar
@@ -626,10 +626,6 @@ def test_the_three_tools_are_found_by_search_never_offered_at_once_and_never_in_
     assert names <= effects.READ
     for name in names:
         assert name not in system_prompt(lang="it-IT")
-    assert tool_choice.tools_for("che tempo fa domani?") & names == frozenset()
-    assert "health_summary" in tool_choice.tools_for("come ho dormito stanotte?")
-    assert "money_recent" in tool_choice.tools_for("quanto ho speso questa settimana?")
-    assert "obligations" in tool_choice.tools_for("quando scade il bollo?")
 
 
 def test_the_night_reads_the_same(client, db) -> None:  # type: ignore[no-untyped-def]

@@ -240,6 +240,26 @@ def test_pisa_doctor_warns_when_pairing_codes_would_be_stored_in_plaintext(
     assert guide.doctor_text("ok", settings.language) in capsys.readouterr().out
 
 
+def test_pisa_doctor_says_the_executor_is_off_by_default_and_names_the_switch(
+    client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A note on stdout, not a finding: the exit code stays 0. Naming the feature in PISA_EXPERIMENTAL takes
+    the note away."""
+    from pisa import cli
+
+    settings = client.app.state.runtime.settings
+    note = guide.doctor_text("executor_off", "en")
+    assert "off by default" in note and "PISA_EXPERIMENTAL=executor" in note
+    assert guide.doctor_text("executor_off", "it") != note
+    monkeypatch.setattr(cli, "configure_logging", lambda level, **_: None)
+    monkeypatch.setattr(cli, "get_settings", lambda: settings.model_copy(update={"experimental": ""}))
+    assert cli.main(["doctor"]) == 0
+    assert guide.doctor_text("executor_off", settings.language) in capsys.readouterr().out
+    monkeypatch.setattr(cli, "get_settings", lambda: settings.model_copy(update={"experimental": "executor"}))
+    assert cli.main(["doctor"]) == 0
+    assert guide.doctor_text("executor_off", settings.language) not in capsys.readouterr().out
+
+
 def test_a_token_sealed_under_another_key_is_no_match_and_a_bug_is_not() -> None:
     """`_unseal` reads "can't decrypt" (another secrets key, bytes that aren't text) as no match, and nothing
     else: a bug in the guard surfaces instead of passing as a token that didn't match."""

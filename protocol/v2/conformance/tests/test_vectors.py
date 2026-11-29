@@ -34,6 +34,16 @@ def test_digest(case):
     assert digest(case["kind"], case["payload"], case["recipients"]) == case["digest"]
 
 
+def test_the_digest_binds_the_kind():
+    """The same payload and recipients under two kinds give two digests: only the kind differs."""
+    case = VECTORS["digestBindsKind"]
+    assert jcs(case["payload"]) == case["jcsPayload"]
+    first, second = case["kinds"]
+    assert first["kind"] != second["kind"] and first["digest"] != second["digest"]
+    for entry in case["kinds"]:
+        assert digest(entry["kind"], case["payload"], case["recipients"]) == entry["digest"]
+
+
 @pytest.mark.parametrize("case", VECTORS["canonical"], ids=lambda c: c["fields"]["kind"])
 def test_canonical(case):
     assert canonical(**case["fields"]) == case["text"]

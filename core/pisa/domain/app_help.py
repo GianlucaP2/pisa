@@ -6,8 +6,6 @@ answers from it, as untrusted data; `HELP` is the fallback, for an app that send
 the tool returns it only when their words ask about the screen (`asks`).
 """
 
-import re
-
 from pisa.domain import app_map as app_map_rules
 
 HELP = {
@@ -43,25 +41,6 @@ HELP = {
         "- «Done» with Undo shows after a change Pisa made, to undo it."
     ),
 }
-
-# Their words ask about Pisa's own screen: a button, an icon, the screen, the app, a corner of it
-_ASKS = re.compile(
-    r"\b(?:pulsant\w*|bottone\w*|tast[oi]|icon\w*|schermat\w*|schermo|interfaccia|cerchi(?:o|etto)|"
-    r"l'app\b|nell'app|dell'app|quest'app|menu|in\s+alto\s+a\s+(?:sinistra|destra)|in\s+basso|"
-    r"button|icon|screen|the\s+app|top\s+(?:left|right)|bottom|waveform|onda|ovale|oval|sched[ae]|tabs?|"
-    r"impostazioni|settings)\b",
-    re.IGNORECASE,
-)
-_WHAT = re.compile(
-    r"\b(?:cosa|che\s+cosa|a\s+cosa|come|perch[eé]|dove|what|how|why|where|serve|fa|does|do)\b|\bcos'\s?[eè]",
-    re.IGNORECASE,
-)
-
-
-def asks(words: str) -> bool:
-    """Their words ask what something on Pisa's screen is or does ("cosa fa il pulsante in alto a
-    sinistra?")."""
-    return bool(_ASKS.search(words)) and bool(_WHAT.search(words))
 
 
 def text(lang: str) -> str:

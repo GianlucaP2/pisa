@@ -75,7 +75,10 @@ def checked(response: httpx.Response) -> Any:
 | `place_provider_not_configured`, `places_cap_reached` (402), `place_provider_error` (502), `location_unknown` | 409 | | places can't be searched now: say why (`location_unknown`: send a location; `reason: paid_ack_required`: a paid provider waits for the user's OK, [Connections](connections.md#giving-the-paid-ok)) |
 | `provider_in_use` | 409 | | a key still serves feature slots (`slots` names them): offer a replacement (`?replace_with=`), [Connections](connections.md#deleting-a-key-that-slots-use) |
 | `push_not_configured` | 409 | | no push: keep the socket open, or poll |
-| `plan_changed`, `check_in_answered`, `undo_expired` | 409 | | the state moved on: refresh |
+| `secrets_key_missing` | 409 | | the server can't store a secret (`PISA_SECRETS_KEY` is unset): show `message` and `action`; it is the operator's to fix |
+| `notice_delivered` | 409 | | the notice already reached the user: refresh the list ([Notices](notices.md)) |
+| `forse_decided` | 409 | | the item was answered already (`decided.action` and `decided.at` say how): refresh the lane ([Forse](forse.md)) |
+| `plan_changed`, `check_in_answered`, `undo_expired` | 409 | | the state moved on: refresh (`undo_expired` also for a Forse answer older than 24 hours) |
 | `options_expired` | 404 | | the options are gone: ask again |
 
 A run that fails on a REST-only code reports it over the socket as `internal`. Codes may be added: treat an

@@ -23,19 +23,18 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, RunContext
-from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ToolCallPart
-from pydantic_ai.tools import ToolDefinition
+from pydantic_ai import Agent
 
+from pisa.brain.broker import Call, Handler, Rail
 from pisa.brain.present_tools import Focus, Presenter
 from pisa.brain.profile_tools import ProfileTurn
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.spoken import PRESENTATION, TERMINAL
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import drawing as rules
 from pisa.domain import effects, results
 from pisa.domain import views as view_rules
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.domain.tools import named
 from pisa.domain.wishes import OUTSIDE_READS
 from pisa.logging import get_logger
@@ -91,23 +90,22 @@ class DrawingTurn:
         return [*self.reads(), *([self.words] if self.words.strip() else [])]
 
 
-class SeenResults(AbstractCapability[Any]):
+class SeenResults(Rail):
     """The turn's tool results, as the model read them: the corpus of the data rule."""
 
     def __init__(self, turn: DrawingTurn) -> None:
         self._turn = turn
 
-    async def wrap_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, handler: Any
-    ) -> Any:
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        args = call.args
         result = await handler(args)
-        if call.tool_name not in ("show_drawing", "finish"):
+        if call.name not in ("show_drawing", "finish"):
             self._turn.results.append(result if isinstance(result, str) else json.dumps(result, default=str))
-            self._turn.tools.append(call.tool_name)
+            self._turn.tools.append(call.name)
         return result
 
 
-class DrawingAsk(AbstractCapability[Any]):
+class DrawingAsk(Rail):
     """RAIL: a turn a tap in a drawing started is their question about the drawing, never their
     command: only reads run (the manifest's `read`); every write, proposal, send or spend is refused here,
     whatever the label says."""
@@ -115,18 +113,17 @@ class DrawingAsk(AbstractCapability[Any]):
     def __init__(self, turn: DrawingTurn) -> None:
         self._turn = turn
 
-    async def wrap_tool_execute(
-        self, ctx: RunContext[Any], *, call: ToolCallPart, tool_def: ToolDefinition, args: Any, handler: Any
-    ) -> Any:
+    async def wrap(self, call: Call, handler: Handler) -> Any:
+        args = call.args
         if (
             not self._turn.tapped
-            or effects.MANIFEST.get(call.tool_name) == "read"
-            or call.tool_name in TAP_OK  # answer, find a tool, show (the one capability)
+            or effects.MANIFEST.get(call.name) == "read"
+            or call.name in TAP_OK  # answer, find a tool, show (the one capability)
         ):
             return await handler(args)
-        _log.info("drawing_ask_refused", tool=call.tool_name)
+        _log.info("drawing_ask_refused", tool=call.name)
         return results.error(
-            f"{call.tool_name}: not done: this turn is a tap on a drawing",
+            f"{call.name}: not done: this turn is a tap on a drawing",
             "A tap on a drawing asks about it: answer from what you can read. Nothing is approved, sent or "
             "changed from a drawing; if they want it done, they say so in their own words.",
         )
@@ -204,7 +201,7 @@ def add_drawing_tools(
             "kept: for another view of it, my_drawing, then show_drawing."
         )
 
-    @offer(agent)
+    @tool(agent, "read", own=True, shows=True, output=TEXT)
     async def show_drawing(
         title: str,
         summary: str,
@@ -290,7 +287,7 @@ def add_drawing_tools(
             return ack.text() + " Or show it with show_sheet."
         return ack.text()
 
-    @offer(agent)
+    @tool(agent, "read", not_data=True, when="kept:drawing", output=TEXT)
     async def my_drawing() -> str:
         """The conversation's last drawing (its code and its data), to draw it again from another point of
         view, simpler, or for something else they name: then show_drawing with the new page."""
@@ -313,7 +310,7 @@ def add_drawing_tools(
     if views is None:
         return
 
-    @offer(agent)
+    @tool(agent, "own_write", when="kept:drawing", output=RESULT)
     async def save_drawing(
         name: str, description: str, reads: list[DrawingReadIn], data: dict[str, Any]
     ) -> str:

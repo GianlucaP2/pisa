@@ -3,7 +3,7 @@
   "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.5",
+  "x-pisa-contract": "2.6",
   "x-pisa-required-features": [
     "stop",
     "approvals.signed"
@@ -1233,7 +1233,7 @@
         "views": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 6,
           "uniqueItems": true,
           "items": {
             "type": "string",
@@ -1241,7 +1241,9 @@
               "riepilogo",
               "plan",
               "tasks",
-              "agenda"
+              "agenda",
+              "forse",
+              "storylines"
             ]
           }
         },
@@ -1255,7 +1257,7 @@
         "at"
       ],
       "additionalProperties": false,
-      "description": "Contract 2.2, the feature briefing.view (pisa.app): the user's tasks or agenda changed (on any device, by Pisa or by them), so the views named are out of date: the app reads them again (GET /v1/briefings/latest, GET /v1/plan...). Ids only, never content; at most about once a second."
+      "description": "Contract 2.2, the feature briefing.view (pisa.app): the user's tasks or agenda changed (on any device, by Pisa or by them), so the views named are out of date: the app reads them again (GET /v1/briefings/latest, GET /v1/plan...). Ids only, never content; at most about once a second. Contract 2.6: `forse` (GET /v1/forse) and `storylines` (GET /v1/storylines) are views too."
     },
     "s_pisa_maps_search": {
       "type": "object",
@@ -3274,6 +3276,13 @@
             ],
             "additionalProperties": false
           }
+        },
+        "docsUrl": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://",
+          "maxLength": 200,
+          "description": "Contract 2.6, optional: where this server's documentation is, an https address. Present only when the operator set one (PISA_DOCS_URL); a client shows its help link only when it is."
         }
       },
       "required": [
@@ -4052,7 +4061,7 @@
         "biometric_required",
         "action_failed"
       ],
-      "description": "RUN_ERROR.code on an approval thread (pisa-approval:<id>). approval_changed: the content changed since the user saw it, nothing ran; approval_expired; approval_decided: already decided elsewhere; biometric_required: this approval needs a valid Face ID signature; action_failed: approved, the action ran, and it failed (the approval is decided)."
+      "description": "RUN_ERROR.code on an approval thread (pisa-approval:<id>). approval_changed: the content changed since the user saw it, nothing ran; approval_expired; approval_decided: already decided elsewhere; biometric_required: this approval needs a valid device-key signature (Face ID in the PISA app); action_failed: approved, the action ran, and it failed (the approval is decided)."
     },
     "ApprovalRunError": {
       "type": "object",

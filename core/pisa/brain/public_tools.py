@@ -15,9 +15,10 @@ from pydantic_ai import Agent
 
 from pisa.brain.present_tools import Presenter
 from pisa.brain.profile_tools import ProfileTurn
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import current, data_block
 from pisa.domain.public_sources import KIND
+from pisa.domain.tool_output import TEXT
 from pisa.domain.wishes import lines_of
 from pisa.ports.public_data import PublicData, StarterSkills
 
@@ -58,7 +59,7 @@ def add_public_tools(
             )
         return out
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def next_departures(to: str = "", line: str = "") -> str:
         """The next buses, trams or trains near the user, predicted by the city's live feed (Rome: RSM/ATAC;
         New York: the MTA subway): "quando passa il prossimo bus per casa?", "il prossimo 64?", "next A
@@ -70,7 +71,7 @@ def add_public_tools(
         """
         return await answer("next_departures", {"to": to, "line": line})
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def transit_alerts(line: str = "") -> str:
         """Problems on the metro, the subway or a line right now (the agency's live alerts): "la metro ha
         problemi?", "ci sono scioperi sulla A?", "is the 7 running?". Read-only.
@@ -80,14 +81,14 @@ def add_public_tools(
         """
         return await answer("transit_alerts", {"line": line})
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def weather_alerts() -> str:
         """Official weather alerts where the user is (Italy: the Protezione Civile's bulletin, today and
         tomorrow; the US: the National Weather Service): "ci sono allerte meteo?", "allerta gialla?", "any
         weather warnings?". The forecast itself is get_weather. Read-only."""
         return await answer("weather_alerts", {})
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def ztl_status(zone: str = "") -> str:
         """Whether Rome's limited-traffic zones (ZTL: Centro Storico, Tridente, Trastevere, San Lorenzo,
         Testaccio) are active now for a car without a permit: "posso entrare nella ZTL adesso?", "la ZTL di
@@ -98,13 +99,13 @@ def add_public_tools(
         """
         return await answer("ztl_status", {"zone": zone})
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def nearest_pharmacy() -> str:
         """The nearest pharmacies in Rome (the Lazio registry: names and addresses; no hours, no on-duty rota,
         so never say one is open): "dov'è la farmacia più vicina?". Read-only."""
         return await answer("nearest_pharmacy", {})
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def airport_departure() -> str:
         """When to leave for the next flight by public transport from where the user is (their trips or
         calendar; the airport's buffer; the lines' problems on the way): "quando devo partire per
@@ -114,7 +115,7 @@ def add_public_tools(
     if starters is None:
         return
 
-    @offer(agent)
+    @tool(agent, "proposal", output=TEXT)
     async def keep_skill(name: str) -> str:
         """Keep one of Pisa's offered skills ("bus per casa", "problemi metro", "allerte meteo", "ztl adesso",
         "farmacia vicina", "partenza aeroporto"), ONLY on their yes this turn to your offer naming it ("sì,

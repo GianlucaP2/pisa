@@ -5,10 +5,10 @@ from typing import Any
 
 import pytest
 
+from pisa.brain.routing_words import tools_for
 from pisa.domain import coverage, talk
 from pisa.domain import handoffs as handoff_rules
 from pisa.domain.actions import asked_sentence, says_change
-from pisa.domain.tool_choice import tools_for
 from tests.replay import harness
 from tests.replay.scenarios import AFTERNOON
 
@@ -110,27 +110,13 @@ def test_his_words_replace_a_rewording_never_a_text_of_its_own() -> None:
 @pytest.mark.parametrize(
     ("words", "tool", "offered"),
     [
-        ("chiama il dentista per spostare l'appuntamento di domani", "prepare_call", True),
-        ("chiamalo", "prepare_call", True),
-        ("call the dentist", "prepare_call", True),
-        ("come si chiama quel ristorante?", "prepare_call", False),
-        ("mi chiama Marco alle 5", "prepare_call", False),
-        ("chiamami un Uber per l'aeroporto", "prepare_call", False),
-        ("call me a cab", "prepare_call", False),
-        ("quanti giorni sono stato in Italia quest'anno?", "residency_count", True),
-        ("quanti giorni mancano a natale?", "residency_count", False),
         ("stasera di nuovo sushi, che buono", "note_hunch", True),
+        ("come al solito, grazie", "note_hunch", True),
+        ("che ore sono?", "note_hunch", False),
     ],
 )
 def test_the_tool_his_words_point_to_is_offered_at_once(words: str, tool: str, offered: bool) -> None:
     assert (tool in tools_for(words)) is offered
-
-
-def test_his_words_name_a_view() -> None:
-    from pisa.brain.tool_search import names_one
-
-    assert names_one("meteo", ["meteo"]) and names_one("mostrami meteo", ["Meteo"])
-    assert not names_one("che tempo fa?", ["meteo"]) and not names_one("meteorologia", ["meteo"])
 
 
 # --- B3: how Pisa talks

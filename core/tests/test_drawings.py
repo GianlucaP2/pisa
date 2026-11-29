@@ -30,7 +30,6 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart, Us
 
 import tests.research_world as research_world
 from pisa.domain import drawing as rules
-from pisa.domain import tool_choice
 from pisa.services.conversation import ConversationService
 from pisa.services.profile import ProfileService
 from pisa.services.session_messages import DrawingAsk
@@ -230,7 +229,7 @@ def _said(returns: list[tuple[str, str]], tool: str) -> list[str]:
 def test_a_drawing_is_offered_on_his_words_checked_sealed_and_shown(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     talked = talk(db, secrets_key, [DRAW])
     t, sent = talked.turns[0], talked.phone.drawings()
-    assert "show_drawing" in t.requests[0]["tools"]  # on their words, from the first request
+    assert "show_drawing" not in t.requests[0]["tools"]  # found through the search, not shown on their words
     assert "Drawing the answer" in t.requests[0]["instructions"]  # the skill, loaded on demand
     assert len(sent) == 1, _said(t.returns, "show_drawing")
     drawn = sent[0]
@@ -260,8 +259,6 @@ def test_a_drawing_is_offered_on_his_words_checked_sealed_and_shown(db, secrets_
     # kept with the conversation: the code as Pisa wrote it (unsealed), its data
     row = db.execute("SELECT kind, html, data FROM drawings").fetchone()
     assert row[0] == "chart" and row[1] == PAGE and row[2]["rows"][1]["name"] == TASKS[1][0]
-    for quick in ("che ore sono?", "sposta la palestra a domani", "mostrami meteo"):
-        assert "show_drawing" not in tool_choice.tools_for(quick), quick
 
 
 FORBIDDEN = {
@@ -443,7 +440,6 @@ def test_redraw_rewrites_the_kept_drawing_and_keeps_the_data_rule(db, secrets_ke
 
 def test_a_redraw_needs_a_kept_drawing() -> None:
     assert rules.redraws("fammelo vedere più semplice") and rules.redraws("dal punto di vista di Marco")
-    assert "my_drawing" not in tool_choice.tools_for("fammelo vedere più semplice")  # only on a kept one
 
 
 # --- 4: "ask Pisa about this": read and answer, never act ------------------------------------------------------
@@ -666,7 +662,12 @@ def test_the_socket_shows_a_drawing_and_a_tap_comes_back_as_a_marked_turn(
     draw = ("show_drawing", {"title": "Modello e database", "summary": "Il modello chiede, il database risponde.",
                              "html": page.replace("D.rows", "D.steps"),
                              "data": {"title": "schema", "steps": ["modello", "database"]}, "kind": "flow"})  # fmt: skip
-    fake_models.default = _calls([draw], "Ecco lo schema.", "Il database risponde alla query del modello.")
+    fake_models.default = _calls(
+        [("search_tools", {"queries": ["show_drawing"]})],  # a deferred tool: found first
+        [draw],
+        "Ecco lo schema.",
+        "Il database risponde alla query del modello.",
+    )
     set_key(db, secrets_key)
     device_id, token = pair(db)
     with live(client, token, device_id, drawings=True) as app:  # Ring 2: drawings as MCP Apps views

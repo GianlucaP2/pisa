@@ -20,7 +20,7 @@ from pisa.brain import owner_scope
 from pisa.brain.plan_tools import describe_plan
 from pisa.brain.profile_tools import ProfileTurn
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import calling, offer
+from pisa.brain.registry import calling, tool
 from pisa.brain.research_turn import failed_block
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import decisions
@@ -29,6 +29,7 @@ from pisa.domain.actions import names_item
 from pisa.domain.decisions import Provenance
 from pisa.domain.errors import PisaError
 from pisa.domain.reminders import fire_time
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.assistant import AssistantData, PlaceData
 
 # Sends a `directions` message to the device the user is talking from: True when it went out.
@@ -265,7 +266,7 @@ def add_follow_tools(
             return owner_scope.Ask(said)
         return owner_scope.Ask(said, held.recent, held.offered)
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     async def plan_options(
         item: str | None = None, goal: Literal["fit", "alternative", "reorganize"] = "fit"
     ) -> str:
@@ -282,7 +283,7 @@ def add_follow_tools(
         except PisaError as err:
             return _failed("No options", err)
 
-    @offer(agent)
+    @tool(agent, "own_write", tier="voice", changes=("add",), lists=("write",), output=RESULT)
     @purposeful("promise")
     async def remember_to(
         what: str,
@@ -360,7 +361,7 @@ def add_follow_tools(
             _block(said, "Pisa's follow-up as stored") if stored["condition"] in ("arrive", "leave") else said
         )
 
-    @offer(agent)
+    @tool(agent, "own_write", lists=("write",), when="has_rows:reminders", output=RESULT)
     async def cancel_reminder(what: str) -> str:
         """Cancel a reminder Pisa set with remember_to ("annulla il promemoria per Anna", "cancel the
         reminder about the dentist"): cancelled, it never fires. Say it is cancelled only after the result
@@ -395,7 +396,16 @@ def add_follow_tools(
         decisions.note("promise", "cancel_reminder", "owner_words", ref=chosen["id"])
         return f"Cancelled: {_promise_line(chosen, tz)}. It won't fire."
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        card=True,
+        grounding="option",
+        offered=True,
+        held=True,
+        changes=("move", "add"),
+        output=RESULT,
+    )
     @purposeful()
     async def apply_option(options_id: str, option_id: str) -> str:
         """Apply the option the user chose ("la seconda" = o2). It changes Pisa's plan and moves the user's
@@ -416,7 +426,7 @@ def add_follow_tools(
             return held
         return await apply_now(data, change, False)
 
-    @offer(agent)
+    @tool(agent, "own_write", card=True, grounding="stop", held=True, changes=("move", "add"), output=RESULT)
     @purposeful()
     async def plan_stop(
         when: Literal["before", "after", "instead", "fits"],
@@ -460,7 +470,16 @@ def add_follow_tools(
             return held
         return await stop_now(data, change, False)
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        card=True,
+        grounding="skip",
+        offered=True,
+        held=True,
+        changes=("remove",),
+        output=RESULT,
+    )
     @purposeful()
     async def skip_item(item: str) -> str:
         """Skip an item today ("saltalo", "salta il pranzo"). It stays on the day as skipped; undo_adjustment
@@ -478,7 +497,20 @@ def add_follow_tools(
             return held
         return await skip_now(data, change, False)
 
-    @offer(agent)
+    @tool(
+        agent,
+        "own_write",
+        tier="voice",
+        card=True,
+        grounding="done",
+        earlier_grounds=True,
+        offered=True,
+        held=True,
+        changes=("note",),
+        lists=("read",),
+        closes=True,
+        output=RESULT,
+    )
     @purposeful()
     async def mark_done(what: str, pick: int | None = None) -> str:
         """The user says they did something or were somewhere ("ci sono stato", "fatto", "l'ho comprato",
@@ -519,7 +551,7 @@ def add_follow_tools(
         ]
         return closed[0].title if closed else None
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def undo_adjustment(adjustment_id: str = "last") -> str:
         """Undo a change Pisa made to today's plan (a move, a skip, another place).
@@ -532,7 +564,7 @@ def add_follow_tools(
         except PisaError as err:
             return _failed("Nothing undone", err)
 
-    @offer(agent)
+    @tool(agent, "own_write", tier="voice", output=RESULT)
     @purposeful()
     async def answer_check_in(
         check_in_id: str,
@@ -554,7 +586,7 @@ def add_follow_tools(
             return _block("Noted. The plan now:\n" + describe_plan(out["plan"], tz))
         return _block("Noted: on the way. Pisa asks again in 15 minutes if you aren't there.")
 
-    @offer(agent)
+    @tool(agent, "read", own=True, output=TEXT)
     async def what_did_i_do(day: str | None = None) -> str:
         """Where the user was and what happened to each item of a day's plan ("cosa ho fatto oggi?").
 
@@ -570,7 +602,7 @@ def add_follow_tools(
         except PisaError as err:
             return _failed("No record", err)
 
-    @offer(agent)
+    @tool(agent, "own_write", phone_act="pisa.directions", output=RESULT)
     @purposeful("show")
     async def start_navigation(
         place: str, mode: Literal["drive", "transit", "walk", "bike"] | None = None

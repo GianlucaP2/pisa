@@ -8,15 +8,30 @@ from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class CatalogSettings(BaseSettings):
+    """The one setting the process's catalog needs. It is read on its own, without the rest: the catalog is
+    loaded when the engine's module is imported, by tools that have no time zone to give."""
+
     model_config = SettingsConfigDict(env_prefix="PISA_", env_file=".env", extra="ignore")
 
+    # Extra catalog roots (playbooks, sources, skills, locales), loaded after the built-in one in this order:
+    # a comma-separated list of directories. Empty: the built-in catalog alone.
+    catalog_dirs: str = ""
+
+    @property
+    def catalog_dir_list(self) -> list[str]:
+        """PISA_CATALOG_DIRS as a list."""
+        return _parts(self.catalog_dirs)
+
+
+class Settings(CatalogSettings):
     env: Literal["dev", "test", "prod"] = "dev"
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     # The user's home time zone, an IANA name ("America/New_York"). Required: Pisa has no built-in zone.
@@ -159,6 +174,20 @@ class Settings(BaseSettings):
     # PISA_EXPERIMENTAL says (no mail, no calendar, no push relay, no web or places provider): only the
     # operator's AI provider and the weather. Never on a server with someone's real data.
     review_mode: bool = False
+    # Where this server's documentation is (contract 2.6's `docsUrl` in discovery): an https address; unset,
+    # discovery leaves the field out and a client shows no help link
+    docs_url: str | None = None
+
+    @field_validator("docs_url", mode="after")
+    @classmethod
+    def _docs_url(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        value = value.strip()
+        parts = urlsplit(value)
+        if parts.scheme != "https" or not parts.hostname or len(value) > 200:
+            raise ValueError("PISA_DOCS_URL must be an https address of at most 200 characters")
+        return value
 
     @field_validator("timezone", mode="after")
     @classmethod
@@ -355,6 +384,11 @@ def loopback_problem(settings: Settings) -> str | None:
 
 def _parts(value: str) -> list[str]:
     return [p.strip() for p in value.split(",") if p.strip()]
+
+
+@lru_cache
+def get_catalog_settings() -> CatalogSettings:
+    return CatalogSettings()
 
 
 @lru_cache

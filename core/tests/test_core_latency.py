@@ -50,7 +50,7 @@ def test_a_turn_s_parts_carry_each_round_s_cache_counts() -> None:
 # --- C2, C3: the cached prefix is byte-stable; the model sees the same tools -------------------------------
 
 PLAIN = "che ore sono?"
-OFFERS = "salvala come meteo"  # tool_choice offers save_view at once; the cache test calls it
+OFFERS = "chiudiamo"  # `routing_words` offers close_day at once
 SCENARIO: dict[str, Any] = {
     "id": "latency-offer",
     "now": "2026-10-30T10:00",
@@ -127,9 +127,9 @@ def test_the_scripted_model_sees_the_same_tools_and_instructions_on_an_offer_tur
     brain = [s for s in seen if "finish" in s[0]]
     assert len(brain) >= 2
     plain, offer = brain[0][0], brain[-1][0]
-    # the same tools; save_view after every one of Pisa's (pydantic-ai appends its search_tools last)
-    assert [n for n in offer if n != "save_view"] == plain and plain[-1] == "search_tools"
-    assert offer[-2:] == ["save_view", "search_tools"]
+    # the same tools; close_day after every one of Pisa's (pydantic-ai appends its search_tools last)
+    assert [n for n in offer if n != "close_day"] == plain and plain[-1] == "search_tools"
+    assert offer[-2:] == ["close_day", "search_tools"]
     assert all(system_prompt(lang="it-IT") in s[1] for s in brain)
 
 

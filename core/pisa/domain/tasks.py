@@ -11,6 +11,7 @@ from pisa.domain.errors import PisaError
 from pisa.domain.lexicon.dates import iso_moment_or_none
 from pisa.domain.lexicon.months import EN_MONTHS, EN_MONTHS_SHORT, IT_MONTHS, IT_MONTHS_SHORT, month_forms
 from pisa.domain.lexicon.weekdays import WEEKDAY_NUMBERS
+from pisa.domain.playbooks import mail_category
 from pisa.domain.reasons import task_reason
 from pisa.domain.text import fold, fold_words
 
@@ -55,11 +56,22 @@ class Task:
     deadline_source: str | None = None
     country: str | None = None  # the one country it can be done in (IT, US), from its words
     country_by_owner: bool = False  # they set it (a new title never re-reads it)
-    # its email's triage category and notice, read with it, so its reason is checked on
+    # its email's event kinds and notice, read with it, so its reason is checked on
     # read in their language (`reasons.task_reason`); None for a task not from an email
-    email_category: str | None = None
+    email_kinds: list[str] | None = None
     email_notice: str | None = None
     private: bool = False  # they marked it private: never named on the wrist
+    # contract 2.6: the lane it came through (act | owner; None for a task older than the tiers), the
+    # storyline it serves ({id, ref, label, state}) and how many evidence rows it has
+    tier: str | None = None
+    storyline: dict[str, Any] | None = None
+    evidence_count: int = 0
+
+    @property
+    def email_category(self) -> str | None:
+        """Its email's category, from the kinds of its events (`playbooks.mail_category`); None for a task not
+        from an email."""
+        return None if self.email_kinds is None else mail_category(self.email_kinds)
 
 
 # Things done online or on the phone (a task like "Acquista i biglietti per Nachtlicht…" got the event's venue

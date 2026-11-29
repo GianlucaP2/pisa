@@ -29,7 +29,7 @@ from pydantic_ai import Agent
 from pisa.brain.present_tools import Presenter
 from pisa.brain.profile_tools import ProfileTurn
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import carried_lines, current, data_block
 from pisa.degrade import degrades
 from pisa.domain import decisions
@@ -38,6 +38,7 @@ from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
 from pisa.domain.sheet import SheetData
 from pisa.domain.tasks import is_short_yes
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.logging import get_logger
 from pisa.ports.actions import ActionsData
 from pisa.ports.assistant import AssistantData, PlaceData
@@ -261,7 +262,7 @@ def add_handoff_tools(
             return None
         return at.replace(tzinfo=tz()) if at.tzinfo is None else at.astimezone(tz())
 
-    @offer(agent)
+    @tool(agent, "proposal", phone_act="pisa.surface", output=TEXT)
     @purposeful("propose")
     async def prepare_table(
         place: str,
@@ -362,7 +363,7 @@ def add_handoff_tools(
             provider=card is not None,
         )
 
-    @offer(agent)
+    @tool(agent, "proposal", phone_act="pisa.directions", output=TEXT)
     @purposeful("propose")
     async def prepare_ride(
         destination: str, app: Literal["uber", "lyft", "freenow", "taxi"] = "uber", name: str | None = None
@@ -466,7 +467,7 @@ def add_handoff_tools(
             always=always,
         )
 
-    @offer(agent)
+    @tool(agent, "proposal", phone_act="pisa.compose", output=TEXT)
     @purposeful("propose")
     async def prepare_message(
         to: str,
@@ -525,7 +526,7 @@ def add_handoff_tools(
             "They send it with a tap; it is NOT sent.",
         )
 
-    @offer(agent)
+    @tool(agent, "proposal", phone_act="pisa.call", output=TEXT)
     @purposeful("propose")
     async def prepare_call(
         who: str,
@@ -628,7 +629,7 @@ def add_handoff_tools(
             day += timedelta(days=1)
         return found
 
-    @offer(agent)
+    @tool(agent, "proposal", phone_act="pisa.surface", output=TEXT)
     @purposeful("propose")
     async def prepare_shopping(
         store: Literal["glovo", "deliveroo", "esselunga", "instacart", "justeat"],
@@ -699,7 +700,7 @@ def add_handoff_tools(
             ]  # fmt: skip
             return named[0] if len(named) == 1 else text
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     @purposeful(None)
     async def handoff_result(prepared: str, worked: bool, owner_said: str) -> str:
         """The user's word on something Pisa prepared, after Pisa asked how it went ("sì, fatto", "no, era

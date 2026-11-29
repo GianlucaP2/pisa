@@ -65,12 +65,6 @@ def deferred(names: Sequence[str], always: frozenset[str] = ALWAYS) -> list[str]
     return [n for n in names if n not in always]
 
 
-def names_one(words: str, names: Sequence[str]) -> bool:
-    """Their words name one of Pisa's own views, as whole words ("meteo", "mostrami meteo")."""
-    said = f" {' '.join(_TOKEN.findall(words.lower()))} "
-    return any(f" {' '.join(_TOKEN.findall(n.lower()))} " in said for n in names if _TOKEN.findall(n.lower()))
-
-
 def offered(defs: list[ToolDefinition], wanted: frozenset[str]) -> list[ToolDefinition]:
     """These deferred tools offered at once for this request: their `defer_loading` off, and
     after every other tool, in name order, so the tools before them (the provider's cached prefix) stay the
@@ -141,7 +135,7 @@ def searched_off(queries: Sequence[str], enabled: frozenset[str], *, found: bool
     its words."""
     words = set().union(*(_terms(q) for q in queries)) if queries else set()
     for f in experimental.REGISTRY:
-        if f.kind not in ("tools", "connector") or experimental.on(f.id, enabled):
+        if f.kind not in ("tools", "connector") or f.hidden or experimental.on(f.id, enabled):
             continue
         wanted = (_OFF_WORDS.get(f.id, frozenset()) - _COMMON) if found else _off_terms(f.id)
         if words & wanted:

@@ -9,22 +9,20 @@ from typing import Any
 import pytest
 
 from tests import cache_probe
-from tests.replay.scenarios import SCENARIOS
+from tests.replay.scenarios import c
 from tests.test_core_latency import OFFERS, PLAIN
 from tests.test_replay import _play
 
-# The offer called end to end. the own turns ("mostrami il meteo…", then "salvala come meteo",
-# its scripted save_view) after a plain first turn.
-VIEW = next(s for s in SCENARIOS if s["id"] == "k13-save-the-view-then-show-it-again")
+# The offer called end to end: a plain first turn, then "chiudiamo" (one of the words that still show a tool
+# at once, `brain/routing_words`) and its scripted close_day.
 SCENARIO: dict[str, Any] = {
     "id": "latency-offer-saved",
-    "now": VIEW["now"],
+    "now": "2026-10-31T09:00",
     "lang": "it-IT",
     "world": {},
-    "turns": [{"owner": PLAIN}, *VIEW["turns"][:2]],
-    "script": [[], *VIEW["script"][:2]],
+    "turns": [{"owner": PLAIN}, {"owner": OFFERS, "advance_s": 20}],
+    "script": [[], [[c("close_day")], "Ecco la giornata."]],
 }
-assert SCENARIO["turns"][-1]["owner"] == OFFERS
 
 CACHE = cache_probe.Cache()
 
@@ -59,9 +57,9 @@ def test_an_offered_tool_stays_out_of_the_cached_prefix_and_is_revealed_after_it
     ]
     offer = [r for r in rounds if OFFERS in json.dumps(r.body["messages"])]
     assert plain and offer
-    # the same cache-keyed tools, byte for byte and in the same order, on the turn that offers save_view
+    # the same cache-keyed tools, byte for byte and in the same order, on the turn that offers close_day
     assert all(r.keyed == plain[0].keyed for r in offer)
-    assert "save_view" not in offer[0].tools and "save_view" in offer[0].deferred
+    assert "close_day" not in offer[0].tools and "close_day" in offer[0].deferred
     # revealed by reference in the turn's own request (Anthropic's tool_addition), after the breakpoint
     revealed = [
         block
@@ -69,10 +67,10 @@ def test_an_offered_tool_stays_out_of_the_cached_prefix_and_is_revealed_after_it
         for block in (message["content"] if isinstance(message["content"], list) else [])
         if block.get("type") == "tool_addition"
     ]
-    assert [b["tool"]["name"] for b in revealed] == ["save_view"]
+    assert [b["tool"]["name"] for b in revealed] == ["close_day"]
     # the second turn reads the whole prefix the first one wrote: tools and the system prompt
     assert offer[0].read > 0 and offer[0].read >= sum(len(k) // 4 for k in offer[0].keyed)
-    # and the model called it, revealed, with no search round: the view is saved
+    # and the model called it, revealed, with no search round
     messages = offer[-1].body["messages"]
     at = max(i for i, m in enumerate(messages) if m["role"] == "user" and OFFERS in json.dumps(m))
     called = [  # this turn's own calls (the earlier turns' are in its history)
@@ -82,5 +80,4 @@ def test_an_offered_tool_stays_out_of_the_cached_prefix_and_is_revealed_after_it
         for block in message["content"]
         if block.get("type") == "tool_use"
     ]
-    assert "save_view" in called and "search_tools" not in called, called
-    assert db.execute("SELECT name FROM pisa_views").fetchall() == [("meteo",)]
+    assert "close_day" in called and "search_tools" not in called, called

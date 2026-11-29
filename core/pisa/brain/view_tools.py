@@ -11,9 +11,10 @@ from pydantic_ai import Agent
 from pisa.brain.drawing_tools import AFTER_OUTSIDE, outside_before_drawing, payload
 from pisa.brain.present_tools import Focus, Presenter
 from pisa.brain.profile_tools import ProfileTurn
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import views as rules
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.views import ViewsData
 
 
@@ -38,7 +39,7 @@ def add_view_tools(
         block = data_block("skill-names", ", ".join(names[:20]), what="the names of Pisa's views")
         return f"Pisa's own views (show_view by name):\n{block.render()}"
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     async def save_view(name: str, description: str, recipe: RecipeIn) -> str:
         """Keep what you just showed (on the screen or in words) as one of Pisa's own views, ONLY when the
         user's words this turn ask to keep it ("salvala come meteo"). A view is a recipe, never code: `reads`
@@ -66,7 +67,7 @@ def add_view_tools(
             turn_id=turn.turn_id or None, device_id=str(turn.device) if turn.device else None,
         )  # fmt: skip
 
-    @offer(agent)
+    @tool(agent, "read", when="has_rows:views", output=TEXT)
     async def show_view(name: str, purpose: str = "", focus: Focus = "take") -> str:
         """Show one of Pisa's own views ("mostrami meteo", "meteo"): its reads run now and the sheet is drawn
         with today's data. Say one line; the screen does the rest.

@@ -53,6 +53,10 @@ def test_alias_confirm_routes(client, auth, db) -> None:  # type: ignore[no-unty
     sent = client.post(f"/v1/owner/aliases/{ALIAS}/confirm", headers=signed(ALIAS))
     assert sent.status_code == 200 and sent.json()["confirmed"] is True and sent.json()["address"] == ALIAS
     assert db.execute("SELECT owner_authored FROM email_messages WHERE id = 's1'").fetchone() == (True,)
+    assert db.execute(  # its item is theirs, and so are the words in it
+        "SELECT i.trust, c.author FROM source_item i JOIN source_chunk c ON c.item_id = i.id "
+        "WHERE i.source_ref = 's1' AND c.origin = 'new'"
+    ).fetchone() == ("owner", "owner")
     assert [a["address"] for a in client.get("/v1/owner/aliases", headers=auth).json()["aliases"]] == [OTHER]
     confirmed = client.get("/v1/owner/aliases?state=confirmed", headers=auth).json()["aliases"]
     assert [(a["address"], a["confirmed"]) for a in confirmed] == [(ALIAS, True)]
@@ -65,6 +69,10 @@ def test_alias_confirm_routes(client, auth, db) -> None:  # type: ignore[no-unty
     assert client.post(f"/v1/owner/aliases/{OTHER}/forget", headers=auth).status_code == 404
     assert client.post(f"/v1/owner/aliases/{ALIAS}/forget", headers=auth).status_code == 204
     assert db.execute("SELECT owner_authored FROM email_messages WHERE id = 's1'").fetchone() == (False,)
+    assert db.execute(
+        "SELECT i.trust, c.author FROM source_item i JOIN source_chunk c ON c.item_id = i.id "
+        "WHERE i.source_ref = 's1' AND c.origin = 'new'"
+    ).fetchone() == ("unknown", "counterpart")
     assert client.get("/v1/owner/aliases?state=all", headers=auth).json()["aliases"] == []
     assert client.post(f"/v1/owner/aliases/{ALIAS}/confirm", headers=signed(ALIAS)).status_code == 404
     bad = client.get("/v1/owner/aliases?state=maybe", headers=auth)

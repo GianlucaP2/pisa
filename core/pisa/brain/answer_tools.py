@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from pydantic_ai import Agent
 
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import calling, offer
+from pisa.brain.registry import calling, tool
 from pisa.brain.research_turn import ResearchTurn, failed_block
 from pisa.brain.spoken import TERMINAL, presented
 from pisa.brain.untrusted import block, current
@@ -32,6 +32,7 @@ from pisa.domain import answers, decisions, quarantine, visual
 from pisa.domain.errors import PisaError
 from pisa.domain.lexicon.months import IT_MONTHS
 from pisa.domain.sheet import PRODUCTS_MAX, SheetData
+from pisa.domain.tool_output import TEXT
 from pisa.ports.assistant import PlaceData
 
 PAGES_READ = 2  # comparator pages read per search
@@ -135,7 +136,7 @@ def add_answer_tools(
         current().note_fields(fields, research.lang)
         return str(page["text"])
 
-    @offer(agent)
+    @tool(agent, "read", outside="shop-prices", output=TEXT)
     async def shop_prices(product: str, saying: str | None = None) -> str:
         """Prices from shops, read only: where to buy a product at the best price ("dove al prezzo
         migliore", "quanto costa", best price, cheapest shop). Reads an Italian price comparator's pages and
@@ -192,7 +193,7 @@ def add_answer_tools(
             block("shop-prices", "\n".join(lines), "offers read on comparator and shop pages")
         )
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     @purposeful(None)
     async def show_products(
         title: str,
@@ -257,7 +258,7 @@ def add_answer_tools(
         status = await _show(sheet, focus)
         return f"{_said(status, len(blocks))} {' '.join(notes)}".strip()
 
-    @offer(agent)
+    @tool(agent, "read", outside="event-pages", output=TEXT)
     async def events_on(day: str, where: str, kind: str | None = None, saying: str | None = None) -> str:
         """Events on a date ("stasera", "sabato", tonight, this weekend): reads the organisers' and venues'
         programmes for that date (concerts, theatre, cinema, exhibitions, for children) and returns the
@@ -310,7 +311,7 @@ def add_answer_tools(
             ))  # fmt: skip
         return research.seen(block("event-pages", "\n\n".join(parts), "programmes of organisers and venues"))
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     @purposeful(None)
     async def show_events(
         title: str,
@@ -379,7 +380,7 @@ def add_answer_tools(
             notes.append(f"Only {len(rows)} with a checked time: say so, and where to look for more.")
         return f"{_said(status, len(rows))} {' '.join(notes[:6])}".strip()
 
-    @offer(agent)
+    @tool(agent, "read", outside="booking-page", output=TEXT)
     async def table_slots(place: str, url: str, day: str) -> str:
         """Availability, read only: the times a restaurant's booking page shows tonight or tomorrow ("c'è
         posto stasera?", a table at 20:30). Pisa reads the page and keeps the times on the place's row with

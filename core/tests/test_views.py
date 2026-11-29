@@ -430,4 +430,4 @@ def test_the_tasks_skill_steers_a_time_to_plan_task_and_set_task_start() -> None
 
     guide = skills.named("tasks")
     assert guide is not None and "plan_task" in guide.body and "set_task_start" in guide.body
-    assert "trovami un momento" in " ".join(guide.triggers).casefold()
+    assert "trovami un momento" in guide.description.casefold()

@@ -1,6 +1,7 @@
 extension vector
 function dossier_spoken_max() trigger plpgsql a0098a1ce948137a0ea7584c8aad471e
 function event_outside_ledger() trigger plpgsql 5b48549347a213fcb7892f8ecbbafd99
+function google_ai_tier_log_append_only() trigger plpgsql 8111b23f6e2b498bb2f9a28437168832
 function intentions_never_deleted() trigger plpgsql 091d9cf514587ab1277e3c8afe49cf28
 function pisa_notify_changed() trigger plpgsql 77e15bfeac77a3adf386cc06b514e178
 function pisa_today_changed() trigger plpgsql 3d0e190676c5b36095b3a92ddc948c55
@@ -54,6 +55,7 @@ index CREATE INDEX episodes_place ON public.episodes USING btree (place_id) WHER
 index CREATE INDEX erase_jobs_created ON public.erase_jobs USING btree (created_at DESC)
 index CREATE INDEX errand_suggestions_key ON public.errand_suggestions USING btree (combo_key, day DESC)
 index CREATE INDEX feedback_events_at ON public.feedback_events USING btree (created_at)
+index CREATE INDEX forse_item_state ON public.forse_item USING btree (state, created_at DESC)
 index CREATE INDEX google_oauth_states_expires ON public.google_oauth_states USING btree (expires_at)
 index CREATE INDEX guardian_items_decided ON public.guardian_items USING btree (decided_at)
 index CREATE INDEX guardian_items_kind_outcome ON public.guardian_items USING btree (kind, outcome_at DESC) WHERE (outcome IS NOT NULL)
@@ -64,6 +66,10 @@ index CREATE INDEX intentions_created ON public.intentions USING btree (created_
 index CREATE INDEX intentions_note ON public.intentions USING btree (place_note_id) WHERE (place_note_id IS NOT NULL)
 index CREATE INDEX intentions_open ON public.intentions USING btree (kind, created_at) WHERE (state = ANY (ARRAY['proposed'::text, 'open'::text]))
 index CREATE INDEX intentions_task ON public.intentions USING btree (task_id) WHERE (task_id IS NOT NULL)
+index CREATE INDEX item_event_entity ON public.item_event USING btree (entity_id) WHERE (entity_id IS NOT NULL)
+index CREATE INDEX item_event_held ON public.item_event USING btree (item_id) WHERE (tier = 'hold'::text)
+index CREATE INDEX item_event_item ON public.item_event USING btree (item_id)
+index CREATE INDEX item_event_refers ON public.item_event USING btree (refers_to) WHERE (refers_to IS NOT NULL)
 index CREATE INDEX learn_answer_log_created ON public.learn_answer_log USING btree (created_at)
 index CREATE INDEX learn_chunks_source ON public.learn_chunks USING btree (source_id, seg_from)
 index CREATE INDEX learn_chunks_tsv ON public.learn_chunks USING gin (tsv)
@@ -77,8 +83,6 @@ index CREATE INDEX llm_calls_created ON public.llm_calls USING btree (created_at
 index CREATE INDEX llm_calls_job_created ON public.llm_calls USING btree (job, created_at) WHERE (job IS NOT NULL)
 index CREATE INDEX llm_calls_reserved ON public.llm_calls USING btree (created_at) WHERE (status = 'reserved'::text)
 index CREATE INDEX llm_calls_slot_created ON public.llm_calls USING btree (slot, created_at)
-index CREATE INDEX mail_event_entity ON public.mail_event USING btree (entity_id) WHERE (entity_id IS NOT NULL)
-index CREATE INDEX mail_event_message ON public.mail_event USING btree (message_id)
 index CREATE INDEX messages_conversation_created ON public.messages USING btree (conversation_id, created_at, id)
 index CREATE INDEX messages_created_at ON public.messages USING btree (created_at)
 index CREATE INDEX model_catalog_provider ON public.model_catalog USING btree (provider)
@@ -160,13 +164,21 @@ index CREATE INDEX research_findings_conversation ON public.research_findings US
 index CREATE INDEX ritual_asks_open ON public.ritual_asks USING btree (created_at DESC) WHERE (status = 'open'::text)
 index CREATE INDEX session_nonces_address ON public.session_nonces USING btree (address, expires_at)
 index CREATE INDEX session_nonces_device ON public.session_nonces USING btree (device_id, expires_at) WHERE (device_id IS NOT NULL)
+index CREATE INDEX source_item_purge ON public.source_item USING btree (purge_at)
+index CREATE INDEX source_item_thread ON public.source_item USING btree (source, thread_ref)
 index CREATE INDEX stays_arrived ON public.stays USING btree (arrived_at)
 index CREATE INDEX stays_device ON public.stays USING btree (device_id, arrived_at)
 index CREATE INDEX stays_place ON public.stays USING btree (place_id) WHERE (place_id IS NOT NULL)
+index CREATE INDEX storyline_change_event ON public.storyline_change USING btree (storyline_event_id) WHERE (storyline_event_id IS NOT NULL)
+index CREATE INDEX storyline_change_recent ON public.storyline_change USING btree (recorded_at) WHERE (undone_at IS NULL)
+index CREATE INDEX storyline_change_story ON public.storyline_change USING btree (storyline_id, recorded_at)
+index CREATE INDEX storyline_event_event ON public.storyline_event USING btree (event_id) WHERE (event_id IS NOT NULL)
+index CREATE INDEX storyline_event_item ON public.storyline_event USING btree (item_id) WHERE (item_id IS NOT NULL)
 index CREATE INDEX storyline_event_storyline ON public.storyline_event USING btree (storyline_id, created_at)
 index CREATE INDEX talk_asks_device_asked ON public.talk_asks USING btree (device_id, asked_at)
 index CREATE INDEX talk_sessions_started ON public.talk_sessions USING btree (started_at DESC)
 index CREATE INDEX task_bulk_created ON public.task_bulk USING btree (created_at DESC)
+index CREATE INDEX task_evidence_event ON public.task_evidence USING btree (event_id) WHERE (event_id IS NOT NULL)
 index CREATE INDEX task_evidence_task ON public.task_evidence USING btree (task_id, created_at DESC)
 index CREATE INDEX tasks_open_due ON public.tasks USING btree (due_at) WHERE (status = 'open'::text)
 index CREATE INDEX tasks_place ON public.tasks USING btree (place_id) WHERE (place_id IS NOT NULL)
@@ -214,6 +226,7 @@ row model_slots understand.confirm = NULL / NULL
 row model_slots vision.describe = NULL / NULL
 sequence device_locations_id_seq bigint start 1 increment 1 cache 1
 sequence episode_tombstones_id_seq bigint start 1 increment 1 cache 1
+sequence google_ai_tier_log_id_seq bigint start 1 increment 1 cache 1
 sequence learn_chunks_id_seq bigint start 1 increment 1 cache 1
 sequence messages_id_seq bigint start 1 increment 1 cache 1
 sequence owner_instructions_id_seq bigint start 1 increment 1 cache 1
@@ -244,6 +257,7 @@ table app_settings column updated_at timestamp with time zone not null default n
 table app_settings column value jsonb not null
 table app_settings constraint app_settings_pkey PRIMARY KEY (key)
 table approvals column action_hash text
+table approvals column after_outside boolean not null default false
 table approvals column created_at timestamp with time zone not null
 table approvals column decided_at timestamp with time zone
 table approvals column decided_auth text
@@ -252,12 +266,14 @@ table approvals column details jsonb not null default '[]'::jsonb
 table approvals column device_id uuid
 table approvals column executed_at timestamp with time zone
 table approvals column expires_at timestamp with time zone not null
+table approvals column field_provenance jsonb not null default '{}'::jsonb
 table approvals column id uuid not null
 table approvals column kind text not null
 table approvals column lang text not null default 'it-IT'::text
 table approvals column lapse_noticed_at timestamp with time zone
 table approvals column origin text not null default 'proposal'::text
 table approvals column payload jsonb not null
+table approvals column plan_id text
 table approvals column read_out_at timestamp with time zone
 table approvals column requires_biometric boolean not null default false
 table approvals column result text
@@ -269,16 +285,20 @@ table approvals column undo_minutes integer
 table approvals column undo_until timestamp with time zone
 table approvals column undone_at timestamp with time zone
 table approvals column verified text
+table approvals column via text not null default 'chat'::text
 table approvals column voice_until timestamp with time zone
 table approvals constraint approvals_decided_auth_check CHECK ((decided_auth = ANY (ARRAY['tap'::text, 'voice'::text, 'biometric'::text, 'words'::text, 'autonomy:tell'::text, 'autonomy:silent'::text])))
 table approvals constraint approvals_decided_origin_check CHECK ((decided_origin = ANY (ARRAY['phone'::text, 'watch'::text])))
 table approvals constraint approvals_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE SET NULL
+table approvals constraint approvals_field_provenance_check CHECK ((jsonb_typeof(field_provenance) = 'object'::text))
 table approvals constraint approvals_kind_check CHECK ((kind = ANY (ARRAY['calendar_create'::text, 'calendar_move'::text, 'calendar_cancel'::text, 'email_send'::text, 'setting_change'::text])))
 table approvals constraint approvals_origin_check CHECK ((origin = ANY (ARRAY['words'::text, 'proposal'::text, 'held'::text])))
 table approvals constraint approvals_pkey PRIMARY KEY (id)
+table approvals constraint approvals_plan_id_iff_code CHECK (((via = 'code'::text) = (plan_id IS NOT NULL)))
 table approvals constraint approvals_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'expired'::text, 'done'::text, 'failed'::text, 'superseded'::text])))
 table approvals constraint approvals_tier_check CHECK ((tier = ANY (ARRAY[0, 1, 2])))
 table approvals constraint approvals_verified_check CHECK ((verified = ANY (ARRAY['verified'::text, 'not_verified'::text])))
+table approvals constraint approvals_via_check CHECK ((via = ANY (ARRAY['chat'::text, 'code'::text])))
 table assertion column confidence real not null default 0.5
 table assertion column id uuid not null default gen_random_uuid()
 table assertion column object_id text
@@ -299,7 +319,7 @@ table assertion constraint assertion_check CHECK (((valid_to IS NULL) OR (valid_
 table assertion constraint assertion_confidence_check CHECK (((confidence >= (0)::double precision) AND (confidence <= (1)::double precision)))
 table assertion constraint assertion_pkey PRIMARY KEY (id)
 table assertion constraint assertion_provenance_check CHECK ((provenance = ANY (ARRAY['stated'::text, 'extracted'::text, 'inferred'::text, 'playbook'::text, 'owner'::text])))
-table assertion constraint assertion_source_check CHECK ((source = ANY (ARRAY['mail'::text, 'calendar'::text, 'chat'::text, 'phone'::text, 'owner'::text])))
+table assertion constraint assertion_source_shape CHECK ((source ~ '^[a-z][a-z0-9_]{1,31}$'::text))
 table assertion constraint assertion_superseded_by_fkey FOREIGN KEY (superseded_by) REFERENCES assertion(id) ON DELETE SET NULL
 table attend_candidates column alone boolean not null default false
 table attend_candidates column created_at timestamp with time zone not null
@@ -782,6 +802,7 @@ table email_drafts column attachments jsonb not null default '[]'::jsonb
 table email_drafts column body text not null
 table email_drafts column cc_addresses text[] not null default '{}'::text[]
 table email_drafts column created_at timestamp with time zone not null
+table email_drafts column field_provenance jsonb not null default '{}'::jsonb
 table email_drafts column gmail_draft_id text not null
 table email_drafts column id uuid not null
 table email_drafts column in_reply_to text not null
@@ -797,15 +818,14 @@ table email_drafts column updated_at timestamp with time zone not null
 table email_drafts column version integer not null default 1
 table email_drafts constraint email_drafts_approval_id_fkey FOREIGN KEY (approval_id) REFERENCES approvals(id) ON DELETE SET NULL
 table email_drafts constraint email_drafts_attachments_check CHECK ((jsonb_typeof(attachments) = 'array'::text))
+table email_drafts constraint email_drafts_field_provenance_check CHECK ((jsonb_typeof(field_provenance) = 'object'::text))
 table email_drafts constraint email_drafts_pkey PRIMARY KEY (id)
 table email_messages column body text
-table email_messages column cut_version smallint not null default 0
 table email_messages column fetched_at timestamp with time zone not null default now()
 table email_messages column from_address text
 table email_messages column from_name text
 table email_messages column id text not null
 table email_messages column intake_at timestamp with time zone
-table email_messages column intake_category text
 table email_messages column intake_error text
 table email_messages column intake_gist jsonb
 table email_messages column intake_keys jsonb
@@ -815,9 +835,7 @@ table email_messages column intake_reading jsonb
 table email_messages column intake_reason text
 table email_messages column intake_status text not null default 'pending'::text
 table email_messages column labels text[] not null default '{}'::text[]
-table email_messages column new_text text
 table email_messages column owner_authored boolean not null default false
-table email_messages column quoted text
 table email_messages column radar_read_at timestamp with time zone
 table email_messages column sent_at timestamp with time zone not null
 table email_messages column snippet text not null default ''::text
@@ -849,9 +867,9 @@ table entity column issuer text
 table entity column kind text not null default 'other'::text
 table entity column source text not null default 'mail'::text
 table entity column updated_at timestamp with time zone not null default now()
-table entity constraint entity_kind_check CHECK ((kind = ANY (ARRAY['order'::text, 'parcel'::text, 'booking'::text, 'invoice'::text, 'appointment'::text, 'case'::text, 'document'::text, 'trip'::text, 'other'::text])))
+table entity constraint entity_kind_shape CHECK ((kind ~ '^[a-z][a-z0-9_]{1,31}$'::text))
 table entity constraint entity_pkey PRIMARY KEY (id)
-table entity constraint entity_source_check CHECK ((source = ANY (ARRAY['mail'::text, 'calendar'::text, 'chat'::text, 'phone'::text, 'owner'::text])))
+table entity constraint entity_source_shape CHECK ((source ~ '^[a-z][a-z0-9_]{1,31}$'::text))
 table entity_key column created_at timestamp with time zone not null default now()
 table entity_key column entity_id uuid not null
 table entity_key column id uuid not null default gen_random_uuid()
@@ -862,7 +880,7 @@ table entity_key column value text not null
 table entity_key column verbatim_source text not null
 table entity_key constraint entity_key_entity_id_fkey FOREIGN KEY (entity_id) REFERENCES entity(id) ON DELETE CASCADE
 table entity_key constraint entity_key_entity_id_key_kind_issuer_value_key UNIQUE (entity_id, key_kind, issuer, value)
-table entity_key constraint entity_key_key_kind_check CHECK ((key_kind = ANY (ARRAY['order_id'::text, 'tracking'::text, 'booking_ref'::text, 'invoice_no'::text, 'other'::text])))
+table entity_key constraint entity_key_kind_shape CHECK ((key_kind ~ '^[a-z][a-z0-9_]{1,31}$'::text))
 table entity_key constraint entity_key_pkey PRIMARY KEY (id)
 table episode_links column episode_id uuid not null
 table episode_links column role text not null
@@ -994,6 +1012,38 @@ table flight_claims constraint flight_claims_source_check CHECK ((source = ANY (
 table flight_claims constraint flight_claims_status_check CHECK ((status = ANY (ARRAY['possible'::text, 'eligible'::text, 'not_eligible'::text, 'sent'::text, 'paid'::text, 'dismissed'::text])))
 table flight_claims constraint flight_claims_task_id_fkey FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL
 table flight_claims constraint flight_claims_trip_id_fkey FOREIGN KEY (trip_id) REFERENCES trips(id) ON DELETE SET NULL
+table forse_item column action text
+table forse_item column answered_at timestamp with time zone
+table forse_item column created_at timestamp with time zone not null default now()
+table forse_item column event_id uuid not null
+table forse_item column id uuid not null default gen_random_uuid()
+table forse_item column reason text
+table forse_item column resurface text
+table forse_item column state text not null default 'open'::text
+table forse_item column storyline_event_id uuid
+table forse_item column until timestamp with time zone
+table forse_item column why text[] not null default '{}'::text[]
+table forse_item constraint forse_item_action_check CHECK ((action = ANY (ARRAY['yes'::text, 'no'::text, 'not_now'::text, 'always_sender'::text])))
+table forse_item constraint forse_item_check CHECK (((action = 'no'::text) = (reason IS NOT NULL)))
+table forse_item constraint forse_item_event_id_fkey FOREIGN KEY (event_id) REFERENCES item_event(id) ON DELETE CASCADE
+table forse_item constraint forse_item_event_id_key UNIQUE (event_id)
+table forse_item constraint forse_item_pkey PRIMARY KEY (id)
+table forse_item constraint forse_item_reason_check CHECK ((reason = ANY (ARRAY['not_a_request'::text, 'already_done'::text, 'wrong_person'::text, 'wrong_date'::text, 'wrong_kind'::text, 'other'::text])))
+table forse_item constraint forse_item_resurface_check CHECK ((resurface = ANY (ARRAY['thread_moves'::text, 'at'::text])))
+table forse_item constraint forse_item_state_check CHECK ((state = ANY (ARRAY['open'::text, 'snoozed'::text, 'accepted'::text, 'rejected'::text, 'expired'::text])))
+table forse_item constraint forse_item_storyline_event_id_fkey FOREIGN KEY (storyline_event_id) REFERENCES storyline_event(id) ON DELETE SET NULL
+table google_ai_tier_log column declared_at timestamp with time zone not null default now()
+table google_ai_tier_log column device_id uuid
+table google_ai_tier_log column device_name text
+table google_ai_tier_log column id bigint not null identity always
+table google_ai_tier_log column previous text not null
+table google_ai_tier_log column tier text not null
+table google_ai_tier_log column via text not null
+table google_ai_tier_log constraint google_ai_tier_log_device_name_check CHECK ((char_length(device_name) <= 100))
+table google_ai_tier_log constraint google_ai_tier_log_pkey PRIMARY KEY (id)
+table google_ai_tier_log constraint google_ai_tier_log_previous_check CHECK ((previous = ANY (ARRAY['unknown'::text, 'free'::text, 'free_eea_own_use'::text, 'paid'::text])))
+table google_ai_tier_log constraint google_ai_tier_log_tier_check CHECK ((tier = ANY (ARRAY['unknown'::text, 'free'::text, 'free_eea_own_use'::text, 'paid'::text])))
+table google_ai_tier_log constraint google_ai_tier_log_via_check CHECK ((via = ANY (ARRAY['face_id'::text, 'device_key'::text, 'session'::text, 'host'::text])))
 table google_oauth_states column created_at timestamp with time zone not null
 table google_oauth_states column device_id uuid not null
 table google_oauth_states column expires_at timestamp with time zone not null
@@ -1166,6 +1216,48 @@ table intentions constraint intentions_task_id_fkey FOREIGN KEY (task_id) REFERE
 table intentions constraint intentions_what_check CHECK (((char_length(what) >= 2) AND (char_length(what) <= 200)))
 table intentions constraint intentions_who_check CHECK (((char_length(who) >= 1) AND (char_length(who) <= 120)))
 table intentions constraint intentions_why_check CHECK ((char_length(why) <= 300))
+table item_event column actor text not null default 'other'::text
+table item_event column alt_kind text
+table item_event column basis text
+table item_event column chunk_ids smallint[]
+table item_event column conditional boolean not null default false
+table item_event column confidence text
+table item_event column counterparty text
+table item_event column created_at timestamp with time zone not null default now()
+table item_event column debtor text not null default 'none'::text
+table item_event column entity_id uuid
+table item_event column flags text[] not null default '{}'::text[]
+table item_event column fulfilled_by text
+table item_event column grade text
+table item_event column id uuid not null default gen_random_uuid()
+table item_event column item_id uuid not null
+table item_event column keys jsonb
+table item_event column kind text not null
+table item_event column occurred_at timestamp with time zone
+table item_event column origin text not null default 'new'::text
+table item_event column playbook text
+table item_event column quote text
+table item_event column reason text
+table item_event column refers_to uuid
+table item_event column status text
+table item_event column storyline_id uuid
+table item_event column tier text
+table item_event column when_expr text
+table item_event constraint item_event_actor_check CHECK ((actor = ANY (ARRAY['owner'::text, 'other'::text])))
+table item_event constraint item_event_basis_check CHECK ((char_length(basis) <= 120))
+table item_event constraint item_event_confidence_check CHECK ((confidence = ANY (ARRAY['high'::text, 'medium'::text, 'low'::text])))
+table item_event constraint item_event_debtor_check CHECK ((debtor = ANY (ARRAY['owner'::text, 'other'::text, 'none'::text])))
+table item_event constraint item_event_entity_id_fkey FOREIGN KEY (entity_id) REFERENCES entity(id) ON DELETE SET NULL
+table item_event constraint item_event_fulfilled_by_check CHECK ((fulfilled_by = ANY (ARRAY['reply'::text, 'step'::text, 'document'::text, 'payment'::text])))
+table item_event constraint item_event_grade_check CHECK ((grade = ANY (ARRAY['hard'::text, 'structural'::text, 'soft'::text])))
+table item_event constraint item_event_item_id_fkey FOREIGN KEY (item_id) REFERENCES source_item(id) ON DELETE CASCADE
+table item_event constraint item_event_origin_check CHECK ((origin = ANY (ARRAY['new'::text, 'forwarded'::text])))
+table item_event constraint item_event_pkey PRIMARY KEY (id)
+table item_event constraint item_event_reason_check CHECK ((char_length(reason) <= 64))
+table item_event constraint item_event_refers_to_fkey FOREIGN KEY (refers_to) REFERENCES item_event(id) ON DELETE SET NULL
+table item_event constraint item_event_status_check CHECK ((status = ANY (ARRAY['requested'::text, 'promised'::text, 'done'::text, 'refused'::text, 'tentative'::text])))
+table item_event constraint item_event_storyline_id_fkey FOREIGN KEY (storyline_id) REFERENCES storyline(id) ON DELETE SET NULL
+table item_event constraint item_event_tier_check CHECK ((tier = ANY (ARRAY['act'::text, 'show'::text, 'forse'::text, 'hold'::text])))
 table learn_answer_log column claims jsonb not null
 table learn_answer_log column course text
 table learn_answer_log column created_at timestamp with time zone not null default now()
@@ -1258,7 +1350,7 @@ table life_edge constraint life_edge_confidence_check CHECK (((confidence >= (0)
 table life_edge constraint life_edge_decided_by_check CHECK ((decided_by = ANY (ARRAY['code'::text, 'model'::text, 'owner'::text])))
 table life_edge constraint life_edge_grade_check CHECK ((grade = ANY (ARRAY['hard'::text, 'structural'::text, 'soft'::text])))
 table life_edge constraint life_edge_pkey PRIMARY KEY (id)
-table life_edge constraint life_edge_source_check CHECK ((source = ANY (ARRAY['mail'::text, 'calendar'::text, 'chat'::text, 'phone'::text, 'owner'::text])))
+table life_edge constraint life_edge_source_shape CHECK ((source ~ '^[a-z][a-z0-9_]{1,31}$'::text))
 table life_edge constraint life_edge_src_kind_src_id_dst_kind_dst_id_relation_key UNIQUE (src_kind, src_id, dst_kind, dst_id, relation)
 table life_edge constraint life_edge_state_check CHECK ((state = ANY (ARRAY['proposed'::text, 'accepted'::text, 'rejected'::text])))
 table live_activity_state column content jsonb
@@ -1291,23 +1383,6 @@ table llm_calls constraint llm_calls_budget_check CHECK ((budget = ANY (ARRAY['o
 table llm_calls constraint llm_calls_job_check CHECK ((job ~ '^[a-z_]{1,40}$'::text))
 table llm_calls constraint llm_calls_pkey PRIMARY KEY (id)
 table llm_calls constraint llm_calls_status_check CHECK ((status = ANY (ARRAY['reserved'::text, 'settled'::text, 'failed'::text, 'swept'::text])))
-table mail_event column actor text not null default 'other'::text
-table mail_event column confidence real
-table mail_event column created_at timestamp with time zone not null default now()
-table mail_event column debtor text not null default 'none'::text
-table mail_event column entity_id uuid
-table mail_event column id uuid not null default gen_random_uuid()
-table mail_event column kind text not null
-table mail_event column message_id text not null
-table mail_event column occurred_at timestamp with time zone
-table mail_event column quote text
-table mail_event column thread_id text
-table mail_event constraint mail_event_actor_check CHECK ((actor = ANY (ARRAY['owner'::text, 'other'::text])))
-table mail_event constraint mail_event_confidence_check CHECK (((confidence >= (0)::double precision) AND (confidence <= (1)::double precision)))
-table mail_event constraint mail_event_debtor_check CHECK ((debtor = ANY (ARRAY['owner'::text, 'other'::text, 'none'::text])))
-table mail_event constraint mail_event_entity_id_fkey FOREIGN KEY (entity_id) REFERENCES entity(id) ON DELETE SET NULL
-table mail_event constraint mail_event_message_id_fkey FOREIGN KEY (message_id) REFERENCES email_messages(id) ON DELETE CASCADE
-table mail_event constraint mail_event_pkey PRIMARY KEY (id)
 table mailed_invites column seen_at timestamp with time zone not null default now()
 table mailed_invites column uid text not null
 table mailed_invites constraint mailed_invites_pkey PRIMARY KEY (uid)
@@ -1415,7 +1490,13 @@ table morning_thoughts constraint morning_thoughts_day_key UNIQUE (day)
 table morning_thoughts constraint morning_thoughts_kind_check CHECK ((kind = ANY (ARRAY['welcome_back'::text, 'stuck_task'::text])))
 table morning_thoughts constraint morning_thoughts_kind_ref_key UNIQUE (kind, ref)
 table morning_thoughts constraint morning_thoughts_pkey PRIMARY KEY (id)
+table notice_mutes column created_at timestamp with time zone not null default now()
+table notice_mutes column fire_at timestamp with time zone
+table notice_mutes column id text not null
+table notice_mutes constraint notice_mutes_id_check CHECK ((id ~ '^[A-Za-z0-9_-]{1,64}$'::text))
+table notice_mutes constraint notice_mutes_pkey PRIMARY KEY (id)
 table notifications column ask_id uuid
+table notifications column cancelled_at timestamp with time zone
 table notifications column check_in_id uuid
 table notifications column choices jsonb
 table notifications column created_at timestamp with time zone not null
@@ -1498,9 +1579,9 @@ table orgs column kind text not null default 'other'::text
 table orgs column name text not null
 table orgs column source text not null default 'mail'::text
 table orgs column updated_at timestamp with time zone not null default now()
-table orgs constraint orgs_kind_check CHECK ((kind = ANY (ARRAY['merchant'::text, 'carrier'::text, 'marketplace'::text, 'bank'::text, 'utility'::text, 'government'::text, 'health'::text, 'employer'::text, 'other'::text])))
+table orgs constraint orgs_kind_shape CHECK ((kind ~ '^[a-z][a-z0-9_]{1,31}$'::text))
 table orgs constraint orgs_pkey PRIMARY KEY (id)
-table orgs constraint orgs_source_check CHECK ((source = ANY (ARRAY['mail'::text, 'calendar'::text, 'chat'::text, 'phone'::text, 'owner'::text])))
+table orgs constraint orgs_source_shape CHECK ((source ~ '^[a-z][a-z0-9_]{1,31}$'::text))
 table outside_values column conversation_id uuid not null
 table outside_values column noted_at timestamp with time zone not null
 table outside_values column source text not null
@@ -2868,6 +2949,16 @@ table ritual_sheets column ritual text not null
 table ritual_sheets column updated_at timestamp with time zone
 table ritual_sheets constraint ritual_sheets_pkey PRIMARY KEY (id)
 table ritual_sheets constraint ritual_sheets_ritual_check CHECK ((ritual = ANY (ARRAY['ghost_run'::text, 'closing'::text, 'week_poster'::text, 'life_map'::text, 'stanotte'::text, 'dammi_tutto'::text])))
+table sender_rule column address text not null
+table sender_rule column created_at timestamp with time zone not null default now()
+table sender_rule column forse_id uuid
+table sender_rule column id uuid not null default gen_random_uuid()
+table sender_rule column rule text not null
+table sender_rule constraint sender_rule_address_check CHECK (((address = lower(address)) AND (char_length(address) <= 320)))
+table sender_rule constraint sender_rule_address_key UNIQUE (address)
+table sender_rule constraint sender_rule_forse_id_fkey FOREIGN KEY (forse_id) REFERENCES forse_item(id) ON DELETE SET NULL
+table sender_rule constraint sender_rule_pkey PRIMARY KEY (id)
+table sender_rule constraint sender_rule_rule_check CHECK ((rule = ANY (ARRAY['trusted'::text, 'muted'::text])))
 table server_secrets column ciphertext bytea not null
 table server_secrets column meta jsonb not null default '{}'::jsonb
 table server_secrets column name text not null
@@ -2889,6 +2980,33 @@ table skill_vectors column model_ref text not null
 table skill_vectors column name text not null
 table skill_vectors column updated_at timestamp with time zone not null
 table skill_vectors constraint skill_vectors_pkey PRIMARY KEY (name)
+table source_chunk column author text not null
+table source_chunk column idx smallint not null
+table source_chunk column item_id uuid not null
+table source_chunk column label text
+table source_chunk column origin text not null
+table source_chunk column seg smallint not null
+table source_chunk column text text
+table source_chunk constraint source_chunk_author_check CHECK ((author = ANY (ARRAY['owner'::text, 'counterpart'::text, 'third_party'::text, 'unknown'::text])))
+table source_chunk constraint source_chunk_item_id_fkey FOREIGN KEY (item_id) REFERENCES source_item(id) ON DELETE CASCADE
+table source_chunk constraint source_chunk_origin_check CHECK ((origin = ANY (ARRAY['new'::text, 'quoted'::text, 'forwarded'::text, 'signature'::text])))
+table source_chunk constraint source_chunk_pkey PRIMARY KEY (item_id, idx)
+table source_item column chunker smallint not null default 0
+table source_item column id uuid not null default gen_random_uuid()
+table source_item column occurred_at timestamp with time zone not null
+table source_item column parent_ref text
+table source_item column purge_at timestamp with time zone not null
+table source_item column read_at timestamp with time zone
+table source_item column recorded_at timestamp with time zone not null default now()
+table source_item column source text not null
+table source_item column source_ref text not null
+table source_item column structured jsonb
+table source_item column thread_ref text
+table source_item column trust text not null default 'unknown'::text
+table source_item constraint source_item_pkey PRIMARY KEY (id)
+table source_item constraint source_item_source_check CHECK ((source ~ '^[a-z][a-z0-9_]{1,31}$'::text))
+table source_item constraint source_item_source_source_ref_key UNIQUE (source, source_ref)
+table source_item constraint source_item_trust_check CHECK ((trust = ANY (ARRAY['owner'::text, 'known'::text, 'unknown'::text, 'lookalike'::text])))
 table stays column accuracy_m double precision not null
 table stays column arrived_at timestamp with time zone not null
 table stays column departed_at timestamp with time zone
@@ -2912,26 +3030,55 @@ table storyline column kind text not null default 'other'::text
 table storyline column label text
 table storyline column next_actor text not null default 'none'::text
 table storyline column source text not null default 'mail'::text
+table storyline column standing text not null default 'confirmed'::text
 table storyline column state text not null default 'open'::text
 table storyline column thread_id text
 table storyline column updated_at timestamp with time zone not null default now()
 table storyline constraint storyline_entity_id_fkey FOREIGN KEY (entity_id) REFERENCES entity(id) ON DELETE SET NULL
 table storyline constraint storyline_next_actor_check CHECK ((next_actor = ANY (ARRAY['owner'::text, 'other'::text, 'none'::text])))
 table storyline constraint storyline_pkey PRIMARY KEY (id)
-table storyline constraint storyline_source_check CHECK ((source = ANY (ARRAY['mail'::text, 'calendar'::text, 'chat'::text, 'phone'::text, 'owner'::text])))
+table storyline constraint storyline_source_shape CHECK ((source ~ '^[a-z][a-z0-9_]{1,31}$'::text))
+table storyline constraint storyline_standing_check CHECK ((standing = ANY (ARRAY['provisional'::text, 'confirmed'::text])))
 table storyline constraint storyline_state_check CHECK ((state = ANY (ARRAY['open'::text, 'waiting'::text, 'done'::text, 'cancelled'::text])))
+table storyline_change column after jsonb
+table storyline_change column before jsonb
+table storyline_change column decided_by text not null
+table storyline_change column event_id uuid
+table storyline_change column evidence jsonb
+table storyline_change column id uuid not null default gen_random_uuid()
+table storyline_change column item_id uuid
+table storyline_change column kind text not null
+table storyline_change column reason text not null
+table storyline_change column recorded_at timestamp with time zone not null default now()
+table storyline_change column storyline_event_id uuid
+table storyline_change column storyline_id uuid not null
+table storyline_change column undone_at timestamp with time zone
+table storyline_change column undone_by text
+table storyline_change constraint storyline_change_decided_by_check CHECK ((decided_by = ANY (ARRAY['code'::text, 'owner'::text])))
+table storyline_change constraint storyline_change_event_id_fkey FOREIGN KEY (event_id) REFERENCES item_event(id) ON DELETE SET NULL
+table storyline_change constraint storyline_change_item_id_fkey FOREIGN KEY (item_id) REFERENCES source_item(id) ON DELETE SET NULL
+table storyline_change constraint storyline_change_kind_check CHECK ((kind = ANY (ARRAY['opened'::text, 'state'::text, 'closed'::text, 'task_created'::text, 'task_done'::text, 'task_cancelled'::text, 'held'::text, 'effect'::text, 'undone'::text])))
+table storyline_change constraint storyline_change_pkey PRIMARY KEY (id)
+table storyline_change constraint storyline_change_reason_check CHECK ((reason ~ '^[a-z][a-z0-9_]{1,47}$'::text))
+table storyline_change constraint storyline_change_storyline_event_id_fkey FOREIGN KEY (storyline_event_id) REFERENCES storyline_event(id) ON DELETE SET NULL
+table storyline_change constraint storyline_change_storyline_id_fkey FOREIGN KEY (storyline_id) REFERENCES storyline(id) ON DELETE CASCADE
+table storyline_change constraint storyline_change_undone_by_check CHECK ((undone_by = ANY (ARRAY['owner'::text, 'code'::text])))
 table storyline_event column confidence real
 table storyline_event column created_at timestamp with time zone not null default now()
+table storyline_event column event_id uuid
 table storyline_event column id uuid not null default gen_random_uuid()
+table storyline_event column item_id uuid
 table storyline_event column kind text not null
-table storyline_event column mail_event_id uuid
-table storyline_event column message_id text
 table storyline_event column occurred_at timestamp with time zone
+table storyline_event column pending text
+table storyline_event column shown boolean not null default false
 table storyline_event column storyline_id uuid not null
 table storyline_event column undone_at timestamp with time zone
 table storyline_event column undone_by text
 table storyline_event constraint storyline_event_confidence_check CHECK (((confidence >= (0)::double precision) AND (confidence <= (1)::double precision)))
-table storyline_event constraint storyline_event_mail_event_id_fkey FOREIGN KEY (mail_event_id) REFERENCES mail_event(id) ON DELETE SET NULL
+table storyline_event constraint storyline_event_event_id_fkey FOREIGN KEY (event_id) REFERENCES item_event(id) ON DELETE SET NULL
+table storyline_event constraint storyline_event_item_id_fkey FOREIGN KEY (item_id) REFERENCES source_item(id) ON DELETE SET NULL
+table storyline_event constraint storyline_event_pending_check CHECK (((pending IS NULL) OR (pending ~ '^[a-z][a-z0-9_]{1,63}$'::text)))
 table storyline_event constraint storyline_event_pkey PRIMARY KEY (id)
 table storyline_event constraint storyline_event_storyline_id_fkey FOREIGN KEY (storyline_id) REFERENCES storyline(id) ON DELETE CASCADE
 table storyline_event constraint storyline_event_undone_by_check CHECK ((undone_by = ANY (ARRAY['owner'::text, 'code'::text])))
@@ -3029,15 +3176,15 @@ table task_bulk constraint task_bulk_origin_check CHECK ((origin = ANY (ARRAY['v
 table task_bulk constraint task_bulk_pkey PRIMARY KEY (id)
 table task_evidence column confidence real
 table task_evidence column created_at timestamp with time zone not null default now()
+table task_evidence column event_id uuid
 table task_evidence column id uuid not null default gen_random_uuid()
-table task_evidence column mail_event_id uuid
 table task_evidence column message_id text not null
 table task_evidence column quote text
 table task_evidence column task_id uuid not null
 table task_evidence column transition text
 table task_evidence column undone_at timestamp with time zone
 table task_evidence constraint task_evidence_confidence_check CHECK (((confidence >= (0)::double precision) AND (confidence <= (1)::double precision)))
-table task_evidence constraint task_evidence_mail_event_id_fkey FOREIGN KEY (mail_event_id) REFERENCES mail_event(id) ON DELETE SET NULL
+table task_evidence constraint task_evidence_event_id_fkey FOREIGN KEY (event_id) REFERENCES item_event(id) ON DELETE SET NULL
 table task_evidence constraint task_evidence_pkey PRIMARY KEY (id)
 table task_evidence constraint task_evidence_task_id_fkey FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
 table tasks column aging_asked_at timestamp with time zone
@@ -3280,10 +3427,13 @@ table weather_cache constraint weather_cache_pkey PRIMARY KEY (cell)
 trigger CREATE TRIGGER calendar_events_today_changed AFTER INSERT OR DELETE OR UPDATE ON public.calendar_events FOR EACH STATEMENT EXECUTE FUNCTION pisa_today_changed()
 trigger CREATE TRIGGER dossier_spoken_max BEFORE INSERT OR UPDATE OF spoken ON public.dossier_items FOR EACH ROW EXECUTE FUNCTION dossier_spoken_max()
 trigger CREATE TRIGGER event_outside_ledger AFTER INSERT OR UPDATE OF outside ON public.calendar_events FOR EACH ROW WHEN (new.outside) EXECUTE FUNCTION event_outside_ledger()
+trigger CREATE TRIGGER forse_item_today_changed AFTER INSERT OR DELETE OR UPDATE ON public.forse_item FOR EACH STATEMENT EXECUTE FUNCTION pisa_today_changed()
+trigger CREATE TRIGGER google_ai_tier_log_append_only BEFORE DELETE OR UPDATE ON public.google_ai_tier_log FOR EACH ROW EXECUTE FUNCTION google_ai_tier_log_append_only()
 trigger CREATE TRIGGER intentions_never_deleted BEFORE DELETE ON public.intentions FOR EACH ROW EXECUTE FUNCTION intentions_never_deleted()
 trigger CREATE TRIGGER pisa_promises_notify_changed AFTER INSERT OR DELETE OR UPDATE ON public.pisa_promises FOR EACH STATEMENT EXECUTE FUNCTION pisa_notify_changed()
 trigger CREATE TRIGGER place_notes_notify_changed AFTER INSERT OR DELETE OR UPDATE ON public.place_notes FOR EACH STATEMENT EXECUTE FUNCTION pisa_notify_changed()
 trigger CREATE TRIGGER plans_notify_changed AFTER INSERT OR DELETE OR UPDATE ON public.plans FOR EACH STATEMENT EXECUTE FUNCTION pisa_notify_changed()
+trigger CREATE TRIGGER storyline_today_changed AFTER INSERT OR DELETE OR UPDATE ON public.storyline FOR EACH STATEMENT EXECUTE FUNCTION pisa_today_changed()
 trigger CREATE TRIGGER tasks_done_at BEFORE INSERT OR UPDATE OF status ON public.tasks FOR EACH ROW EXECUTE FUNCTION tasks_done_at()
 trigger CREATE TRIGGER tasks_due_date BEFORE INSERT OR UPDATE OF due_at, due_kind, due_date ON public.tasks FOR EACH ROW EXECUTE FUNCTION tasks_due_date()
 trigger CREATE TRIGGER tasks_today_changed AFTER INSERT OR DELETE OR UPDATE ON public.tasks FOR EACH STATEMENT EXECUTE FUNCTION pisa_today_changed()

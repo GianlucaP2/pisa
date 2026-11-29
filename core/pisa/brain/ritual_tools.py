@@ -22,11 +22,12 @@ from pisa.brain import owner_scope
 from pisa.brain.place_tools import resolved
 from pisa.brain.present_tools import Presenter
 from pisa.brain.profile_tools import ProfileTurn
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import rituals as rules
 from pisa.domain.actions import is_short_no
 from pisa.domain.tasks import is_short_yes
+from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.assistant import PlaceData
 from pisa.ports.rituals import PlaceNotesData, RitualsData
 
@@ -51,7 +52,7 @@ def add_ritual_tools(
     turn: ProfileTurn,
     data: Any = None,
 ) -> None:
-    @offer(agent)
+    @tool(agent, "own_write", lists=("write",), output=RESULT)
     async def remember_at_place(text: str, place: str, radius_m: int = rules.RADIUS_DEFAULT) -> str:
         """Pin a note to a place: Pisa says it when the user gets there ("ricordami quando sono da Esselunga
         di comprare il bagnoschiuma" → text "comprare il bagnoschiuma", place "Esselunga"). Once per visit.
@@ -103,7 +104,7 @@ def add_ritual_tools(
         where = note["place_name"] or name
         return f"Saved: when the user is at {where}, Pisa reminds: {note['text']}. Say it in a few words."
 
-    @offer(agent)
+    @tool(agent, "read", lists=("read",), output=TEXT)
     async def list_place_notes() -> str:
         """The notes pinned to places (and the open tasks with a place, which remind the same way)."""
         found = await notes.listed()
@@ -117,7 +118,7 @@ def add_ritual_tools(
         )
         return block.render()
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     async def forget_place_note(what: str) -> str:
         """Delete a place note the user names ("togli la nota dell'Esselunga").
 
@@ -133,7 +134,7 @@ def add_ritual_tools(
             return "Not forgotten: only the user's own words this turn forget a note. Ask them."
         return await notes.forget(what)
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     async def set_ritual(ritual: Ritual, on: bool) -> str:
         """Turn one of Pisa's rituals on or off on the user's words: ghost_run (tomorrow rehearsed at 22),
         one_thing (the morning's one line), closing ("Chiudiamo?" in the evening), week_poster (Sunday's
@@ -146,7 +147,7 @@ def add_ritual_tools(
         """
         return await rituals.switch(ritual, on, turn.words)
 
-    @offer(agent)
+    @tool(agent, "read", own=True, output=TEXT)
     async def close_day(purpose: str = "") -> str:
         """ "Chiudiamo": today's recap now, as a sheet on the phone (what Pisa did, what moved, what's open
         for tomorrow, Undo per line). Say one line; the sheet does the rest."""
@@ -179,7 +180,7 @@ def add_ritual_tools(
             return ack
         return ack.text() if ack.status in ("shown", "queued") else f"{ack.text()} {said()}"
 
-    @offer(agent)
+    @tool(agent, "proposal", output=TEXT)
     async def note_hunch(
         guess: str, evidence: list[str], kind: Literal["like", "dislike", "routine", "style"] = "like"
     ) -> str:
@@ -200,7 +201,7 @@ def add_ritual_tools(
             return "Not stored: a hunch comes from what the user did, never from what Pisa read."
         return await rituals.note_hunch(guess, evidence, turn.device, kind)
 
-    @offer(agent)
+    @tool(agent, "own_write", output=RESULT)
     async def answer_my_question(yes: bool) -> str:
         """The user's bare yes or no to Pisa's newest question of the rituals (tomorrow's fix, an idea, a
         hunch), when code didn't decide it already. Only when their words this turn are just that yes or

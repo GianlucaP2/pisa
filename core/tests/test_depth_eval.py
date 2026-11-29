@@ -270,7 +270,8 @@ def test_3_the_replay_s_276_scenarios_are_unchanged() -> None:
     assert len(SCENARIOS) == 276  # 282 before Pisa Coder's six left
     print_ = json.dumps(SCENARIOS, sort_keys=True, default=str, ensure_ascii=False).encode()
     assert hashlib.sha256(print_).hexdigest() == (
-        "97248aadedc70725073e73ebe38818d7445167d86ae54c71350943262246966e"  # M7: p1-02 reads the list first
+        # routing by structure: the tools a turn finds by search expect `called`, not `at_once`
+        "990054683d0b4022243cf03c45b3503f7b1b894cf6ba016ab543801f46176a68"
     )
     assert not {s["id"] for s in SCENARIOS} & {s["id"] for s in depth.SCENARIOS}
 

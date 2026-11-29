@@ -5,6 +5,7 @@ import pytest
 
 from pisa.brain import registry, replay
 from pisa.domain import actions, approvals, tools
+from pisa.domain.tool_output import TEXT
 
 
 def test_every_held_tool_has_its_replay_and_nothing_else_does() -> None:
@@ -38,7 +39,7 @@ def test_a_tool_the_registry_does_not_declare_is_never_offered() -> None:
         return "paid"
 
     with pytest.raises(ValueError, match="not in the tool registry"):
-        registry.offer(agent)(pay_the_bill)
+        registry.tool(agent, "read", output=TEXT)(pay_the_bill)
 
 
 def test_a_held_change_with_no_replay_raises() -> None:

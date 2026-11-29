@@ -2,7 +2,7 @@
   "asyncapi": "3.0.0",
   "info": {
     "title": "PISA contract 2: /v2/live",
-    "version": "2.5",
+    "version": "2.6",
     "description": "The live socket between a PISA server and the PISA app (or any headless client). One JSON object per text frame. Server event frames carry plain AG-UI 1.0 events (each must also validate against the official AG-UI 1.0 schema), multiplexed one AG-UI stream per threadId; pisa.* server events are AG-UI CUSTOM events. Generated from schema/pisa-contract-2.schema.json by tools/gen_asyncapi.py: do not edit.",
     "license": {
       "name": "Apache-2.0",
@@ -1664,7 +1664,7 @@
       "event.pisa_app_changed": {
         "name": "event.pisa_app_changed",
         "title": "pisa.app.changed",
-        "summary": "Contract 2.2, the feature briefing.view (pisa.app): the user's tasks or agenda changed (on any device, by Pisa or by them), so the views named are out of date: the app reads them again (GET /v1/briefings/latest, GET /v1/plan...). Ids only, never content; at most about once a second.",
+        "summary": "Contract 2.2, the feature briefing.view (pisa.app): the user's tasks or agenda changed (on any device, by Pisa or by them), so the views named are out of date: the app reads them again (GET /v1/briefings/latest, GET /v1/plan...). Ids only, never content; at most about once a second. Contract 2.6: `forse` (GET /v1/forse) and `storylines` (GET /v1/storylines) are views too.",
         "payload": {
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {

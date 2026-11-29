@@ -71,6 +71,9 @@ class Action:
     reversible: bool
     data_out: tuple[str, ...]  # every address it writes to or notifies: lower case, sorted, once
     tier: Tier
+    # (what, source) of each value from outside text the card carries, read from its `field_provenance`:
+    # the read-out names them. Not part of the hash: the marks are written once, by the server.
+    outside: tuple[tuple[quarantine.What, str], ...] = ()
 
     @property
     def hash(self) -> str:
@@ -98,9 +101,14 @@ def tier_of(kind: str, payload: Mapping[str, Any]) -> Tier:
     return spec.tier if spec is not None else 0
 
 
-def of(kind: str, payload: Mapping[str, Any], recipients: list[str]) -> Action:
+def of(
+    kind: str,
+    payload: Mapping[str, Any],
+    recipients: list[str],
+    outside: tuple[tuple[quarantine.What, str], ...] = (),
+) -> Action:
     """The act an approval stands for (its row's kind and payload; `recipients`: whom it writes to or
-    notifies, as the digest reads them)."""
+    notifies, as the digest reads them; `outside`: what its `field_provenance` says came from outside)."""
     spec = KINDS.get(kind)
     data_out = tuple(a for a in approvals.recipients_line(recipients).split(",") if a)
     return Action(
@@ -110,6 +118,7 @@ def of(kind: str, payload: Mapping[str, Any], recipients: list[str]) -> Action:
         reversible=spec.reversible if spec is not None else False,
         data_out=data_out,
         tier=tier_of(kind, payload),
+        outside=outside,
     )
 
 
@@ -209,11 +218,7 @@ def spoken(action: Action, summary: str, lang: str, *, again: bool = False) -> s
         parts.append(w["cost"].format(cost=action.cost))
     parts.append(w["undo"] if action.reversible else w["final"])
     # a value only outside text gave is named before the yes, as on the card
-    parts += [
-        quarantine.source_line(what, source, lang)
-        for what, source in action.payload.get("outside") or ()
-        if what in quarantine.WHATS
-    ]
+    parts += [quarantine.origin_line(what, source, lang) for what, source in action.outside]
     line = ", ".join(parts) + ". " + w["ask"]
     return f"{w['again']} {line}" if again else line
 

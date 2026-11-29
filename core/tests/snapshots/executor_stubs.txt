@@ -1,0 +1,89 @@
+Do several steps of one request in a single call: write a short Python program (at most 8000 characters) that calls the functions listed below, and its last expression is its result. The program can call only those functions: it has no network, no files and no clock. A read gives it a handle, never the text: it can pass a handle on, read a date, a time, an amount or a count from it with value(), and have extract() read the typed fields it names. A value that came from outside text, or that the program worked out itself, cannot be a recipient, a link or the target of a change: that call is refused and raises an error. Build text with compose(), which keeps where each part came from. Its calls are checked like yours, one by one, and a call that would be refused to you is refused to it. A call that reaches someone else only proposes it and ends the program. The result lists what was done, what waits for their yes, what was refused and what was not reached. At most 40 calls and 30 seconds of work.
+
+Functions:
+```python
+class Ref:
+    """one value the program cannot read: pass it to a function, or use value() / compose()"""
+
+class Extracted:
+    """one Ref for each field the schema names, worked out from the text, and `enough`: a Ref"""
+
+class Handle:
+    """what a read returns, never its text: an id and the typed values found in it"""
+    id: Ref
+    dates: list[Ref]
+    times: list[Ref]
+    amounts: list[Ref]
+    codes: list[Ref]
+    addresses: list[Ref]
+    links: list[Ref]
+    phones: list[Ref]
+
+def add_task(title: str, due: str | None = None, place: str | None = None, priority: Literal[1, 2, 3] | None = None, duration_min: int | None = None, start: str | None = None, purpose: str | None = None) -> Ref:
+    """changes their own records"""
+
+def cancel_event(event: str, day: str | None = None, owner_said: str | None = None, purpose: str | None = None) -> Ref:
+    """changes their own records · proposes, nothing happens before their yes"""
+
+def complete_task(task_ref: str, purpose: str | None = None) -> Ref:
+    """changes their own records"""
+
+def create_event(title: str, start: str, end: str | None = None, duration_min: int | None = None, place: str | None = None, calendar: str | None = None, owner_said: str | None = None, replaces: str | None = None, repeat: Literal['weekly', 'weekdays'] | None = None, until: str | None = None, purpose: str | None = None) -> Ref:
+    """changes their own records · proposes, nothing happens before their yes"""
+
+def draft_email(to: str, subject: str, text: str, purpose: str | None = None) -> Ref:
+    """changes their own records · saves a draft, sends nothing"""
+
+def draft_reply(email: str, text: str, purpose: str | None = None) -> Ref:
+    """changes their own records · saves a draft, sends nothing"""
+
+def edit_draft(text: str | None = None, add_recipient: str | None = None, remove_recipient: str | None = None, draft: str | None = None, purpose: str | None = None) -> Ref:
+    """changes their own records · saves a draft, sends nothing"""
+
+def get_agenda(day: str | None = None) -> Handle:
+    """reads · their own records"""
+
+def get_current_time() -> Handle:
+    """reads · their own records"""
+
+def get_plan() -> Handle:
+    """reads · their own records"""
+
+def get_tasks(status: Literal['open', 'done', 'all'] = 'open', group: Literal['overdue', 'today', 'week', 'later', 'undated'] | None = None, skip: int = 0) -> Handle:
+    """reads · their own records"""
+
+def get_trips() -> Handle:
+    """reads · outside text"""
+
+def list_bills(unpaid_only: bool = True) -> Handle:
+    """reads · outside text"""
+
+def move_event(event: str, start: str, day: str | None = None, owner_said: str | None = None, purpose: str | None = None) -> Ref:
+    """changes their own records · proposes, nothing happens before their yes"""
+
+def read_my_email(email_id: str) -> Handle:
+    """reads · outside text"""
+
+def recall(cue: str, day_from: str | None = None, day_to: str | None = None, look_harder: bool = False) -> Handle:
+    """reads · their own records"""
+
+def search_my_email(query: str, days: int = 30) -> list[Handle]:
+    """reads · outside text"""
+
+def set_task_deadline(task_ref: str, deadline: str, why: str, purpose: str | None = None) -> Ref:
+    """changes their own records"""
+
+def extract(handle: Handle, schema: dict) -> Extracted:
+    """reads a handle's text with no tools. schema: a field name to "boolean", "integer", "number",
+    "date", "time", "string" or a list of the words it may be. Every field comes back as a Ref worked out
+    from the text, and `enough` says whether the text gave all of them"""
+
+def value(ref: Ref) -> Any:
+    """a date, a time, an amount, a count or a short extracted text as a plain value; what it makes can
+    no longer be a recipient, a link or a target"""
+
+def compose(template: str, **slots: Ref | str) -> Ref:
+    """fills the {name} marks of a literal template with refs or literals; the result keeps where each
+    part came from"""
+
+```

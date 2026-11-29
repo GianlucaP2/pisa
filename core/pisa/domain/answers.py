@@ -446,37 +446,3 @@ def event_rows(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             row["lat"], row["lon"] = float(e["lat"]), float(e["lon"])
         rows.append(row)
     return rows
-
-
-# --- the words that offer these tools at once (only offered; the model still decides) ---------
-
-_ASKS_PRICE = re.compile(
-    r"\b(?:prezzo\s+migliore|miglior\s+prezzo|al\s+prezzo\s+pi[uù]\s+basso|dove\s+(?:lo|la|le|li|l')\s*"
-    r"(?:compro|trovo|prendo)|dove\s+conviene\s+comprar\w*|quanto\s+costa(?:no)?\s+(?:su|da|online)|"
-    r"best\s+price|cheapest\s+(?:shop|place|price)|where\s+(?:can\s+i|to|should\s+i)\s+buy)\b",
-    re.IGNORECASE,
-)
-_ASKS_EVENTS = re.compile(
-    r"\b(?:eventi|concerti?|spettacol[io]|a\s+teatro|in\s+programma|cosa\s+(?:c'[eè]|si\s+fa|fare|danno)\s+"
-    r"(?:stasera|stanotte|sabato|domenica|nel\s+(?:fine\s+settimana|weekend)|domani)|stasera\s+in\s+citt[aà]|"
-    r"what'?s\s+on|events?\s+(?:tonight|this\s+weekend|on\s+saturday)|concerts?|gigs?)\b",
-    re.IGNORECASE,
-)
-_ASKS_SLOTS = re.compile(
-    r"\b(?:c'[eè]\s+posto|posti\s+liberi|un\s+tavolo\s+(?:stasera|domani)|"
-    r"disponibilit[aà]\s+(?:stasera|domani)|a\s+table\s+(?:for|at|tonight|tomorrow)|any\s+tables?|"
-    r"availability\s+(?:tonight|tomorrow))\b",
-    re.IGNORECASE,
-)
-
-
-def tools_for(words: str) -> frozenset[str]:
-    """The answer tools their words point to."""
-    found: set[str] = set()
-    if _ASKS_PRICE.search(words or ""):
-        found |= {"shop_prices", "show_products"}
-    if _ASKS_EVENTS.search(words or ""):
-        found |= {"events_on", "show_events"}
-    if _ASKS_SLOTS.search(words or ""):
-        found.add("table_slots")
-    return frozenset(found)

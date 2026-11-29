@@ -167,7 +167,7 @@ class MoneyBackService:
                     "SELECT e.id, coalesce(e.from_name, '') AS from_name, coalesce(e.from_address, '') AS "
                     "from_address, e.to_addresses, e.subject, e.snippet, coalesce(e.body, e.snippet) AS "
                     "body, "
-                    "e.labels, e.sent_at, e.intake_status, e.intake_category, EXISTS (SELECT 1 FROM "
+                    "e.labels, e.sent_at, e.intake_status, EXISTS (SELECT 1 FROM "
                     "pisa_sent_mail j WHERE j.gmail_message_id = e.id) AS pisa_sent, (SELECT r.waiting FROM "
                     "money_reads r WHERE r.email_id = e.id) AS waiting FROM email_messages e "
                     "WHERE e.sent_at >= %s AND NOT EXISTS (SELECT 1 FROM money_reads r WHERE r.email_id = "
@@ -228,7 +228,6 @@ class MoneyBackService:
                 and sender not in {b.lower() for b in blocked}
                 # every reader, only what the intake judged and found no promo or phishing
                 and row["intake_status"] == "done"
-                and row["intake_category"] != "promo_or_spam"
             ):
                 if travel:
                     found += await self._flight_notice(row, lang, wait)

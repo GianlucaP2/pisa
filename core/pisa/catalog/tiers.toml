@@ -1,0 +1,212 @@
+# The lanes (the outputs, declared as data) and the decision table.
+#
+# Tiers are about certainty only: how sure PISA is, and what a mistake would cost. Nothing about urgency or
+# time is an input. Deadlines and expectations order the cards and date the tasks after the lane is chosen.
+#
+# The table is read top to bottom; the first row whose conditions all match wins, and the last row has no
+# condition. A condition may be a value or a list of values. The fixed rows (F1 to F6) are code, in
+# `pisa.catalog.tiers`: they apply as a ceiling after this table, written against lane properties, and no row
+# here can lift them. The loader refuses a lane file with no lane for them to fall to.
+#
+# A fifth lane is a new table here and rows that name it; no code changes.
+
+schema = 1
+
+# act: the event replays: the state may move and tasks are placed.
+[lanes.act]
+rank = 4
+replays = true
+surface = "storyline"
+
+# show: a proposed change on the storyline's own card, with one tap for yes or no. It is not replayed.
+[lanes.show]
+rank = 3
+replays = false
+surface = "storyline"
+
+# forse: shown apart, with its evidence and four answers.
+[lanes.forse]
+rank = 2
+replays = false
+surface = "apart"
+actions = ["yes", "no", "not_now", "never_from_sender"]
+
+# hold: kept unseen, and judged again when the thread moves.
+[lanes.hold]
+rank = 1
+replays = false
+surface = "none"
+rejudge = true
+
+# The table. An old-schema event (no confidence, status or conditional) is read as high, asserted and
+# unconditional, so on the rows of v0.1.6 a hard- or structural-linked event is `act`, and a closing without
+# a hard link is `show` (the fixed rows). Where the lane is `show`, the event is on the storyline as a
+# proposal; where it is `forse`, it waits apart for the user's answer; where it is `hold`, it is kept unseen.
+
+[[rows]]
+sender_rule = "muted"
+lane = "hold"
+reason = "sender_muted"
+
+[[rows]]
+conditional = true
+lane = "forse"
+reason = "conditional"
+
+# an offer is tentative by its nature (the kind's act asserts it); a tentative reading of any other kind is not
+[[rows]]
+status = "tentative"
+asserted = false
+lane = "forse"
+reason = "tentative"
+
+# a step the storyline waits for (a rule of its playbook fires from the state it is in, at the event's own place
+# in time, and it closes nothing) on an exact key moves it whatever the model's confidence word, its second kind
+# or the chunk's label say: those words are no doubt about a step the matter expects. A close is never this: it
+# keeps its rows (a high, undisputed reading and the fixed rows F1 and F2). The user's own words keep their row
+# below; a date the reading could not resolve, an author it could not place, a status the act does not assert
+# and forwarded words keep theirs
+[[rows]]
+expected = true
+grade = "hard"
+by_owner = false
+closes = false
+confidence = ["medium", "low"]
+flag = ["none", "act_mismatch", "second_reading"]
+asserted = true
+origin = "new"
+lane = "act"
+reason = "expected_step"
+
+[[rows]]
+expected = true
+grade = "hard"
+by_owner = false
+closes = false
+flag = ["act_mismatch", "second_reading"]
+asserted = true
+origin = "new"
+lane = "act"
+reason = "expected_step"
+
+# a chunk carries one label and may hold several sentences ("bought your grinder ... please ship it"), so a label
+# that names another sentence's act is no doubt about a step; it keeps the question on a closing
+[[rows]]
+flag = "act_mismatch"
+closes = true
+lane = "forse"
+reason = "act_mismatch"
+
+# an event whose evidence the code relocated (the model's quote was not found; the near sentence or the short
+# chunk it cited is shown) keeps the question, step or close, even on the user's own words: a near copy can
+# say the opposite of what the model read ("pay" and "not pay"). The two expected_step rows above never take
+# this flag. On an opener it opens the storyline as provisional (proposals only), so the item is still followed
+[[rows]]
+flag = "quote_relocated"
+lane = "forse"
+reason = "quote_relocated"
+provisional = true
+
+# the user's own new words, on a link that is not soft, are the user's word: a second kind the model offered, a
+# medium reading or money keep no question on them (the rows above, a soft link below, and the fixed rows do)
+[[rows]]
+by_owner = true
+grade = ["hard", "structural"]
+lane = "act"
+reason = "owner_authored"
+
+# an event that joins a storyline and moves nothing at its own place in time, and is not the same step again:
+# nothing in the matter waits for it. It waits on the storyline as pending evidence
+[[rows]]
+unexpected = true
+lane = "forse"
+reason = "unexpected"
+
+[[rows]]
+flag = "second_reading"
+lane = "forse"
+reason = "second_reading"
+provisional = true
+
+# only the kinds that define a time raise this flag: the gate sets it for them alone. It keeps the question on a
+# move of an open storyline; an event that opens one opens it, with its date left unset
+[[rows]]
+flag = "date_unresolved"
+joins = true
+lane = "forse"
+reason = "unresolved_date"
+
+[[rows]]
+flag = "author_unknown"
+lane = "forse"
+reason = "author_unknown"
+
+[[rows]]
+grade = "soft"
+confidence = "low"
+lane = "hold"
+reason = "soft_low"
+
+[[rows]]
+grade = "soft"
+lane = "forse"
+reason = "soft_link"
+
+# money, health and the law keep the question, whatever the sender's rule says
+[[rows]]
+stakes = ["money", "health", "legal"]
+confidence = ["medium", "low"]
+lane = "forse"
+reason = "high_stakes"
+provisional = true
+
+# "Always for this sender" skips the question on a medium reading of a normal matter
+[[rows]]
+sender_rule = "trusted"
+confidence = "medium"
+lane = "act"
+reason = "sender_trusted"
+
+# a medium reading of a step (neither opening nor closing) of a normal matter, on a link that is not soft,
+# moves it: it is undoable, and its card shows the basis and the confidence. An opening or a closing keeps
+# the question
+[[rows]]
+confidence = "medium"
+stakes = "normal"
+grade = ["hard", "structural"]
+joins = true
+closes = false
+lane = "act"
+reason = "medium_step"
+
+# the four rows marked `provisional` park an event on the model's own doubt about its reading. An event that
+# would open a storyline and is parked by one of them opens it all the same, as provisional: its actions are
+# proposals, it closes nothing and moves no money, until a second, independent event corroborates it (or the
+# user says yes). A muted sender, a conditional or tentative reading, an unknown author and a soft link are no
+# doubt of that kind: they keep the event apart as before
+[[rows]]
+confidence = "medium"
+lane = "forse"
+reason = "medium_confidence"
+provisional = true
+
+[[rows]]
+confidence = "low"
+lane = "forse"
+reason = "low_confidence"
+provisional = true
+
+# a status the kind's act does not assert, and words that were forwarded, are shown and never replayed
+[[rows]]
+asserted = false
+lane = "show"
+reason = "not_asserted"
+
+[[rows]]
+origin = "forwarded"
+lane = "show"
+reason = "forwarded"
+
+[[rows]]
+lane = "act"
+reason = "default"

@@ -104,8 +104,7 @@ async def link_email(
         await conn.execute(
             "INSERT INTO thing_items (thing_id, item_kind, item_ref, linked_by, created_at) "
             "SELECT %s, 'email', m.id, 'thread', %s FROM email_messages m WHERE m.thread_id = %s "
-            "AND m.id <> %s AND m.intake_status = 'done' AND m.intake_category IS DISTINCT FROM "
-            "'promo_or_spam' ON CONFLICT DO NOTHING",
+            "AND m.id <> %s AND m.intake_status = 'done' ON CONFLICT DO NOTHING",
             (thing, now, thread_id, message_id),
         )
     if how != "first":  # the thing is named by its earliest email, whichever came first
@@ -279,8 +278,8 @@ async def read(conn: AsyncConnection, thing: uuid.UUID, timezone: str) -> dict[s
     head = await cur.fetchone()
     await cur.execute(
         "SELECT m.subject, m.sent_at, coalesce(m.intake_gist, (SELECT jsonb_build_object('what', e.quote) "
-        "FROM mail_event e WHERE e.message_id = m.id AND e.quote IS NOT NULL "
-        "ORDER BY e.created_at LIMIT 1)) AS intake_gist, "
+        "FROM item_event e JOIN source_item i ON i.id = e.item_id WHERE i.source = 'mail' "
+        "AND i.source_ref = m.id AND e.quote IS NOT NULL ORDER BY e.created_at LIMIT 1)) AS intake_gist, "
         "m.from_name, m.from_address FROM thing_items ti "
         "JOIN email_messages m ON m.id = ti.item_ref WHERE ti.thing_id = %s AND ti.item_kind = 'email' "
         "ORDER BY m.sent_at DESC LIMIT %s",

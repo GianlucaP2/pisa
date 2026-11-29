@@ -21,7 +21,7 @@ from pisa.domain.reasons import (
 from pisa.domain.tongue import speaks
 from pisa.services.approvals import _said_why
 from pisa.services.tasks import resay_reasons
-from tests.assistant_env import add_task, rome, set_settings
+from tests.assistant_env import add_task, give_category, rome, set_settings
 from tests.conftest import dsn, pair
 from tests.mail_world import OLD_NOW as NOW
 
@@ -32,11 +32,12 @@ BREACH_EN = "Someone is trying to get into the account now, and the email asks t
 def _email(db: psycopg.Connection, mid: str, category: str, notice: str | None) -> None:
     db.execute(
         "INSERT INTO email_messages (id, thread_id, from_name, from_address, subject, sent_at, labels, "
-        "snippet, intake_status, intake_category, intake_notice) "
+        "snippet, intake_status, intake_notice) "
         "VALUES (%s, %s, 'Example', 'noreply@example.com', 'Synthetic subject', %s, '{INBOX}', 'x', 'done', "
-        "%s, %s)",
-        (mid, f"t-{mid}", NOW - timedelta(hours=1), category, notice),
+        "%s)",
+        (mid, f"t-{mid}", NOW - timedelta(hours=1), notice),
     )
+    give_category(db, mid, category)
 
 
 def _email_task(

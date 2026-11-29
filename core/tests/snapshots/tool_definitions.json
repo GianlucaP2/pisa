@@ -49,6 +49,10 @@
    "2d06d5dd2b15ffb3c2ed9a9b74095e408df4e5efefa4a96d8c764e858b258280"
   ],
   [
+   "app_help",
+   "20bcfcc5d94657f17b67ae4b54a5f2427fcce3868a2d0208b7dc72e6acbc2d40"
+  ],
+  [
    "get_current_time",
    "7627512789e4e90066049db82d2a4077144da1b2aa1320ffbe278ea53be6924e"
   ],
@@ -75,6 +79,10 @@
   [
    "get_briefing",
    "38311a4ae3971f7a89d5cfab7aed38a78e4222993bed7035d8fe86405125fa19"
+  ],
+  [
+   "read_my_email",
+   "1a7a97d8e7cd498785833d574c5de0d0450a3c19a08d136df169b1edfe1cd3fc"
   ],
   [
    "get_plan",
@@ -186,7 +194,7 @@
   ],
   [
    "registered:app_help",
-   "65d88a9c354f89d13c549c4f94e07d2a1b5876308d4bd92238b78609a473a397"
+   "98757ffd9f92eca26fc7e887b84f23437bd64983c7a6a99ec0ab156735c3c4e7"
   ],
   [
    "registered:get_current_time",
@@ -322,7 +330,7 @@
   ],
   [
    "registered:read_my_email",
-   "1fac7b61ebd4defbe7ced3428faacd9429184de8a18451d137dd42d11acc8b2f"
+   "e67f848856cfa04de8e75e8b016a111d918a5cf705a9ea98efea513438e6ec45"
   ],
   [
    "registered:tasks_bulk",
@@ -446,7 +454,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -670,7 +678,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -1192,7 +1200,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -1416,7 +1424,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -1593,6 +1601,10 @@
    "2d06d5dd2b15ffb3c2ed9a9b74095e408df4e5efefa4a96d8c764e858b258280"
   ],
   [
+   "app_help",
+   "20bcfcc5d94657f17b67ae4b54a5f2427fcce3868a2d0208b7dc72e6acbc2d40"
+  ],
+  [
    "get_current_time",
    "7627512789e4e90066049db82d2a4077144da1b2aa1320ffbe278ea53be6924e"
   ],
@@ -1619,6 +1631,10 @@
   [
    "get_briefing",
    "38311a4ae3971f7a89d5cfab7aed38a78e4222993bed7035d8fe86405125fa19"
+  ],
+  [
+   "read_my_email",
+   "1a7a97d8e7cd498785833d574c5de0d0450a3c19a08d136df169b1edfe1cd3fc"
   ],
   [
    "get_plan",
@@ -1730,7 +1746,7 @@
   ],
   [
    "registered:app_help",
-   "65d88a9c354f89d13c549c4f94e07d2a1b5876308d4bd92238b78609a473a397"
+   "98757ffd9f92eca26fc7e887b84f23437bd64983c7a6a99ec0ab156735c3c4e7"
   ],
   [
    "registered:get_current_time",
@@ -1878,7 +1894,7 @@
   ],
   [
    "registered:read_my_email",
-   "1fac7b61ebd4defbe7ced3428faacd9429184de8a18451d137dd42d11acc8b2f"
+   "e67f848856cfa04de8e75e8b016a111d918a5cf705a9ea98efea513438e6ec45"
   ],
   [
    "registered:tasks_bulk",
@@ -2002,7 +2018,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -2226,7 +2242,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -2760,7 +2776,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -2984,7 +3000,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -3161,6 +3177,10 @@
    "2d06d5dd2b15ffb3c2ed9a9b74095e408df4e5efefa4a96d8c764e858b258280"
   ],
   [
+   "app_help",
+   "20bcfcc5d94657f17b67ae4b54a5f2427fcce3868a2d0208b7dc72e6acbc2d40"
+  ],
+  [
    "get_current_time",
    "7627512789e4e90066049db82d2a4077144da1b2aa1320ffbe278ea53be6924e"
   ],
@@ -3187,6 +3207,10 @@
   [
    "get_briefing",
    "38311a4ae3971f7a89d5cfab7aed38a78e4222993bed7035d8fe86405125fa19"
+  ],
+  [
+   "read_my_email",
+   "1a7a97d8e7cd498785833d574c5de0d0450a3c19a08d136df169b1edfe1cd3fc"
   ],
   [
    "get_plan",
@@ -3302,7 +3326,7 @@
   ],
   [
    "registered:app_help",
-   "65d88a9c354f89d13c549c4f94e07d2a1b5876308d4bd92238b78609a473a397"
+   "98757ffd9f92eca26fc7e887b84f23437bd64983c7a6a99ec0ab156735c3c4e7"
   ],
   [
    "registered:get_current_time",
@@ -3450,7 +3474,7 @@
   ],
   [
    "registered:read_my_email",
-   "1fac7b61ebd4defbe7ced3428faacd9429184de8a18451d137dd42d11acc8b2f"
+   "e67f848856cfa04de8e75e8b016a111d918a5cf705a9ea98efea513438e6ec45"
   ],
   [
    "registered:tasks_bulk",
@@ -3574,7 +3598,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -3798,7 +3822,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -3975,6 +3999,10 @@
    "2d06d5dd2b15ffb3c2ed9a9b74095e408df4e5efefa4a96d8c764e858b258280"
   ],
   [
+   "app_help",
+   "20bcfcc5d94657f17b67ae4b54a5f2427fcce3868a2d0208b7dc72e6acbc2d40"
+  ],
+  [
    "get_current_time",
    "7627512789e4e90066049db82d2a4077144da1b2aa1320ffbe278ea53be6924e"
   ],
@@ -4001,6 +4029,10 @@
   [
    "get_briefing",
    "38311a4ae3971f7a89d5cfab7aed38a78e4222993bed7035d8fe86405125fa19"
+  ],
+  [
+   "read_my_email",
+   "1a7a97d8e7cd498785833d574c5de0d0450a3c19a08d136df169b1edfe1cd3fc"
   ],
   [
    "get_plan",
@@ -4049,14 +4081,6 @@
   [
    "undo_last_change",
    "2977d6fc3034c2697aed79b646d640ef704c7689d65c82b27154c625e6f15208"
-  ],
-  [
-   "learn_ask",
-   "781539f6dc70d7c595d344944fdf9b3ec8c037a4a6e1ae399717cee52a357e5f"
-  ],
-  [
-   "learn_sources",
-   "6295718e0046308331ed13458536cb72aa1e2357cabe4714cc99eff35d32ff57"
   ],
   [
    "search_tools",
@@ -4120,7 +4144,7 @@
   ],
   [
    "registered:app_help",
-   "65d88a9c354f89d13c549c4f94e07d2a1b5876308d4bd92238b78609a473a397"
+   "98757ffd9f92eca26fc7e887b84f23437bd64983c7a6a99ec0ab156735c3c4e7"
   ],
   [
    "registered:get_current_time",
@@ -4219,14 +4243,6 @@
    "4c33cca90606bff7de0b344faace7f7cb85b2b66e7a7dba3eceb9246f1d43f62"
   ],
   [
-   "registered:learn_ask",
-   "6e5c65b61095e1121308791bcb19fccaa8f0955cde38bebf8b40de971e834b4e"
-  ],
-  [
-   "registered:learn_sources",
-   "921658ca88d08a9d3e4a1ff62f3e75ee96641016789ea38435b2387c8dbdb770"
-  ],
-  [
    "registered:get_agenda",
    "34196259f6e88089e36e0d4ff77225c3e601b63a587b3a9268afdccc27bb1bd8"
   ],
@@ -4264,7 +4280,7 @@
   ],
   [
    "registered:read_my_email",
-   "1fac7b61ebd4defbe7ced3428faacd9429184de8a18451d137dd42d11acc8b2f"
+   "e67f848856cfa04de8e75e8b016a111d918a5cf705a9ea98efea513438e6ec45"
   ],
   [
    "registered:tasks_bulk",
@@ -4388,7 +4404,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -4612,7 +4628,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -4789,6 +4805,10 @@
    "2d06d5dd2b15ffb3c2ed9a9b74095e408df4e5efefa4a96d8c764e858b258280"
   ],
   [
+   "app_help",
+   "20bcfcc5d94657f17b67ae4b54a5f2427fcce3868a2d0208b7dc72e6acbc2d40"
+  ],
+  [
    "get_current_time",
    "7627512789e4e90066049db82d2a4077144da1b2aa1320ffbe278ea53be6924e"
   ],
@@ -4815,6 +4835,10 @@
   [
    "get_briefing",
    "38311a4ae3971f7a89d5cfab7aed38a78e4222993bed7035d8fe86405125fa19"
+  ],
+  [
+   "read_my_email",
+   "1a7a97d8e7cd498785833d574c5de0d0450a3c19a08d136df169b1edfe1cd3fc"
   ],
   [
    "get_plan",
@@ -4863,14 +4887,6 @@
   [
    "undo_last_change",
    "2977d6fc3034c2697aed79b646d640ef704c7689d65c82b27154c625e6f15208"
-  ],
-  [
-   "learn_ask",
-   "781539f6dc70d7c595d344944fdf9b3ec8c037a4a6e1ae399717cee52a357e5f"
-  ],
-  [
-   "learn_sources",
-   "6295718e0046308331ed13458536cb72aa1e2357cabe4714cc99eff35d32ff57"
   ],
   [
    "search_tools",
@@ -4934,7 +4950,7 @@
   ],
   [
    "registered:app_help",
-   "65d88a9c354f89d13c549c4f94e07d2a1b5876308d4bd92238b78609a473a397"
+   "98757ffd9f92eca26fc7e887b84f23437bd64983c7a6a99ec0ab156735c3c4e7"
   ],
   [
    "registered:get_current_time",
@@ -5045,14 +5061,6 @@
    "4c33cca90606bff7de0b344faace7f7cb85b2b66e7a7dba3eceb9246f1d43f62"
   ],
   [
-   "registered:learn_ask",
-   "6e5c65b61095e1121308791bcb19fccaa8f0955cde38bebf8b40de971e834b4e"
-  ],
-  [
-   "registered:learn_sources",
-   "921658ca88d08a9d3e4a1ff62f3e75ee96641016789ea38435b2387c8dbdb770"
-  ],
-  [
    "registered:get_agenda",
    "34196259f6e88089e36e0d4ff77225c3e601b63a587b3a9268afdccc27bb1bd8"
   ],
@@ -5090,7 +5098,7 @@
   ],
   [
    "registered:read_my_email",
-   "1fac7b61ebd4defbe7ced3428faacd9429184de8a18451d137dd42d11acc8b2f"
+   "e67f848856cfa04de8e75e8b016a111d918a5cf705a9ea98efea513438e6ec45"
   ],
   [
    "registered:tasks_bulk",
@@ -5214,7 +5222,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -5438,7 +5446,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -5615,6 +5623,10 @@
    "2d06d5dd2b15ffb3c2ed9a9b74095e408df4e5efefa4a96d8c764e858b258280"
   ],
   [
+   "app_help",
+   "20bcfcc5d94657f17b67ae4b54a5f2427fcce3868a2d0208b7dc72e6acbc2d40"
+  ],
+  [
    "get_current_time",
    "7627512789e4e90066049db82d2a4077144da1b2aa1320ffbe278ea53be6924e"
   ],
@@ -5641,6 +5653,10 @@
   [
    "get_briefing",
    "38311a4ae3971f7a89d5cfab7aed38a78e4222993bed7035d8fe86405125fa19"
+  ],
+  [
+   "read_my_email",
+   "1a7a97d8e7cd498785833d574c5de0d0450a3c19a08d136df169b1edfe1cd3fc"
   ],
   [
    "get_plan",
@@ -5691,32 +5707,12 @@
    "2977d6fc3034c2697aed79b646d640ef704c7689d65c82b27154c625e6f15208"
   ],
   [
-   "my_drawing",
-   "2ec208c592d95765c50882eed124cff12d2fd7bcfe190dbe162d25ce2841a3eb"
-  ],
-  [
    "my_findings",
    "8075af236c7865aaab679ef19650a58056ca3e6db16641b1568fc08c498e21e0"
   ],
   [
    "remember_instruction",
    "2bae0070e3fb87c2f72d667d4759a0fcc52fb2961f96d29fa9cbbea97acc0df2"
-  ],
-  [
-   "save_drawing",
-   "b0a1308c1ac1b171325762eca9e1bf7cf29e1f9d40a8a0fd809f1551e92d1fa6"
-  ],
-  [
-   "save_view",
-   "af3286ca1598850343a01cf700f6219540277c0e00d11437a05e2f20a88086d9"
-  ],
-  [
-   "show_drawing",
-   "95bbf5eab470d467480a9dd005808a30ac162fc8a4d4cf3dd4dbd69263d4afe7"
-  ],
-  [
-   "show_view",
-   "1d2d312f06b5a2a1cff0a251cd94084c0dd8eab179d650b86ab83f5747a03cd0"
   ],
   [
    "search_tools",
@@ -5780,7 +5776,7 @@
   ],
   [
    "registered:app_help",
-   "65d88a9c354f89d13c549c4f94e07d2a1b5876308d4bd92238b78609a473a397"
+   "98757ffd9f92eca26fc7e887b84f23437bd64983c7a6a99ec0ab156735c3c4e7"
   ],
   [
    "registered:get_current_time",
@@ -5928,7 +5924,7 @@
   ],
   [
    "registered:read_my_email",
-   "1fac7b61ebd4defbe7ced3428faacd9429184de8a18451d137dd42d11acc8b2f"
+   "e67f848856cfa04de8e75e8b016a111d918a5cf705a9ea98efea513438e6ec45"
   ],
   [
    "registered:tasks_bulk",
@@ -6052,7 +6048,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -6276,7 +6272,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -6738,7 +6734,7 @@
   ],
   [
    "storyline_progress",
-   "1182fdd8a0f34eb7470caaa70df9a684e893eaccb2eedf91b96a93d1f7ce96e0"
+   "42eb144ad199e5e0fc21c3a4264b1e21d37e0cdb99ef866f4355deaceab110c3"
   ],
   [
    "where_am_i",
@@ -6962,7 +6958,7 @@
   ],
   [
    "flight_claim",
-   "2ec71f59e869526d553e87a6a943fcf43220991228c91921a1d5454a49b0842e"
+   "6ccb85b497f0bf181d36e0f838e6c45eefea5247f8fddcbbd5cf107fd1a90c46"
   ],
   [
    "warranty_check",
@@ -7426,7 +7422,7 @@
   ],
   [
    "registered:storyline_progress",
-   "37cbd92a7b47f2f15a192054592511a0872c17b0b06bb8f934877b09a0ee7b8b"
+   "e7a9999260f20fcd2578723b2bb4b856de1c83ebd116ad4bfb3e0e5318d06252"
   ],
   [
    "registered:where_am_i",
@@ -7650,7 +7646,7 @@
   ],
   [
    "registered:flight_claim",
-   "814fa7fe032479ccd2391a25183e334f3e9f03339003e8840f10016c90944663"
+   "6d9b55159cb65780a4d3acdc7eb7db901cff82ced213a2b2f855dca97c33147d"
   ],
   [
    "registered:warranty_check",
@@ -7827,6 +7823,10 @@
    "2d06d5dd2b15ffb3c2ed9a9b74095e408df4e5efefa4a96d8c764e858b258280"
   ],
   [
+   "app_help",
+   "20bcfcc5d94657f17b67ae4b54a5f2427fcce3868a2d0208b7dc72e6acbc2d40"
+  ],
+  [
    "get_current_time",
    "7627512789e4e90066049db82d2a4077144da1b2aa1320ffbe278ea53be6924e"
   ],
@@ -7952,7 +7952,7 @@
   ],
   [
    "registered:app_help",
-   "65d88a9c354f89d13c549c4f94e07d2a1b5876308d4bd92238b78609a473a397"
+   "98757ffd9f92eca26fc7e887b84f23437bd64983c7a6a99ec0ab156735c3c4e7"
   ],
   [
    "registered:get_current_time",
@@ -8204,7 +8204,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -8400,7 +8400,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -8890,7 +8890,7 @@
   ],
   [
    "registered:storyline_progress",
-   "4904dc144e6c711e9e6125b147161e31e22cadf1f2b07675f7d0f3d90ce9054c"
+   "27925b2099b94c65feb645180abbf9e70cbc1017ce69a4ea17141a23e7b4cd51"
   ],
   [
    "registered:where_am_i",
@@ -9086,7 +9086,7 @@
   ],
   [
    "registered:flight_claim",
-   "60db3ece6af4edd6c4c86a5d33e221bb15c8db625ac645b39841bb2879ae5172"
+   "34887c8d862a19d6eecc6e5b580d3cbb166e2bf04dfe5c87b8addebd0ab60561"
   ],
   [
    "registered:warranty_check",
@@ -9251,6 +9251,10 @@
    "2d06d5dd2b15ffb3c2ed9a9b74095e408df4e5efefa4a96d8c764e858b258280"
   ],
   [
+   "app_help",
+   "20bcfcc5d94657f17b67ae4b54a5f2427fcce3868a2d0208b7dc72e6acbc2d40"
+  ],
+  [
    "get_current_time",
    "7627512789e4e90066049db82d2a4077144da1b2aa1320ffbe278ea53be6924e"
   ],
@@ -9273,6 +9277,10 @@
   [
    "get_briefing",
    "38311a4ae3971f7a89d5cfab7aed38a78e4222993bed7035d8fe86405125fa19"
+  ],
+  [
+   "read_my_email",
+   "1a7a97d8e7cd498785833d574c5de0d0450a3c19a08d136df169b1edfe1cd3fc"
   ],
   [
    "get_plan",
@@ -9550,7 +9558,7 @@
   ],
   [
    "storyline_progress",
-   "1182fdd8a0f34eb7470caaa70df9a684e893eaccb2eedf91b96a93d1f7ce96e0"
+   "42eb144ad199e5e0fc21c3a4264b1e21d37e0cdb99ef866f4355deaceab110c3"
   ],
   [
    "where_am_i",

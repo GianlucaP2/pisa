@@ -10,6 +10,7 @@ import httpx
 from psycopg_pool import AsyncConnectionPool
 
 from pisa.brain.conversation import ToolFamilies
+from pisa.brain.executor import start as start_executor
 from pisa.brain.models.gateway import ModelGateway
 from pisa.brain.models.providers import ModelFactory, build_model
 from pisa.connectors.learn_fetch import LearnFetcher
@@ -56,6 +57,7 @@ from pisa.services.google import GoogleService
 from pisa.services.google_sync import sync_calendar, sync_gmail
 from pisa.services.guardian_tick import GuardianService
 from pisa.services.handoffs import HandoffService
+from pisa.services.held_turns import HeldTurns
 from pisa.services.ideas import IdeasService
 from pisa.services.identity import IdentityService
 from pisa.services.intake import IntakeService
@@ -72,6 +74,7 @@ from pisa.services.money_back import MoneyBackService
 from pisa.services.night import NightService, night_web
 from pisa.services.night_step import reader
 from pisa.services.note import NoteService
+from pisa.services.offers import OfferFacts
 from pisa.services.owner import provide
 from pisa.services.owner_loop import OwnerLoop
 from pisa.services.people import PeopleService
@@ -206,6 +209,7 @@ class Runtime:
     enabled: frozenset[str] = frozenset()
     # the API process's live sockets (its socket registry, `live`); empty in the worker
     live_slot: LiveSlot = field(default_factory=LiveSlot)
+    held_turns: HeldTurns = field(default_factory=HeldTurns)  # turns refused for want of AI consent
     _background: set[asyncio.Task[None]] = field(default_factory=set)
 
     @property
@@ -338,9 +342,10 @@ class Runtime:
         )  # fmt: skip
         meteo = OpenMeteo(http)
         weather = WeatherService(pool, meteo, places, owner=owner, clock=clock)
+        reader_service = ReaderService(gateway, clock)
         place_data = PlaceAssistantData(
             pool, places, owner=owner, clock=clock, weather=weather,
-            reader=ReaderService(gateway, clock),  # the tool-less reader of a page
+            reader=reader_service,  # the tool-less reader of a page
         )  # fmt: skip
         # parts others read before the autopilot is built: the approvals read the autonomy level,
         # the trips a document's country, the views the week's report
@@ -606,6 +611,7 @@ class Runtime:
                     loops=loops,
                     memoria=memoria,
                     settings=setting_changes,
+                    executor=start_executor(enabled, reader_service.fields),
                 ),
                 profile=profile,
                 lexicon=lexicon,
@@ -623,6 +629,7 @@ class Runtime:
                 connectors=sources,
                 enabled=enabled,
                 places_unset=place_providers.unset,
+                rows=OfferFacts(pool, autopilot.aire_asked).rows,
             ),
         )
         # the night's engines: their calls through the gateway on the night's budget, their searches through

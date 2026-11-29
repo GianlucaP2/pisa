@@ -13,6 +13,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from pydantic import SecretStr
 from pydantic_ai import Agent
 from structlog.testing import capture_logs
 
@@ -131,17 +132,20 @@ def test_gemini_live_opens_only_on_a_paid_tier(
     assert refused in logs and FAKE_KEY not in str(logs)
 
 
-def test_the_tier_is_a_setting_with_four_values(client: Any, db: psycopg.Connection) -> None:
+def test_the_tier_has_four_values_and_is_read_from_settings(client: Any, db: psycopg.Connection) -> None:
+    """The value is read back with the settings; it is declared with PUT /v1/ai/google-tier (the signed
+    declaration: tests/test_contract_2_6.py), never by PATCH."""
     _, token = pair_v2(db)
     assert client.get("/v1/settings", headers=auth(token)).json()["google_ai_tier"] == "unknown"
-    wrong = client.patch("/v1/settings", headers=auth(token), json={"google_ai_tier": "maybe"})
-    assert wrong.status_code == 400 and "google_ai_tier" in wrong.text
     for tier in ("free", "free_eea_own_use", "paid", "unknown"):
-        set_to = client.patch("/v1/settings", headers=auth(token), json={"google_ai_tier": tier})
-        assert set_to.status_code == 200 and set_to.json()["google_ai_tier"] == tier
+        set_settings(db, {"google_ai_tier": tier})
+        assert client.get("/v1/settings", headers=auth(token)).json()["google_ai_tier"] == tier
+    wrong = client.patch("/v1/settings", headers=auth(token), json={"google_ai_tier": "maybe"})
+    assert wrong.status_code == 400 and "PUT /v1/ai/google-tier" in wrong.text
     # E1's scope (D-142): the own-use declaration lets Gemini Live hear them, never a Google model
     assert google_tier.TALKER_TIERS == {"paid", "free_eea_own_use"}
     assert google_tier.MODEL_TIERS == {"paid"}
+    assert [google_tier.RANK[t] for t in ("unknown", "free", "free_eea_own_use", "paid")] == [0, 0, 1, 2]
 
 
 def test_each_route_s_refusal_is_one_text_in_both_languages() -> None:
@@ -224,3 +228,138 @@ def test_a_server_the_user_added_on_a_google_host_is_google_s(db, secrets_key, c
     got, fake = _ask(db, secrets_key, clock, "gem:gemini-test")
     assert isinstance(got, PisaError) and got.code == CODE, got
     assert fake.calls == []
+
+
+# --- E1 GT-2: the embeddings slot does not go through the gateway ---
+
+GEM_URL = "https://generativelanguage.googleapis.com/v1"
+
+
+def _gem_server(db: psycopg.Connection, *, slot: bool = True) -> None:
+    """The user's own server on Gemini's compatible endpoint, probed to embed, set as `memory.embed`."""
+    db.execute(
+        "INSERT INTO model_servers (id, name, base_url) VALUES ('gem', 'Gemini compatible', %s)", (GEM_URL,)
+    )
+    db.execute(
+        "INSERT INTO model_capabilities (provider, model_id, probe, probed_at) "
+        "VALUES ('gem', 'embedder', '{\"embeddings\": true}', now())"
+    )
+    seed_catalog(db, [{"ref": "gem:embedder", "capabilities": ["embeddings"], "input": 0.0, "output": 0.0}])
+    if slot:
+        db.execute(
+            "UPDATE model_slots SET model_ref = 'gem:embedder', fallback_ref = NULL WHERE id = 'memory.embed'"
+        )
+
+
+def _embed(db: psycopg.Connection, secrets_key: str, clock: Any) -> tuple[Any, Any]:
+    import asyncio
+
+    import httpx
+
+    from pisa.db.pool import open_pool
+    from pisa.infra.hard_limit import DEFAULT
+    from pisa.infra.keys import KeyStore
+    from pisa.services.skills import gateway_embed
+    from tests.openai_compat_fake import FakeServer
+
+    fake = FakeServer.preset("ollama-real", embeddings=True)
+
+    async def go() -> Any:
+        pool = await open_pool(dsn(db), max_size=2)
+        try:
+            http = httpx.AsyncClient(transport=fake.transport())
+            embed = gateway_embed(
+                pool, KeyStore(SecretStr(secrets_key)), clock, owner_at(), DEFAULT, http_client=http
+            )
+            try:
+                return await embed(["a private note"], "document")
+            except PisaError as err:
+                return err
+        finally:
+            await pool.close()
+
+    got = asyncio.run(go())
+    return got, fake
+
+
+@pytest.mark.parametrize("tier", ["unknown", "free", "free_eea_own_use"])
+def test_memory_embed_on_a_google_host_is_refused_until_the_tier_is_paid(
+    db, secrets_key, clock, tier
+) -> None:  # type: ignore[no-untyped-def]
+    _gem_server(db)
+    set_settings(db, {"google_ai_tier": tier})
+    with capture_logs() as logs:
+        got, fake = _embed(db, secrets_key, clock)
+    assert isinstance(got, PisaError) and got.code == CODE, got
+    assert (got.message, got.action) == google_tier.refusal(owner_at().tag, talker=False)
+    assert fake.requests == []  # no text was sent
+    assert db.execute("SELECT count(*) FROM llm_calls").fetchone() == (0,)
+    assert [log["event"] for log in logs if log["event"] == "google_ai_tier_refused"] == [
+        "google_ai_tier_refused"
+    ]
+    assert "a private note" not in str(logs)
+
+
+def test_memory_embed_on_a_google_host_runs_on_a_paid_tier(db, secrets_key, clock) -> None:  # type: ignore[no-untyped-def]
+    _gem_server(db)
+    set_settings(db, {"google_ai_tier": "paid"})
+    got, fake = _embed(db, secrets_key, clock)
+    assert not isinstance(got, PisaError) and got is not None, got
+    ref, vectors = got
+    assert ref == "gem:embedder" and len(vectors) == 1 and [r[0] for r in fake.requests] == ["embeddings"]
+
+
+def _set_slot(
+    db: psycopg.Connection, secrets_key: str, slot: str, model: str, fallback: str | None = None
+) -> Any:
+    import asyncio
+
+    from pisa.db.pool import open_pool
+    from pisa.infra.keys import KeyStore
+    from pisa.services.ai import AiService
+    from tests.test_setup_r3 import offline
+
+    async def go() -> Any:
+        pool = await open_pool(dsn(db), max_size=2)
+        try:
+            async with offline() as http:
+                ai = AiService(
+                    pool,
+                    KeyStore(SecretStr(secrets_key)),
+                    http,
+                    speech={},
+                    owner=owner_at(),
+                    ollama_base_url=None,
+                )
+                try:
+                    return await ai.update_slot(slot, model, fallback)
+                except PisaError as err:
+                    return err
+        finally:
+            await pool.close()
+
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize("tier", ["unknown", "free", "free_eea_own_use"])
+def test_the_embeddings_slot_cannot_be_set_to_a_google_host_until_paid(db, secrets_key, tier) -> None:  # type: ignore[no-untyped-def]
+    _gem_server(db, slot=False)
+    set_settings(db, {"google_ai_tier": tier})
+    for model, fallback in (("gem:embedder", None), ("openai:text-embedding-x", "gem:embedder")):
+        set_key(db, secrets_key, "openai")
+        got = _set_slot(db, secrets_key, "memory.embed", model, fallback)
+        assert isinstance(got, PisaError) and got.code == CODE, (model, got)
+    assert db.execute("SELECT model_ref FROM model_slots WHERE id = 'memory.embed'").fetchone() in (
+        None,
+        (None,),
+    )
+
+
+def test_the_embeddings_slot_can_be_set_to_a_google_host_on_a_paid_tier(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    _gem_server(db, slot=False)
+    set_settings(db, {"google_ai_tier": "paid"})
+    got = _set_slot(db, secrets_key, "memory.embed", "gem:embedder")
+    assert not isinstance(got, PisaError), got
+    assert db.execute("SELECT model_ref FROM model_slots WHERE id = 'memory.embed'").fetchone() == (
+        "gem:embedder",
+    )

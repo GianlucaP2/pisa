@@ -9,7 +9,7 @@ anywhere. RAIL: the words of a reply prove nothing; only code's record of the ch
 import re
 from dataclasses import dataclass
 
-from pisa.domain import effects
+from pisa.domain import effects, tools
 from pisa.domain.lexicon.numbers import decimal_point
 from pisa.domain.text import fold_apostrophe, strip_marks
 
@@ -620,32 +620,19 @@ def failure(tool: str, result: str) -> str | None:
 ANY = "*"  # a change Pisa's record holds without naming its tool (one made by code, Pisa's record read back)
 
 # the tools that make the change a claim's verb names ("spostata" is a move, never an add)
-_MOVES = frozenset({
-    "move_event", "reschedule_task", "apply_option", "plan_stop", "replan", "undo_last_change", "rename_task",
-    "set_task_duration", "set_task_notes", "set_task_priority", "set_task_place", "set_task_repeat",
-    "tasks_bulk", "answer_proposal", "storyline_progress",
-})  # fmt: skip
-_ADDS = frozenset({
-    "create_event", "add_task", "apply_option", "plan_stop", "remember_to", "tasks_bulk", "answer_proposal",
-})  # fmt: skip
-_REMOVES = frozenset({
-    "cancel_event", "delete_task", "dismiss_task", "tasks_bulk", "skip_item", "undo_last_change",
-    "answer_proposal",
-})  # fmt: skip
+_MOVES = tools.named(lambda t: "move" in t.changes)
+_ADDS = tools.named(lambda t: "add" in t.changes)
+_REMOVES = tools.named(lambda t: "remove" in t.changes)
 # "Segnato: la raccomandata si ritira solo in Italia" after
 # set_task_country was rewritten "Non l'ho segnato": what Pisa notes on a task (its country, deadline, place…)
 # is marked too. A claim still needs its write in the turn.
-_NOTED = frozenset({
-    "complete_task", "mark_done", "add_task", "tasks_bulk", "set_task_country", "set_task_deadline",
-    "set_task_duration", "set_task_notes", "set_task_place", "set_task_priority", "set_task_repeat",
-    "set_task_start", "storyline_progress",  # "Segnato: spedito" after the user's "ho già spedito"
-})  # fmt: skip
+_NOTED = tools.named(lambda t: "note" in t.changes)
 _TOOLS_OF: tuple[tuple[re.Pattern[str], frozenset[str]], ...] = (
     (re.compile(r"^(?:spostat|modificat|aggiornat|sistemat|moved|changed|updated|rescheduled)"), _MOVES),
     (re.compile(r"^(?:aggiunt|mess|creat|inserit|fissat|programmat|prenotat|added|put|created|scheduled|"
                 r"booked)"), _ADDS),
     (re.compile(r"^(?:cancellat|annullat|tolt|eliminat|removed|deleted|cancell?ed)"), _REMOVES),
-    (re.compile(r"^(?:mandat|inviat|sent)"), frozenset({"send_draft", "compose_message"})),
+    (re.compile(r"^(?:mandat|inviat|sent)"), tools.named(lambda t: "send" in t.changes)),
     (re.compile(r"^segnat"), _NOTED),
 )  # fmt: skip
 
@@ -766,13 +753,7 @@ def asks_what_was_done(words: str) -> bool:
 # read behind it. The tools that read the lists (tasks, the plan, intentions, place notes), or find in them
 # what their words name (complete_task, mark_done and every task edit answer "no open task matches" from the
 # store itself).
-STATE_READS = frozenset(
-    {"get_tasks", "get_agenda", "get_plan", "what_now", "get_briefing", "low_priority_list", "tasks_bulk",
-     "complete_task", "mark_done", "my_intentions", "list_place_notes", "delete_task", "dismiss_task",
-     "restore_task", "rename_task", "plan_task", "reschedule_task", "set_task_country", "set_task_deadline",
-     "set_task_duration", "set_task_notes", "set_task_place", "set_task_priority", "set_task_start",
-     "set_task_repeat"}
-)  # fmt: skip
+STATE_READS = tools.named(lambda t: "read" in t.lists)
 _LIST_EN = r"(?:list|lists|tasks|to-?dos?|reminders)"
 _LIST_IT = r"(?:lista|liste|elenco|cose\s+da\s+fare|promemoria)"
 _STATE = re.compile(
@@ -803,10 +784,7 @@ _STATE = re.compile(
 )
 # The writes to their lists: each reads the store as it writes (add_task answers "already on the list"
 # from it, complete_task "already done"), so a turn that made one has touched the lists.
-LIST_WRITES = frozenset(
-    {"add_task", "keep_intention", "remember_to", "remember_at_place", "answer_intention", "resume_intention",
-     "confirm_intention", "close_intention", "tasks_bulk", "cancel_reminder"}
-)  # fmt: skip
+LIST_WRITES = tools.named(lambda t: "write" in t.lists)
 # app_help: a turn about Pisa's own screens names them ("Attività", "Promemoria") from its help, not their
 # lists
 LIST_TOUCH = STATE_READS | LIST_WRITES | {"app_help"}
@@ -1168,7 +1146,7 @@ _TRIED = re.compile(
 )
 # closing a task, in their words and Pisa's: the tools that close or mark one
 _CLOSES = re.compile(r"^(?:chiud|complet|spunt|segn|close|complete|mark|tick|finish|check)")
-_CLOSE_TOOLS = frozenset({"complete_task", "mark_done", "tasks_bulk"})
+_CLOSE_TOOLS = tools.named(lambda t: t.closes)
 _GENERIC = frozenset({"do", "fare", "farlo", "farla", "farli", "farle", "it", "that", "this"})
 # a booking or a time fixed outside Pisa's lists ("non sono riuscito a prenotare") is no change of theirs
 _TRIED_IT = {k: v for k, v in _IT_STEM.items() if k not in ("prenot", "fiss", "programm")}

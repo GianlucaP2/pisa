@@ -52,7 +52,8 @@ def test_create_shape_and_validation(client, auth) -> None:  # type: ignore[no-u
     assert set(task) == {
         "id", "title", "notes", "status", "due_at", "due_kind", "duration_min", "place_text", "place_id",
         "priority", "priority_reason", "priority_source", "repeat", "source", "confidence", "created_at",
-        "updated_at", "deadline_source", "start_at", "country", "private",
+        "updated_at", "deadline_source", "start_at", "country", "private", "tier", "ai", "storyline",
+        "evidence_count",
     }  # fmt: skip
     assert (task["priority_reason"], task["priority_source"]) == (None, "pisa")
     assert task["title"] == "Ritirare il pacco" and task["status"] == "open" and task["priority"] == 2

@@ -194,9 +194,10 @@ async def desired(
                 outside = await foreign.item_foreign(conn, target)
                 add("leave", rules.leave_id(ref), fire, target.get("title"), outside, rules.RIEPILOGO)
 
+    muted = {r[0] for r in await (await conn.execute("SELECT id FROM notice_mutes")).fetchall()}
     chosen: dict[str, rules.Item] = {}
     for item, _ in sorted(found, key=lambda f: (f[0].fire_at, f[0].id)):
-        if item.id not in chosen and rules.valid_item(item):
+        if item.id not in chosen and item.id not in muted and rules.valid_item(item):  # muted: cancelled
             chosen[item.id] = item
     items = list(chosen.values())[: rules.ITEMS_MAX]
     return items, await _regions(conn, lang)
@@ -488,7 +489,8 @@ class Reach:
     ) -> None:
         self._pool, self._owner, self._settings, self._push, self._clock = pool, owner, settings, push, clock
 
-    async def __call__(self, promise_id: str) -> bool:
+    async def __call__(self, ref: str, *, task: bool = False) -> bool:
+        """`ref`: a promise's id, or with `task` a task's (a kept intention's)."""
         now = self._clock()
         async with self._pool.connection() as conn:
             if await push_reaches(conn, self._push):
@@ -496,7 +498,7 @@ class Reach:
             if not phone_notify_on(self._settings) or not await phone_works(conn, now):
                 return False
             items, _ = await desired(conn, now, self._owner)
-        return rules.reminder_id(promise_id) in {i.id for i in items}
+        return (rules.task_id(ref) if task else rules.reminder_id(ref)) in {i.id for i in items}
 
 
 # --- re-syncing the connected phones on a change ------------------------------------------------------------

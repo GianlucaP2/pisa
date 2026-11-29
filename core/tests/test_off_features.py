@@ -326,7 +326,9 @@ def test_app_help_on_a_turn_about_an_off_feature_says_it_isnt_on_pisa() -> None:
             str(p.content) for m in messages for p in getattr(m, "parts", [])
             if isinstance(p, ToolReturnPart) and p.tool_name == "app_help"
         ]  # fmt: skip
-        if not returns:
+        if not any(isinstance(p, ToolReturnPart) for m in messages for p in getattr(m, "parts", [])):
+            return ModelResponse(parts=[ToolCallPart("search_tools", {"queries": ["app_help"]})])
+        if not returns:  # found through the search, then called
             return ModelResponse(parts=[ToolCallPart("app_help", {})])
         return ModelResponse(parts=[TextPart("Fatto.")])
 

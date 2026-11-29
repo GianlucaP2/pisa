@@ -1,0 +1,262 @@
+# The `marketplace_sale` playbook: its states, the kinds of event it takes in, the rules that move it, the actions it
+# places, who it waits on, and what each state does to the user's life.
+schema = 1
+name = "marketplace_sale"
+guideline = "The user sells something to a buyer, through a marketplace or directly."
+identity = "key"
+entity_kind = "order"
+stakes = "money"
+states = ["sold", "label", "handed_to_courier", "delivered", "cancelled", "returned"]
+
+[terminal]
+delivered = "done"
+cancelled = "cancelled"
+returned = "done"
+
+[[start]]
+event = "order_placed"
+debtor = "owner"
+
+[kinds.order_placed]
+act = "report_done"
+author = "any"
+refers_to = "optional"
+category = "notification"
+guideline = "An order now exists: a buyer bought what the user sells, or a shop confirms what the user ordered. A basket, a quote, an offer or a payment reminder is not an order."
+[[kinds.order_placed.examples]]
+lang = "fr"
+text = "Bonne nouvelle : votre annonce a trouvé preneur, la commande est enregistrée."
+[[kinds.order_placed.examples]]
+lang = "en"
+text = "Thanks for your purchase, we're getting order K-20418 ready."
+[[kinds.order_placed.examples]]
+lang = "es"
+text = "Tienes artículos esperando en tu cesta."
+not = true
+
+[kinds.label_created]
+act = "report_done"
+author = "any"
+refers_to = "required"
+category = "delivery"
+guideline = "A shipping label for the user's sale exists. Nothing has moved yet."
+[[kinds.label_created.examples]]
+lang = "it"
+text = "L'etichetta prepagata è pronta: stampala e applicala al pacco."
+[[kinds.label_created.examples]]
+lang = "es"
+text = "Ya puedes descargar la etiqueta de envío."
+[[kinds.label_created.examples]]
+lang = "en"
+text = "The courier collected your parcel at 14:10."
+not = true
+
+[kinds.picked_up]
+act = "report_done"
+author = "any"
+refers_to = "required"
+category = "delivery"
+guideline = "The courier took the parcel from the sender. A planned collection is not this kind."
+[[kinds.picked_up.examples]]
+lang = "pt"
+text = "A encomenda foi recolhida pelo estafeta esta tarde."
+[[kinds.picked_up.examples]]
+lang = "fr"
+text = "Le transporteur a pris en charge votre colis."
+[[kinds.picked_up.examples]]
+lang = "it"
+text = "Il ritiro è previsto per domani mattina."
+not = true
+
+[kinds.shipped]
+act = "report_done"
+author = "any"
+refers_to = "required"
+category = "delivery"
+guideline = "The goods left the sender: handed over, dispatched, on their way. A promise to ship is a promise, not this kind."
+[[kinds.shipped.examples]]
+lang = "es"
+text = "Tu pedido ya va de camino."
+[[kinds.shipped.examples]]
+lang = "en"
+text = "dropped the box at the post office this morning"
+[[kinds.shipped.examples]]
+lang = "fr"
+text = "Nous expédierons dès réception du paiement."
+not = true
+
+[kinds.delivered]
+act = "report_done"
+author = "any"
+refers_to = "required"
+category = "delivery"
+guideline = "The parcel reached its addressee, a neighbour, a locker or a pickup point. An expected day is not a delivery."
+[[kinds.delivered.examples]]
+lang = "it"
+text = "Il pacco è stato consegnato al punto di ritiro."
+[[kinds.delivered.examples]]
+lang = "pt"
+text = "Entregue hoje às 10h42, assinado na receção."
+[[kinds.delivered.examples]]
+lang = "en"
+text = "Arriving Thursday between 9 and 1."
+not = true
+
+[kinds.cancelled]
+act = "refuse_or_cancel"
+author = "any"
+refers_to = "required"
+category = "notification"
+guideline = "The order, sale, booking or appointment is called off, by either side. A right to cancel is not a cancellation."
+[[kinds.cancelled.examples]]
+lang = "pt"
+text = "A sua reserva foi cancelada a seu pedido."
+[[kinds.cancelled.examples]]
+lang = "en"
+text = "We've had to call off Tuesday's visit."
+[[kinds.cancelled.examples]]
+lang = "fr"
+text = "Vous pouvez annuler sans frais jusqu'à la veille."
+not = true
+
+[kinds.returned]
+act = "report_done"
+author = "any"
+refers_to = "required"
+category = "delivery"
+guideline = "The goods went back to the sender, or the return is recorded as received."
+[[kinds.returned.examples]]
+lang = "en"
+text = "Your return reached our warehouse."
+[[kinds.returned.examples]]
+lang = "fr"
+text = "L'article retourné a bien été réceptionné."
+[[kinds.returned.examples]]
+lang = "es"
+text = "Puedes devolverlo en un plazo de 30 días."
+not = true
+
+[[rules]]
+event = "order_placed"
+from = ["@new"]
+to = "sold"
+
+[[rules]]
+event = "label_created"
+from = ["sold"]
+to = "label"
+
+[[rules]]
+event = "picked_up"
+from = ["sold", "label"]
+to = "handed_to_courier"
+
+[[rules]]
+event = "shipped"
+from = ["sold", "label"]
+to = "handed_to_courier"
+
+[[rules]]
+event = "delivered"
+from = ["sold", "label", "handed_to_courier"]
+to = "delivered"
+
+[[rules]]
+event = "cancelled"
+from = ["sold", "label", "handed_to_courier"]
+to = "cancelled"
+
+[[rules]]
+event = "returned"
+from = ["handed_to_courier", "delivered"]
+to = "returned"
+reopens = true
+
+[actions]
+ship = { kind = "do", task = true }
+parcel_delivered = { kind = "check" }
+payout_received = { kind = "check", task = true }
+relist_item = { kind = "do" }
+
+[[placements]]
+state = "sold"
+key = "ship"
+source = "asked"
+
+[[placements]]
+state = "label"
+key = "ship"
+source = "asked"
+
+[[placements]]
+state = "handed_to_courier"
+key = "parcel_delivered"
+source = "later"
+
+[[placements]]
+state = "delivered"
+key = "payout_received"
+source = "playbook"
+after_days = 5
+
+[[placements]]
+state = "cancelled"
+key = "relist_item"
+source = "effect"
+
+[roles]
+courier = {}
+buyer = {}
+
+[waiting]
+handed_to_courier = "courier"
+
+[effects]
+sold = [
+  { kind = "money", key = "payout_pending" },
+  { kind = "time", key = "ship_deadline" },
+  { kind = "people", key = "buyer_waiting_on_owner" },
+]
+label = [
+  { kind = "money", key = "payout_pending" },
+  { kind = "time", key = "ship_deadline" },
+  { kind = "people", key = "buyer_waiting_on_owner" },
+]
+handed_to_courier = [
+  { kind = "money", key = "payout_pending" },
+  { kind = "people", key = "waiting_on_courier" },
+]
+delivered = [
+  { kind = "money", key = "payout_due" },
+  { kind = "documents", key = "sale_record" },
+]
+cancelled = [
+  { kind = "other_storylines", key = "item_free_to_relist" },
+  { kind = "money", key = "payment_void" },
+]
+
+[labels.en]
+what = "sale"
+states = { sold = "sold", label = "label ready", handed_to_courier = "with the courier", delivered = "delivered", cancelled = "cancelled", returned = "returned" }
+roles = { courier = "the courier", buyer = "the buyer" }
+[labels.en.actions.ship]
+title = "Ship the parcel"
+next = "ship the parcel"
+todo = "ship the parcel"
+[labels.en.actions.payout_received]
+title = "Check the payment has arrived"
+next = "check the payment arrived"
+todo = "check the payment arrived"
+
+[labels.it]
+what = "vendita"
+states = { sold = "venduto", label = "etichetta pronta", handed_to_courier = "dal corriere", delivered = "consegnato", cancelled = "annullato", returned = "reso" }
+roles = { courier = "il corriere", buyer = "l'acquirente" }
+[labels.it.actions.ship]
+title = "Spedire il pacco"
+next = "spedire il pacco"
+todo = "spedire il pacco"
+[labels.it.actions.payout_received]
+title = "Verificare che il pagamento sia arrivato"
+next = "verificare che il pagamento sia arrivato"
+todo = "verificare che il pagamento sia arrivato"

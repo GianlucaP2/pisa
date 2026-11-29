@@ -1,4 +1,4 @@
-"""The brain's Pisa Learn tools, on a turn about a course only (`learn.about_course`):
+"""The brain's Pisa Learn tools, offered only while they have a course (`has_rows:courses`):
 nothing joins any turn's fixed prompt or always-sent tools.
 
 - `learn_ask`: a deep question about their sources, answered by the cited path (retrieval, the Citations API,
@@ -13,10 +13,11 @@ from typing import Any
 from pydantic_ai import Agent
 
 from pisa.brain.profile_tools import ProfileTurn
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import block
 from pisa.domain import results
 from pisa.domain.errors import PisaError
+from pisa.domain.tool_output import TEXT
 from pisa.ports.learn import LearnData
 
 # this turn's line, after the cached prefix, only on a course turn (never in the fixed part)
@@ -34,7 +35,7 @@ def add_learn_tools(agent: Agent[None, str], learn: LearnData, turn: ProfileTurn
     def learn_line() -> str:
         return TURN_LINE
 
-    @offer(agent)
+    @tool(agent, "read", outside="learn-answer", output=TEXT)
     async def learn_ask(question: str) -> str:
         """Answer the user's question about their course's sources (papers they imported): a fact, a number, a
         table, why the authors made a design choice. Every sentence comes back checked and cited; say it as it
@@ -53,7 +54,7 @@ def add_learn_tools(agent: Agent[None, str], learn: LearnData, turn: ProfileTurn
             "Pisa Learn's checked answer, written from their papers' text: say it as it is",
         )
 
-    @offer(agent)
+    @tool(agent, "read", outside="learn-sources", output=TEXT)
     async def learn_sources() -> str:
         """The user's Pisa Learn sources (papers, pages, files) and the state of each: ready, still being
         read, needing their copy, or several papers matching a title for them to choose."""

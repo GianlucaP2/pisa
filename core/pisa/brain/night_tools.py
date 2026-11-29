@@ -7,15 +7,16 @@ from collections.abc import Callable
 
 from pydantic_ai import Agent
 
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import data_block
+from pisa.domain.tool_output import TEXT
 from pisa.ports.night import NightRecords
 
 LIMIT = 40  # records a call returns; "Dammi tutto" shows the whole drawer on their phone
 
 
 def add_night_tools(agent: Agent[None, str], night: NightRecords, lang: Callable[[], str]) -> None:
-    @offer(agent)
+    @tool(agent, "read", own=True, output=TEXT)
     async def stanotte(query: str = "") -> str:
         """What Pisa did last night and what its night holds (stanotte, la notte): its ideas with their
         evidence grade, the dead ones and why, its open questions, the scan, each with its id. Only Pisa's own

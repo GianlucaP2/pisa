@@ -89,6 +89,7 @@ def test_a_trip_he_changes_mid_read_survives_the_merge(client, db, monkeypatch, 
     # the same change committed before the read: their trip survives it
     db.execute("DELETE FROM trips")
     db.execute("DELETE FROM email_messages WHERE id = 'f1'")
+    db.execute("DELETE FROM source_item WHERE source = 'mail' AND source_ref = 'f1'")
     db.execute("UPDATE email_messages SET trip_read_at = NULL")
     _refresh(client)
     (hotel, before) = db.execute("SELECT id, legs FROM trips").fetchone()

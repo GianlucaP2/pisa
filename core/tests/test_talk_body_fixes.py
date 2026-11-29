@@ -512,8 +512,7 @@ def test_10_brackets_only_as_a_short_token_optional_args_absent_and_more_content
 
 
 def test_10_the_rail_runs_a_write_with_an_omitted_optional_argument_as_absent() -> None:
-    from pydantic_ai.messages import ToolCallPart
-
+    from pisa.brain.broker import Call
     from pisa.brain.receipts import NoPlaceholders
 
     ran: list[dict[str, Any]] = []
@@ -522,15 +521,8 @@ def test_10_the_rail_runs_a_write_with_an_omitted_optional_argument_as_absent() 
         ran.append(args)
         return "ok"
 
-    class Ctx:
-        messages: tuple[Any, ...] = ()
-        run_step = 1
-
-    call = ToolCallPart(tool_name="create_event", args={})
     args = {"title": "Cena", "start": "2026-11-12T20:00", "owner_said": "none"}
-    out = run_talk(
-        NoPlaceholders().wrap_tool_execute(Ctx(), call=call, tool_def=None, args=args, handler=handler)  # type: ignore[arg-type]
-    )
+    out = run_talk(NoPlaceholders().wrap(Call("create_event", args, "chat"), handler))
     assert out == "ok" and ran == [{"title": "Cena", "start": "2026-11-12T20:00", "owner_said": None}]
 
 

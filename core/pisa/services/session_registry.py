@@ -42,7 +42,12 @@ _background = Background()
 # triggers; the payload is the table's name). The API process tells the connected apps what to read again.
 TODAY_CHANNEL = "pisa_today"
 TODAY_EVERY_S = 1.0  # `pisa.app.changed` at most this often: a sync's or a bulk change's statements are one
-_VIEWS = {"tasks": ("riepilogo", "plan", "tasks"), "calendar_events": ("riepilogo", "plan", "agenda")}
+_VIEWS = {
+    "tasks": ("riepilogo", "plan", "tasks"),
+    "calendar_events": ("riepilogo", "plan", "agenda"),
+    "forse_item": ("forse",),  # contract 2.6: the lane of what Pisa is unsure of
+    "storyline": ("storylines",),
+}
 
 
 class SessionRegistry:
@@ -342,7 +347,7 @@ class TodayChanged:
     async def _tell(self) -> None:
         await asyncio.sleep(self._every_s)  # what changes meanwhile goes in the same event
         views, self._views, self._waiting = self._views, set(), False
-        order = ("riepilogo", "plan", "tasks", "agenda")
+        order = ("riepilogo", "plan", "tasks", "agenda", "forse", "storylines")
         value = {"views": [v for v in order if v in views], "at": self._clock().isoformat()}
         told = self._registry.tell("pisa.app.changed", value)
         _log.info("today_changed_told", devices=len(told), views=value["views"])

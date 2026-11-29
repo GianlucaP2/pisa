@@ -12,6 +12,7 @@ from psycopg import AsyncConnection
 
 from pisa.domain.mail import MailMessage
 from pisa.domain.owner_model import OwnerModel, alias_candidates, norm
+from pisa.services import source_items
 
 
 async def load(conn: AsyncConnection, account: str) -> OwnerModel:
@@ -92,11 +93,15 @@ async def confirm(conn: AsyncConnection, account: str, alias: str, now: datetime
     )
     if cur.rowcount < 1:
         return False
-    await conn.execute(
-        "UPDATE email_messages SET owner_authored = true "
-        "WHERE lower(from_address) = %s AND NOT owner_authored AND 'SENT' = ANY(labels)",  # E1 SP-1
-        (key,),
-    )
+    marked = await (
+        await conn.execute(
+            "UPDATE email_messages SET owner_authored = true "
+            "WHERE lower(from_address) = %s AND NOT owner_authored AND 'SENT' = ANY(labels) "  # E1 SP-1
+            "RETURNING id",
+            (key,),
+        )
+    ).fetchall()
+    await source_items.set_mail_owner(conn, [r[0] for r in marked], True)
     return True
 
 
@@ -107,9 +112,12 @@ async def forget(conn: AsyncConnection, account: str, alias: str) -> bool:
     gone = await conn.execute(
         "DELETE FROM owner_identity WHERE account = %s AND alias = %s", (norm(account), key)
     )
-    await conn.execute(
-        "UPDATE email_messages SET owner_authored = false WHERE lower(from_address) = %s AND owner_authored "
-        "AND lower(from_address) <> %s",
-        (key, norm(account)),
-    )
+    freed = await (
+        await conn.execute(
+            "UPDATE email_messages SET owner_authored = false WHERE lower(from_address) = %s "
+            "AND owner_authored AND lower(from_address) <> %s RETURNING id",
+            (key, norm(account)),
+        )
+    ).fetchall()
+    await source_items.set_mail_owner(conn, [r[0] for r in freed], False)
     return gone.rowcount > 0

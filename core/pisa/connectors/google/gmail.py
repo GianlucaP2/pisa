@@ -14,8 +14,10 @@ Calls (base https://gmail.googleapis.com/gmail/v1/users/me):
 
 import asyncio
 import base64
+import time
+from collections.abc import Callable
 from datetime import UTC, datetime
-from email.utils import getaddresses
+from email.utils import getaddresses, parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -33,11 +35,16 @@ from pisa.domain.mail import (
     ThreadFetch,
     ical_uids,
 )
-from pisa.domain.quote_cut import Cut, cut_html, cut_text
+from pisa.domain.mail_segments import Cut, Forward, MailInput, cut, segments
 from pisa.domain.visible import normalize, plain
+from pisa.domain.when import build_tables, stated_instant
+from pisa.logging import get_logger
 from pisa.ports.sources import HistoryExpired
 
+_log = get_logger("pisa.gmail")
+
 BASE = GMAIL_BASE
+_EMBEDDED = "message/rfc822"
 _FETCH_CONCURRENCY = 4
 _FETCH_PER_SECOND = 20  # messages.get costs 5 quota units; Gmail allows 250 units/s per user: stay at 100
 
@@ -78,16 +85,26 @@ def _walk(part: dict[str, Any]) -> list[dict[str, Any]]:
     return parts
 
 
+def _walk_main(part: dict[str, Any]) -> list[dict[str, Any]]:
+    """The parts that are the message's own: those inside an embedded message (a forward) are left out."""
+    parts = [part]
+    if str(part.get("mimeType", "")).lower() != _EMBEDDED:
+        for child in part.get("parts") or []:
+            if isinstance(child, dict):
+                parts += _walk_main(child)
+    return parts
+
+
 def _flat(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
-def plain_body(payload: dict[str, Any]) -> tuple[str | None, int]:
+def plain_body(payload: dict[str, Any], *, embedded: bool = True) -> tuple[str | None, int]:
     """The message text: text/plain if present (unless the HTML they see hides text), else text/html converted
     to text. Attachments skipped. With it, the hidden runs left out (zero-width characters, hidden HTML), a
-    count only."""
+    count only. `embedded`: the text of embedded messages (forwards) is read too."""
     plain_parts, html = [], []
-    for part in _walk(payload):
+    for part in _walk(payload) if embedded else _walk_main(payload):
         if part.get("filename"):
             continue
         mime = str(part.get("mimeType", "")).lower()
@@ -111,28 +128,115 @@ def plain_body(payload: dict[str, Any]) -> tuple[str | None, int]:
     return text[:BODY_MAX_CHARS], hidden
 
 
-def quote_cut(payload: dict[str, Any], text: str | None) -> Cut | None:
-    """The message without its quoted history, and the history apart. The HTML is cut before it becomes text
-    (a quote block is easy to see there and hard to see after); a header the HTML leaves outside its quote
-    block ("On ... wrote:") and a message with no HTML go through the plain-text cutter. `text`: the body as
-    `plain_body` made it. None when the message has no text."""
+def _forwards(payload: dict[str, Any]) -> tuple[Forward, ...]:
+    """The embedded messages (`message/rfc822` parts): each one's own sender and date, text and markup."""
+    found: list[Forward] = []
+    for part in _walk(payload):
+        if str(part.get("mimeType", "")).lower() != _EMBEDDED:
+            continue
+        inner = _walk(part)[1:]
+        headers: list[dict[str, Any]] = part.get("headers") or next(
+            (p["headers"] for p in inner if p.get("headers")), []
+        )
+        senders = _addresses(_header(headers, "From"))
+        try:
+            sent: datetime | None = parsedate_to_datetime(_header(headers, "Date"))
+        except (TypeError, ValueError):
+            sent = None
+        texts = [
+            _decode(p)
+            for p in inner
+            if str(p.get("mimeType", "")).lower() == "text/plain" and not p.get("filename")
+        ]
+        markup = [
+            _decode(p)
+            for p in inner
+            if str(p.get("mimeType", "")).lower() == "text/html" and not p.get("filename")
+        ]
+        found.append(
+            Forward(
+                senders[0].address if senders else "",
+                sent,
+                plain(normalize("\n\n".join(texts)))[0] if texts else None,
+                "\n".join(markup) or None,
+            )
+        )
+    return tuple(found[:10])
+
+
+def _text_of(markup: str) -> str:
+    return html_to_text(markup)[0]
+
+
+def header_date_reader(sent_at: datetime | None, lang: str) -> Callable[[str], bool] | None:
+    """Whether a header's value is a date and a time written out whole, read in the user's language, then
+    English, then every other (`domain.when.stated_instant`); None for a message with no date."""
+    if sent_at is None:
+        return None
+    first = tuple(dict.fromkeys(t for t in (lang, "en") if t))
+
+    def dated(value: str) -> bool:
+        return stated_instant(value, sent_at=sent_at, first=first)
+
+    return dated
+
+
+_TABLES_BUILT = False
+
+
+async def date_tables() -> None:
+    """Every language's date table, built once per process in a thread before mail is cut, so the build (about
+    5 s) never holds the event loop: the first sync after the user connects Google runs on the API's. Its
+    duration is logged, timing only."""
+    global _TABLES_BUILT
+    if _TABLES_BUILT:
+        return
+    started = time.perf_counter()
+    languages = await asyncio.to_thread(build_tables)
+    _TABLES_BUILT = True
+    _log.info("date_tables_built", languages=languages, seconds=round(time.perf_counter() - started, 1))
+
+
+def cut_message(
+    payload: dict[str, Any],
+    text: str | None,
+    owner_addresses: frozenset[str] = frozenset(),
+    *,
+    sent_at: datetime | None = None,
+    lang: str = "",
+) -> Cut | None:
+    """The message without its quoted history, and the history apart: the new and the quoted/forwarded chunks
+    of `segments` (`domain/mail_segments.py`). `text`: the body as `plain_body` made it; `sent_at`, the
+    message's own date, and `lang`, the user's language, read a header block's date. None when the message
+    has no text."""
+    headers = payload.get("headers") or []
+    senders = _addresses(_header(headers, "From"))
+    forwards = _forwards(payload)
     html = "\n".join(
         _decode(part)
-        for part in _walk(payload)
+        for part in _walk_main(payload)
         if not part.get("filename") and str(part.get("mimeType", "")).lower() == "text/html"
     )
-    cut: Cut | None = None
-    if html:
-        new_markup, quoted_markup = cut_html(html)
-        if quoted_markup:
-            head = cut_text(html_to_text(new_markup)[0])
-            quoted = html_to_text(quoted_markup)[0]
-            cut = Cut(head.new_text, "\n".join(t for t in (head.quoted, quoted) if t))
-    if cut is None and text is not None:
-        cut = cut_text(text)
-    if cut is None:
+    if forwards and text is not None:
+        text = plain_body(payload, embedded=False)[0]  # the forwards are chunks of their own
+    if text is None and not html and not any(f.text or f.html for f in forwards):
         return None
-    return Cut(cut.new_text[:BODY_MAX_CHARS], cut.quoted[:BODY_MAX_CHARS], cut.cut_version)
+    chunks = segments(
+        MailInput(
+            sender=senders[0].address if senders else "",
+            owner_addresses=owner_addresses,
+            replying=bool(_header(headers, "In-Reply-To") or _header(headers, "References")),
+            text=text,
+            html=html or None,
+            forwards=forwards,
+        ),
+        _text_of,
+        header_date_reader(sent_at, lang),
+    )
+    found = cut(chunks)
+    return Cut(
+        found.new_text[:BODY_MAX_CHARS], found.quoted[:BODY_MAX_CHARS], found.cut_version, found.chunks
+    )
 
 
 def pdf_parts(payload: dict[str, Any]) -> tuple[Attachment, ...]:
@@ -172,13 +276,25 @@ def invite_uids(payload: dict[str, Any], fetched: dict[str, str] | None = None) 
     return ical_uids("\n".join(texts))
 
 
-def parse_message(body: dict[str, Any], fetched: dict[str, str] | None = None) -> MailMessage:
+def parse_message(
+    body: dict[str, Any],
+    fetched: dict[str, str] | None = None,
+    owner_addresses: frozenset[str] = frozenset(),
+    *,
+    lang: str = "",
+) -> MailMessage:
     payload = body.get("payload") or {}
     headers = payload.get("headers") or []
     senders = _addresses(_header(headers, "From"))
     millis = int(body.get("internalDate") or 0)
     text, hidden = plain_body(payload)
-    cut = quote_cut(payload, text)
+    result = cut_message(
+        payload,
+        text,
+        owner_addresses,
+        sent_at=datetime.fromtimestamp(millis / 1000, tz=UTC) if millis else None,
+        lang=lang,
+    )
     subject, in_subject = plain(_header(headers, "Subject"))  # a subject's hidden characters
     return MailMessage(
         id=str(body["id"]),
@@ -193,15 +309,17 @@ def parse_message(body: dict[str, Any], fetched: dict[str, str] | None = None) -
         hidden=hidden + in_subject,
         attachments=pdf_parts(payload),
         invites=invite_uids(payload, fetched),
-        new_text=cut.new_text if cut else None,
-        quoted=cut.quoted if cut else None,
-        cut_version=cut.cut_version if cut else 0,
+        new_text=result.new_text if result else None,
+        quoted=result.quoted if result else None,
+        cut_version=result.cut_version if result else 0,
+        chunks=result.chunks if result else (),
     )
 
 
 class GmailSource:
-    def __init__(self, api: GoogleApi) -> None:
+    def __init__(self, api: GoogleApi, *, lang: str = "") -> None:
         self._api = api
+        self._lang = lang  # the user's language: a header block's date is read in it first
 
     async def profile(self) -> tuple[str, str]:
         """(email address, current historyId)."""
@@ -333,6 +451,7 @@ class GmailSource:
         return texts
 
     async def _fetch(self, ids: list[str]) -> list[MailMessage]:
+        await date_tables()  # before any message is cut: a header's date may be read in any language
         gate = asyncio.Semaphore(_FETCH_CONCURRENCY)
         pace = asyncio.Lock()  # starts at most _FETCH_PER_SECOND requests a second
 
@@ -345,7 +464,10 @@ class GmailSource:
                 return None
             try:
                 body = response.json()
-                return parse_message(body, await self._calendar_attachments(message_id, body))
+                fetched = await self._calendar_attachments(message_id, body)
+                # the cut is CPU work (a header's date may scan every language): off the event loop, which on
+                # the first sync after the user connects Google is the API's (E1 HB-2)
+                return await asyncio.to_thread(parse_message, body, fetched, lang=self._lang)
             except (KeyError, ValueError, TypeError):
                 raise ConnectorError(
                     f"Gmail returned a message Pisa could not read ({message_id})."

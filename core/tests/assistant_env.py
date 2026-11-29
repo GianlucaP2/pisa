@@ -126,6 +126,27 @@ _EVENT_OF = {
 }
 
 
+# the events that make a message's category (`playbooks.mail_category`): a message with none is `info`
+_KIND_OF = {**_EVENT_OF, "notification": "order_placed"}
+
+
+def give_category(db: psycopg.Connection, mid: str, category: str | None, at: datetime | None = None) -> None:
+    """The events that give the message `mid` this category (the readers take it from them): none for `info`
+    or a message the intake has not judged."""
+    if category not in _KIND_OF:
+        return
+    item = db.execute(
+        "INSERT INTO source_item (source, source_ref, occurred_at, purge_at, chunker) "
+        "VALUES ('mail', %s, now(), now() + interval '30 days', 2) RETURNING id",
+        (mid,),
+    ).fetchone()
+    assert item is not None
+    db.execute(
+        "INSERT INTO item_event (item_id, kind, created_at) VALUES (%s, %s, coalesce(%s, now()))",
+        (item[0], _KIND_OF[category], at),
+    )
+
+
 def add_mail(
     db: psycopg.Connection,
     sender: str,
@@ -135,11 +156,11 @@ def add_mail(
     category: str = "action_required",
     labels: tuple[str, ...] = ("INBOX",),
 ) -> None:
-    """A message the intake read at `triaged_at`: its category, and the event the category stands for."""
+    """A message the intake read at `triaged_at`: the event its category stands for."""
     mid = uuid.uuid4().hex
     db.execute(
         "INSERT INTO email_messages (id, thread_id, from_name, from_address, subject, sent_at, labels, "
-        "intake_status, intake_category, intake_at) VALUES (%s, %s, %s, %s, %s, %s, %s, 'done', %s, %s)",
+        "intake_status, intake_at) VALUES (%s, %s, %s, %s, %s, %s, %s, 'done', %s)",
         (
             mid,
             uuid.uuid4().hex,
@@ -148,14 +169,19 @@ def add_mail(
             subject,
             triaged_at - timedelta(minutes=1),
             list(labels),
-            category,
             triaged_at,
         ),
     )
     if category in _EVENT_OF:
+        item = db.execute(
+            "INSERT INTO source_item (source, source_ref, occurred_at, purge_at, chunker) "
+            "VALUES ('mail', %s, %s, now() + interval '30 days', 2) RETURNING id",
+            (mid, triaged_at - timedelta(minutes=1)),
+        ).fetchone()
+        assert item is not None
         db.execute(
-            "INSERT INTO mail_event (message_id, kind, created_at) VALUES (%s, %s, %s)",
-            (mid, _EVENT_OF[category], triaged_at),
+            "INSERT INTO item_event (item_id, kind, created_at) VALUES (%s, %s, %s)",
+            (item[0], _EVENT_OF[category], triaged_at),
         )
 
 

@@ -1,0 +1,352 @@
+{
+ "accountant_words": {},
+ "accountant_words_and_documents": {
+  "accountant_package": "absent -> search"
+ },
+ "aire_words": {},
+ "aire_words_and_question": {
+  "note_aire": "absent -> search"
+ },
+ "ask_again_words": {
+  "note_hunch": "search -> loaded"
+ },
+ "ask_again_words_and_raised": {
+  "ask_again": "absent -> search",
+  "note_hunch": "search -> loaded"
+ },
+ "autonomy_yes_words": {},
+ "autonomy_yes_words_and_proposal": {
+  "accept_autonomy": "absent -> search"
+ },
+ "call_words": {},
+ "call_words_no_extension": {
+  "prepare_call": "search -> absent"
+ },
+ "cancel_reminder_words": {},
+ "cancel_reminder_words_and_a_reminder": {
+  "cancel_reminder": "absent -> search"
+ },
+ "close_day_words": {
+  "close_day": "search -> loaded"
+ },
+ "country_words": {
+  "set_task_country": "search -> loaded"
+ },
+ "course_words": {},
+ "course_words_and_courses": {
+  "learn_ask": "absent -> search",
+  "learn_sources": "absent -> search"
+ },
+ "courses_plain_words": {
+  "learn_ask": "absent -> search",
+  "learn_sources": "absent -> search"
+ },
+ "document_words": {},
+ "drawing_plain_words_drawing_kept": {
+  "my_drawing": "absent -> search",
+  "save_drawing": "absent -> search"
+ },
+ "drawing_tapped": {
+  "my_drawing": "absent -> loaded",
+  "save_drawing": "absent -> search"
+ },
+ "drawing_words_box_off": {
+  "show_drawing": "search -> absent",
+  "show_sheet": "search -> loaded"
+ },
+ "drawing_words_box_on": {
+  "show_sheet": "search -> loaded"
+ },
+ "email_words": {},
+ "email_words_google_off": {
+  "read_my_email": "loaded -> absent",
+  "search_my_email": "search -> absent"
+ },
+ "events_words": {},
+ "findings_kept": {
+  "my_findings": "absent -> loaded"
+ },
+ "fog_words": {},
+ "fog_words_and_places": {
+  "show_fog_of_war": "absent -> search",
+  "show_map_of_life": "absent -> search"
+ },
+ "health_words": {},
+ "health_words_connector_off": {
+  "health_summary": "search -> absent"
+ },
+ "help_words": {},
+ "hunch_words": {
+  "note_hunch": "search -> loaded"
+ },
+ "instruction_forget_words": {
+  "forget_instruction": "search -> loaded",
+  "remember_instruction": "search -> loaded"
+ },
+ "instruction_keep_words": {
+  "remember_instruction": "search -> loaded"
+ },
+ "intention_words": {
+  "keep_intention": "search -> loaded"
+ },
+ "intentions_plain_words": {
+  "my_intentions": "absent -> search",
+  "resume_intention": "absent -> search"
+ },
+ "map_of_life_words": {},
+ "map_of_life_words_and_places": {
+  "show_fog_of_war": "absent -> search",
+  "show_map_of_life": "absent -> search"
+ },
+ "message_words": {},
+ "message_words_no_extension": {
+  "prepare_message": "search -> absent"
+ },
+ "money_words": {},
+ "note_words": {
+  "save_note": "search -> loaded"
+ },
+ "notes_kept": {
+  "find_note": "search -> loaded"
+ },
+ "obligations_words": {},
+ "open_app_words": {},
+ "place_note_words": {
+  "remember_at_place": "search -> loaded"
+ },
+ "plain": {
+  "loaded": [
+   "add_task",
+   "answer_check_in",
+   "app_help",
+   "ask_choice",
+   "cancel_event",
+   "close_object",
+   "compare_places",
+   "complete_task",
+   "create_event",
+   "finish",
+   "focus_object",
+   "get_agenda",
+   "get_briefing",
+   "get_current_time",
+   "get_plan",
+   "get_tasks",
+   "get_weather",
+   "mark_done",
+   "move_event",
+   "my_recent_decisions",
+   "read_my_email",
+   "remember_to",
+   "show_changes",
+   "show_item",
+   "show_note",
+   "show_place",
+   "show_places",
+   "show_plan",
+   "show_setting",
+   "stop_everything",
+   "undo_last_change",
+   "what_now",
+   "where_am_i"
+  ],
+  "search": [
+   "about_person",
+   "add_document",
+   "airport_departure",
+   "answer_intention",
+   "answer_my_question",
+   "answer_proposal",
+   "apply_option",
+   "call_place",
+   "close_day",
+   "close_intention",
+   "compose_message",
+   "confirm_intention",
+   "confirm_remember",
+   "contest_bill",
+   "delete_task",
+   "detour",
+   "dismiss_task",
+   "draft_email",
+   "draft_reply",
+   "edit_draft",
+   "events_on",
+   "find_note",
+   "find_products",
+   "first_talk",
+   "flight_claim",
+   "forget_about_me",
+   "forget_instruction",
+   "forget_place_note",
+   "get_trips",
+   "handoff_result",
+   "health_summary",
+   "keep_intention",
+   "keep_skill",
+   "keep_warranty",
+   "list_bills",
+   "list_documents",
+   "list_place_notes",
+   "low_priority_list",
+   "map_search",
+   "money_back",
+   "money_recent",
+   "nearest_pharmacy",
+   "never_learn_about",
+   "next_departures",
+   "note_hunch",
+   "obligations",
+   "open_at",
+   "open_in_app",
+   "place_details",
+   "plan_options",
+   "plan_stop",
+   "plan_task",
+   "prepare_call",
+   "prepare_cart",
+   "prepare_message",
+   "prepare_ride",
+   "prepare_shopping",
+   "prepare_table",
+   "propose_setting_change",
+   "read_page",
+   "recall",
+   "remember_about_me",
+   "remember_about_person",
+   "remember_at_place",
+   "remember_date",
+   "remember_instruction",
+   "rename_skill",
+   "rename_task",
+   "replan",
+   "reschedule_task",
+   "residency_count",
+   "restore_task",
+   "resume_everything",
+   "run_skill",
+   "save_note",
+   "save_view",
+   "schedule_skill",
+   "search_my_email",
+   "send_draft",
+   "set_home",
+   "set_person_place",
+   "set_quiet_mode",
+   "set_ritual",
+   "set_task_country",
+   "set_task_deadline",
+   "set_task_duration",
+   "set_task_notes",
+   "set_task_place",
+   "set_task_priority",
+   "set_task_repeat",
+   "set_task_start",
+   "shop_prices",
+   "show_cancel_page",
+   "show_departure_checklist",
+   "show_drawing",
+   "show_email",
+   "show_events",
+   "show_findings",
+   "show_products",
+   "show_sheet",
+   "skip_item",
+   "stanotte",
+   "start_navigation",
+   "stop_orbit",
+   "subscription_used",
+   "table_slots",
+   "tasks_bulk",
+   "tell_the_team",
+   "thing",
+   "transit_alerts",
+   "travel_time",
+   "undo_adjustment",
+   "walk_times",
+   "warranty_check",
+   "weather_alerts",
+   "web_search",
+   "what_did_i_do",
+   "what_you_know_about_me",
+   "while_i_was_away",
+   "wish_skill",
+   "ztl_status"
+  ]
+ },
+ "plain_with_everything": {
+  "accept_autonomy": "absent -> search",
+  "accountant_package": "absent -> search",
+  "ask_again": "absent -> search",
+  "cancel_reminder": "absent -> search",
+  "learn_ask": "absent -> search",
+  "learn_sources": "absent -> search",
+  "my_drawing": "absent -> search",
+  "my_findings": "absent -> loaded",
+  "my_intentions": "absent -> search",
+  "note_aire": "absent -> search",
+  "resume_intention": "absent -> search",
+  "save_drawing": "absent -> search",
+  "show_fog_of_war": "absent -> search",
+  "show_map_of_life": "absent -> search",
+  "show_view": "absent -> search",
+  "storyline_progress": "absent -> search",
+  "their_time": "absent -> search"
+ },
+ "price_words": {},
+ "redraw_words_drawing_kept": {
+  "my_drawing": "absent -> search",
+  "save_drawing": "absent -> search"
+ },
+ "redraw_words_no_drawing": {},
+ "reminder_exists_plain_words": {
+  "cancel_reminder": "absent -> search"
+ },
+ "research_words": {},
+ "residency_words": {},
+ "resume_words": {},
+ "resume_words_and_intentions": {
+  "my_intentions": "absent -> search",
+  "resume_intention": "absent -> search"
+ },
+ "ride_words": {},
+ "save_drawing_words_drawing_kept": {
+  "my_drawing": "absent -> search",
+  "save_drawing": "absent -> search"
+ },
+ "save_view_words": {},
+ "save_view_words_sheet_on_screen": {},
+ "setting_words": {},
+ "sheet_words": {
+  "show_sheet": "search -> loaded"
+ },
+ "slots_words": {},
+ "storyline_words": {},
+ "storyline_words_and_storyline": {
+  "storyline_progress": "absent -> search"
+ },
+ "table_words": {},
+ "team_words": {
+  "tell_the_team": "search -> loaded"
+ },
+ "their_time_words": {},
+ "their_time_words_and_zone": {
+  "their_time": "absent -> search"
+ },
+ "view_named": {},
+ "view_named_and_views": {
+  "show_view": "absent -> search"
+ },
+ "waiting_words": {
+  "keep_intention": "search -> loaded"
+ },
+ "waiting_words_and_intentions": {
+  "keep_intention": "search -> loaded",
+  "my_intentions": "absent -> search",
+  "resume_intention": "absent -> search"
+ },
+ "wish_words": {
+  "remember_instruction": "search -> loaded",
+  "wish_skill": "search -> loaded"
+ }
+}

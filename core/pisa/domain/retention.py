@@ -5,7 +5,8 @@
   waits a day (`MESSAGES_GRACE`) before the 03:30 prune acts on it: nothing goes the night they change it.
 - Everything else about them is kept until they delete it; only the closed list goes by age
   (`maintenance.prune_history`, `prune_places`), and their own deletes (`services/erase.py`).
-- The text Pisa read from their Gmail is the one thing kept short (`MAIL_TEXT_KEPT`): see `mail_purge`.
+- The text Pisa read from a source (their mail, their chat turns, a calendar's fields) is the one thing kept
+  short (`ITEM_TEXT_KEPT`): see `intake_purge`.
 """
 
 from datetime import UTC, datetime, time, timedelta
@@ -25,9 +26,10 @@ BATCH = 5000  # rows a prune deletes a statement
 
 PAIR_TOKENS_KEPT = timedelta(days=7)  # a pairing token, a week past its expiry (security material)
 CURIOUS_SOURCES_KEPT = timedelta(days=90)  # its lateral check is cached 90 days (curious.LATERAL_DAYS)
-# What Pisa reads from Gmail (`services/mail_purge.py`, nightly): the mail's text goes 30 days after it was
-# fetched, the keys of a thing 30 days after its last task closed; the rows and the tasks stay.
-MAIL_TEXT_KEPT = timedelta(days=30)
+# What Pisa reads from a source (`services/intake_purge.py`, nightly): an item's text goes 30 days after it
+# was recorded, whatever the source (a source may keep it shorter, never longer: `ITEM_TEXT_KEPT` is the
+# cap), the keys of a thing 30 days after its last task closed; the rows and the tasks stay.
+ITEM_TEXT_KEPT = timedelta(days=30)
 MAIL_KEYS_KEPT_AFTER_CLOSE = timedelta(days=30)
 
 

@@ -24,10 +24,11 @@ from pydantic_ai import Agent
 from pisa.brain.handoff_tools import Shower
 from pisa.brain.profile_tools import ProfileTurn
 from pisa.brain.purpose import purposeful
-from pisa.brain.registry import offer
+from pisa.brain.registry import tool
 from pisa.brain.untrusted import data_block
 from pisa.domain import handoffs as hrules
 from pisa.domain import world as rules
+from pisa.domain.tool_output import TEXT
 from pisa.ports.world import WorldData
 
 FOUND_FOR_S = 1800.0  # a search's products can go in a cart this long after
@@ -90,7 +91,7 @@ def add_world_tools(
             site=url,
         )
 
-    @offer(agent)
+    @tool(agent, "read", output=TEXT)
     @purposeful("look")
     async def find_products(merchant: str, query: str) -> str:
         """Search a US store's catalog for what the user wants to buy ("comprami delle lampadine su Target"):
@@ -120,7 +121,7 @@ def add_world_tools(
             + "\nPick what fits their words and call prepare_cart with those ids; nothing is bought."
         )
 
-    @offer(agent)
+    @tool(agent, "proposal", phone_act="pisa.surface", output=TEXT)
     @purposeful("propose")
     async def prepare_cart(merchant: str, product_ids: list[str], quantities: list[int] | None = None) -> str:
         """Build the cart at a US store (UCP) with products find_products found, and put the store's own

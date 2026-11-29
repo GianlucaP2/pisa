@@ -1873,6 +1873,7 @@ class DeviceSession:
         why = await self.consent_refused(pisa.get("consent"), words, getattr(message, "lang", None))
         if why is not None:  # before any AI call (CONTRACT-2 §4.4)
             self._refuse_run(thread, run_id, disclosure_rules.CONSENT_REQUIRED, why)
+            self.runtime.held_turns.hold(self.device.id, body)  # goes again once they allow it
             return
         app_id = self._app_ids.get(reply_to)
         self._turn(reply_to, thread, run_id, app_id)

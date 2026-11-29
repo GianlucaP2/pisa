@@ -207,6 +207,11 @@ def radius(metres: int | float | None) -> int:
     return int(min(max(int(metres or RADIUS_MIN), RADIUS_MIN), RADIUS_MAX))
 
 
+def valid_id(value: str) -> bool:
+    """An id the phone's schedule may hold (1-64 of `[A-Za-z0-9_-]`)."""
+    return bool(_ID.fullmatch(value))
+
+
 def valid_item(item: Item) -> bool:
     """Within the schema: what the server would never send otherwise (a programming error, logged)."""
     return (

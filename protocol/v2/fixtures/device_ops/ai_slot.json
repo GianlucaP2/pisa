@@ -1,0 +1,49 @@
+{
+  "description": "The ai_slot signed device op (contract 2.6). PUT /v1/ai/slots/{id} sets which model serves a feature slot, so it decides which provider receives the user's words. The target is `<slot id>:<SHA-256 hex of the body exactly as sent>`; signed once the server holds a Face ID key. An unknown slot is refused (404) before the signature is spent.",
+  "canonicalFormat": "pisa-device\\nop=<op>\\ntarget=<target>\\nnonce=<nonce>\\nexpires_at=<iso>",
+  "signedRoutes": [
+    {
+      "method": "PUT",
+      "path": "/v1/ai/slots/{id}",
+      "idFrom": "path"
+    }
+  ],
+  "unsignedRoutes": [
+    {
+      "method": "GET",
+      "path": "/v1/ai/slots"
+    }
+  ],
+  "cases": [
+    {
+      "name": "a slot's model, no fallback",
+      "method": "PUT",
+      "path": "/v1/ai/slots/chat.conversation",
+      "body": "{\"model\":\"openai:example-small\",\"fallback\":null}",
+      "bodySha256": "4c753be5d42020e9dddc3d8da7f0c646747effd51d95a9d693cd02cb26c01e5d",
+      "challenge": {
+        "action": "device",
+        "op": "ai_slot",
+        "target": "chat.conversation:4c753be5d42020e9dddc3d8da7f0c646747effd51d95a9d693cd02cb26c01e5d"
+      },
+      "nonce": "bm9uY2UtZGV2aWNlLW9w",
+      "expires_at": "2026-11-26T10:05:00Z",
+      "canonical": "pisa-device\nop=ai_slot\ntarget=chat.conversation:4c753be5d42020e9dddc3d8da7f0c646747effd51d95a9d693cd02cb26c01e5d\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-26T10:05:00Z"
+    },
+    {
+      "name": "the same slot with a fallback",
+      "method": "PUT",
+      "path": "/v1/ai/slots/chat.conversation",
+      "body": "{\"model\":\"openai:example-small\",\"fallback\":\"anthropic:example-fast\"}",
+      "bodySha256": "149d433948bca4221d09b6f142ef79f14548bf1aa52a75a1e585d1544f00e98d",
+      "challenge": {
+        "action": "device",
+        "op": "ai_slot",
+        "target": "chat.conversation:149d433948bca4221d09b6f142ef79f14548bf1aa52a75a1e585d1544f00e98d"
+      },
+      "nonce": "bm9uY2UtZGV2aWNlLW9w",
+      "expires_at": "2026-11-26T10:05:00Z",
+      "canonical": "pisa-device\nop=ai_slot\ntarget=chat.conversation:149d433948bca4221d09b6f142ef79f14548bf1aa52a75a1e585d1544f00e98d\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-26T10:05:00Z"
+    }
+  ]
+}

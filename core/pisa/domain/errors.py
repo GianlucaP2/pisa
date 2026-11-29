@@ -56,6 +56,13 @@ RestOnlyErrorCode = Literal[
     "provider_in_use",
     # what another device owns (its conversation): only that device acts on it
     "other_device",
+    # contract 2.6: PISA_SECRETS_KEY is not set, so a route that seals a secret (a key, a Google client, a
+    # model server's key) can't store it
+    "secrets_key_missing",
+    # contract 2.6: `DELETE /v1/notices/{id}` for a notice that already reached the user
+    "notice_delivered",
+    # contract 2.6: `POST /v1/forse/{id}/answer` for an item answered already (`action` and `at` say how)
+    "forse_decided",
 ]
 ErrorCode = ProtocolErrorCode | RestOnlyErrorCode
 
@@ -107,6 +114,9 @@ _HTTP_STATUS: dict[str, int] = {
     "ai_consent_required": 409,
     "provider_in_use": 409,
     "other_device": 403,
+    "secrets_key_missing": 409,
+    "notice_delivered": 409,
+    "forse_decided": 409,
 }
 
 # Contract 2's approval resume (`POST /v1/approvals/{id}/resume`, protocol/v2/openapi-v2-delta.json) answers a

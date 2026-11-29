@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from structlog.testing import capture_logs
 
 from pisa.db.pool import open_pool
+from pisa.domain import when
 from pisa.infra.keys import KeyStore
 from pisa.services.google import GoogleService
 from pisa.services.google_sync import calendar_window, sync_calendar, sync_gmail
@@ -45,6 +46,13 @@ def fake(http_handler: dict[str, object]) -> FakeGoogle:
     google = FakeGoogle()
     http_handler["handler"] = google
     return google
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _date_tables() -> None:
+    """The first sync builds every language's date table first, once per process (`gmail.date_tables`, about
+    5 s): built here, before any test's wait, so a wait times the sync and not the build."""
+    when.build_tables()
 
 
 def wait_for(db: psycopg.Connection, query: LiteralString, expected: object, timeout: float = 5.0) -> None:
@@ -368,7 +376,7 @@ def test_disconnect_revokes_and_deletes_caches_but_keeps_tasks(client, auth, fak
     assert created.status_code == 201
     assert client.delete("/v1/connectors/google", headers=auth).status_code == 204
     assert fake.revoked == [REFRESH_TOKEN]
-    for table in ("connector_accounts", "email_messages", "calendars", "calendar_events"):
+    for table in ("connector_accounts", "email_messages", "source_item", "calendars", "calendar_events"):
         assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,), table
     assert db.execute("SELECT count(*) FROM tasks").fetchone() == (1,)
     assert (
@@ -431,6 +439,10 @@ def test_gmail_first_then_incremental_then_expired_history(db, secrets_key, cloc
     assert second.changed == 3  # one added, one relabelled, one deleted
     found = messages(db)
     assert set(found) == {"m-parcel", "m-html", "m-new"}  # the promo was deleted at Google
+    # every stored mail is an item with its chunk; the deleted one left none (the adapter's purge, no FK)
+    items = db.execute("SELECT source_ref FROM source_item WHERE source = 'mail'").fetchall()
+    assert {r[0] for r in items} == set(found)
+    assert db.execute("SELECT count(*) FROM source_chunk").fetchone() != (0,)
     parcel = found["m-parcel"]
     assert parcel[:3] == ("Poste Italiane", "noreply@posteitaliane.example", "Il tuo pacco è in giacenza")
     assert parcel[3] == ["INBOX", "CATEGORY_UPDATES"]  # UNREAD removed by the history

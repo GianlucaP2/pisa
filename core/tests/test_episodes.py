@@ -387,7 +387,7 @@ def test_the_tool_is_deferred_and_returns_own_records_as_data() -> None:
         return [t.name for t in seen if not t.defer_loading]
 
     without, with_ = offered(False), offered(True)
-    assert "recall" not in with_ and len(with_) == 32 and with_ == without  # the first request keeps its 32
+    assert "recall" not in with_ and len(with_) == 34 and with_ == without  # the first request keeps its 34
     assert "recall" in {t.name for t in hidden}
     for query in (["recall"], ["memory of his days"], ["where was he with whom"], ["ricordi"]):
         assert "recall" in tool_search.search(None, query, hidden), query
@@ -741,7 +741,7 @@ def test_the_first_request_is_byte_identical_with_the_memory_tables_empty_or_ful
         )
         db.execute("TRUNCATE messages, conversations, pisa_decisions, notifications, devices CASCADE")
     assert seen[0] == seen[1]  # +0 chars and +0 tools with the memory's rows
-    assert "recall" not in json.loads(seen[0][3]) and len(json.loads(seen[0][3])) == 32
+    assert "recall" not in json.loads(seen[0][3]) and len(json.loads(seen[0][3])) == 34
 
 
 def test_the_memory_screen_days_sources_correct_forget_and_stanotte(client, db, clock) -> None:  # type: ignore[no-untyped-def]
@@ -838,14 +838,14 @@ def test_the_memory_scenarios_in_order_in_one_database(
 
 def test_recall_stays_behind_search_tools_on_his_past_questions_too() -> None:
     """`recall` is never offered at once, even when his words ask about his past."""
-    from pisa.domain import tool_choice
+    from pisa.brain import routing_words
 
     for words in (
         "con chi ero a cena lunedì sera?",
         "ti ricordi dove ho parcheggiato ieri?",
         "what did I do last Tuesday?",
     ):
-        assert "recall" not in tool_choice.tools_for(words), words
+        assert "recall" not in routing_words.tools_for(words), words
 
 
 # --- the review of ed7f8642 --------------------------------------------------------------------

@@ -121,23 +121,32 @@ async def enqueue(
     (contract 2.3, `pisa.notify`) and its moment: no push to a phone that acked it
     (`phone_notify.on_phone`)."""
     held = respect_quiet and priority != "urgent" and is_quiet(now, await load(conn, lang), timezone)
+    # an alert the user cancelled on their phone (`notices.cancel`): stored as a history row, never sent
+    muted = local_id is not None and (
+        await (await conn.execute("SELECT 1 FROM notice_mutes WHERE id = %s", (local_id,))).fetchone()
+        is not None
+    )
+    held = held and not muted
     notification_id = uuid.uuid4()
     await conn.execute(
         "INSERT INTO notifications (id, kind, text, lang, priority, device_id, created_at, queued_at, "
         "delivered_via, summary, check_in_id, choices, expects_reply, weekly, done, urgency, event_at, "
-        "not_before, silent, speak, ledger_week, path, person_id, turn_id, sheet_id, local_id, local_at) "
+        "not_before, silent, speak, ledger_week, path, person_id, turn_id, sheet_id, local_id, local_at, "
+        "delivered_at, cancelled_at) "
         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-        "%s, %s, %s, %s)",
+        "%s, %s, %s, %s, %s, %s)",
         (
-            notification_id, kind, text, lang, priority, device_id, now, now, "held" if held else None,
+            notification_id, kind, text, lang, priority, device_id, now, now,
+            "none" if muted else ("held" if held else None),
             summary, check_in_id, Jsonb(choices) if choices else None,
             True if check_in_id or expects_reply else None,
             True if weekly else None, Jsonb(done) if done else None, urgency or form.urgency(kind, priority),
             event_at, not_before, True if silent else None, speak if speak in form.SPEAKS else None,
             ledger_week, path, person_id, turn_id, sheet_id, local_id, local_at,
+            now if muted else None, now if muted else None,
         ),
     )  # fmt: skip
-    if not held:
+    if not held and not muted:
         await conn.execute("SELECT pg_notify(%s, %s)", (OUTBOX_CHANNEL, str(notification_id)))
     _log.info("notification_queued", notification_id=str(notification_id), kind=kind, held=held)
     return notification_id, held

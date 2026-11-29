@@ -21,7 +21,7 @@ D-122 retires it. Apache-2.0: `protocol/LICENSE`, third-party notices in `protoc
 
 ## Frozen
 
-`FROZEN.json` holds the sha256 of the schema (contract `2.3`), of `core:1` and of `core:2`; a test fails if one
+`FROZEN.json` holds the sha256 of the schema (contract `2.6`), of `core:1` and of `core:2`; a test fails if one
 changes.
 - A **contract minor** (an optional field, a new `pisa.*` event, a feature) bumps `x-pisa-contract` in the
   generator, regenerates, and records the new digest in `FROZEN.json`, keeping the old one in `history`.
@@ -30,7 +30,7 @@ changes.
 
 | File | sha256 |
 |---|---|
-| `schema/pisa-contract-2.schema.json` (contract 2.3) | `a5ace8b93272643bd8a1658becceea57e5c1413bf50df7e6d03dec77ed6f5133` |
+| `schema/pisa-contract-2.schema.json` (contract 2.6) | `c5139c069fb694b17bf1e581cf4255e3bd0705a67ddfbf6d9ff7ba99c93c35c0` |
 | `catalog/pisa-core.catalog.v1.json` (`core:1`) | `c464833c2aa3184107e042071c0ddf477b7ef809d4d53d41488fd79f39e272cc` |
 | `catalog/pisa-core.catalog.v2.json` (`core:2`) | `04e29e9cd681b0187de5a13ce83bf212d3a6a3cca94f01ea0b516f1e215fb465` |
 
@@ -130,6 +130,35 @@ frame, schema or catalog changes, so `FROZEN.json` is as it was): `GET /v1/owner
 the default, `confirmed` or `all`) lists the addresses Pisa saw the user write from, `POST
 /v1/owner/aliases/{address}/confirm` says one is theirs, `POST /v1/owner/aliases/{address}/forget` says it is
 not. Bodies: `OwnerAliases` and `OwnerAlias`. Guide: `docs-site/build-a-client/owner.md`.
+
+## Contract 2.6: docs address, signed Google tier and slot, notices
+
+Additive over 2.5 (a client of 2.0 to 2.5 is served its own; every 2.5 frame and document stays valid), with two
+named tightenings of REST routes a 2.5 client could call unsigned (below). This section is the 2.6 changelog:
+each later task of the 2.6 minor appends its own rows here, and nothing in it is final until the minor ships.
+
+| Addition | Where | |
+|---|---|---|
+| `docsUrl` (optional) | `$defs/ServerDiscovery` | an https address of at most 200 characters, present only when the operator set one (`PISA_DOCS_URL`). A client shows its help link only when it is there |
+| `ApprovalErrorCode`'s text | `$defs/ApprovalErrorCode` | `biometric_required` is "a valid device-key signature (Face ID in the PISA app)". The wire is as it was |
+| `PUT /v1/ai/google-tier`, `GET /v1/ai/google-tier` | REST, tag `ai` | the Google AI tier as a declaration; the feature `ai.google_tier`. **Tightening:** `PATCH /v1/settings` refuses `google_ai_tier` (400 `validation_failed`) |
+| signed device op `google_ai_tier` | `POST /v1/phone/challenge` | target the new tier; a change **to** `free_eea_own_use` (from any tier, `paid` included) or to `paid` from a lower tier is signed, always; a change to `free` or `unknown` is not. Who declared it and when is recorded and read back as `declared` |
+| signed device op `ai_slot` | `POST /v1/phone/challenge` | `PUT /v1/ai/slots/{id}`, target `<slot id>:<SHA-256 hex of the body as sent>`. **Tightening:** unsigned once the server holds a Face ID key is 403 `biometric_required` |
+| `GET /v1/notices`, `DELETE /v1/notices/{id}` | REST, tag `notices` | what waits to reach the user, and cancelling it; the feature `notices`. New code `notice_delivered` (409) |
+| `secrets_key_missing` (409) | REST error | a route that seals a secret on a server with `PISA_SECRETS_KEY` unset (was 500 `internal`) |
+| `tier` on the `ai.google` entry | `GET /v1/connections` | `{value, declared}`, so the screen needs no second call |
+| `GET /v1/forse`, `GET /v1/forse/{id}`, `POST /v1/forse/{id}/answer`, `POST /v1/forse/{id}/undo`, `DELETE /v1/forse/rules/{id}` | REST, tag `forse` | the Forse lane: what Pisa is not sure enough of to act on, with four answers (`yes`, `no` with a reason code, `not_now`, `always_sender`), an undo for 24 hours, and the sender rule; the feature `forse`. New code `forse_decided` (409; `decided.action` and `decided.at` in the body). Not signed |
+| `GET /v1/items/{id}/evidence?chunks=…` | REST, tag `forse` | the item and only the chunks an evidence cites; after the 30 days `available` is false and every `text` is null; the feature `evidence`. `GET /v1/tasks/{id}/evidence` answers the evidence of a task |
+| `tier`, `ai`, `storyline`, `evidence_count` on `Task` | `GET /v1/tasks` and the others | optional, with defaults: the lane it came through (`act`, `owner`, or null), the AI marker, the storyline it serves, how many evidence rows it has |
+| `GET /v1/storylines`, `GET /v1/storylines/{id}` | REST, tag `storylines` | the storylines Pisa follows, read only; the feature `storylines` |
+| `forse` and `storylines` views | `$defs/s_pisa_app_changed` | `pisa.app.changed.views` names up to six views (it named four) |
+| a vector where only the kind differs | `fixtures/approval_vectors.json`, `digestBindsKind` | the digest binds the kind; no wire change |
+| `field_provenance`, `via`, `plan_id`, `after_outside` (all required) | `GET /v1/approvals/{id}` (`ApprovalDetail` in `protocol/openapi.json`) | where each field of the approval's `payload` came from, by its payload path: `{origin, label, items, spans}` with `origin` one of `owner`, `pisa`, `records`, `thread`, `outside`, `derived`, `system`. `via` says whether the conversation (`chat`) or a program Pisa wrote for one request (`code`, with its `plan_id`) made it; `after_outside` says the card was prepared after outside text. Display data written once by the server: **not in the digest** (`pisa-approval-digest/2` is as it was), no new error code. A client must not offer Approve on a `to`, `cc`, `attachments`, `event_id` or `calendar_id` whose origin is `outside` or `derived`, or on an origin it does not know |
+
+Fixtures: `fixtures/device_ops/google_ai_tier.json` and `ai_slot.json`, `fixtures/discovery/valid/docs_url.json`
+and `invalid/docs_url_not_https.json`; the kit's `test_the_discovery_may_carry_a_docs_url_in_contract_2_6` and
+`test_the_digest_binds_the_kind`. The pairing vectors' relay 404 row now says `log` (the PISA relay never answers
+404; only 410 deletes a registration).
 
 ## Regenerate and check
 

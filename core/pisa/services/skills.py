@@ -14,10 +14,15 @@ from typing import Any, Literal
 
 from psycopg_pool import AsyncConnectionPool
 
+from pisa import catalog
+from pisa.brain import skills as brain_skills
 from pisa.brain.models.catalog import get_model
 from pisa.brain.models.compat import build_compat_embedder, get_caps, resolve_provider
 from pisa.brain.models.slots import get_slot
-from pisa.brain.skills import SKILLS_DIR, Library, Skill, contexts, load
+from pisa.brain.skills import Library, Skill, contexts, load
+from pisa.db.settings import get_setting
+from pisa.domain import google_tier
+from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
 from pisa.failures import external_failure
 from pisa.infra import ledger
@@ -46,9 +51,13 @@ _LIBRARY: list[tuple[tuple[tuple[str, int, int], ...], Library]] = []
 
 def _library() -> Library:
     """The reviewed skills' index, built once per set of skill files (their names, sizes and
-    times): a runtime is built per test and, on the server, by every minute's job; the index is read-only."""
-    stamp = tuple((p.name, (st := p.stat()).st_size, st.st_mtime_ns) for p in sorted(SKILLS_DIR.glob("*.md")))
+    times, in every catalog root): a runtime is built per test and, on the server, by every minute's job; the
+    index is read-only. A changed skill file reloads the catalog and the index."""
+    files = sorted(f for root in catalog.roots() for f in (root / "skills").glob("*/SKILL.md"))
+    stamp = tuple((str(f), (st := f.stat()).st_size, st.st_mtime_ns) for f in files)
     if not _LIBRARY or _LIBRARY[0][0] != stamp:
+        catalog.reload()
+        brain_skills.load.cache_clear()
         _LIBRARY[:] = [(stamp, Library(load()))]
     return _LIBRARY[0][1]
 
@@ -170,6 +179,13 @@ def gateway_embed(
                 spec = await resolve_provider(conn, provider, ollama_base_url)
                 if spec is None or not spec.compatible:
                     return None
+                if google_tier.governs(spec.id, spec.base_url) and not google_tier.models_allowed(
+                    await get_setting(conn, "settings")
+                ):
+                    # RAIL: the same as the gateway's: no text of theirs to Google's unpaid services, and
+                    # before the server is probed or called
+                    _log.info("google_ai_tier_refused", code=google_tier.CODE, slot=SLOT)
+                    raise PisaError(google_tier.CODE, *google_tier.refusal(owner.tag, talker=False))
                 if not (await get_caps(conn, spec.id, model_id)).has("embeddings"):
                     return None  # its probe found no embeddings (or it was never probed)
                 key = await keys.get(conn, spec.id)

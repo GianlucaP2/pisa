@@ -13,6 +13,7 @@ from pisa.domain import countries, residency, trips
 from pisa.domain import zone as zone_rules
 from pisa.services.trips import VaultDocuments
 from pisa.services.zone import Report
+from tests.assistant_env import give_category
 from tests.conftest import PROTOCOL_DIR, pair
 
 ROME, NY = ZoneInfo("Europe/Rome"), ZoneInfo("America/New_York")
@@ -62,9 +63,10 @@ def _email(
     mid, subject, body = mail
     db.execute(
         "INSERT INTO email_messages (id, thread_id, from_name, from_address, subject, sent_at, labels, snippet, "
-        "body, intake_status, intake_category) VALUES (%s, %s, 'Compagnia', %s, %s, %s, %s, %s, %s, %s, %s)",
-        (mid, f"t-{mid}", sender, subject, sent, list(labels), body[:100], body, status, category),
+        "body, intake_status) VALUES (%s, %s, 'Compagnia', %s, %s, %s, %s, %s, %s, %s)",
+        (mid, f"t-{mid}", sender, subject, sent, list(labels), body[:100], body, status),
     )
+    give_category(db, mid, category if status == "done" else None)
 
 
 def _report(client: Any, device: Any, tz: str, region: str | None, now: datetime) -> Any:
@@ -536,7 +538,7 @@ PHISH = (
 def test_a_phishing_booking_never_acts(client, db, clock) -> None:  # type: ignore[no-untyped-def]
     runtime = client.app.state.runtime
     # what triage called spam or phishing is never read; nor what triage hasn't judged yet
-    _email(db, PHISH, SENT, sender="booking@alitalia-secure.example", category="promo_or_spam")
+    _email(db, PHISH, SENT, sender="booking@alitalia-secure.example", labels=("SPAM",))
     _email(db, ("p2", *PHISH[1:]), SENT, sender="booking@alitalia-secure.example", status="pending")
     assert client.portal.call(runtime.trips.refresh) == 0
     # a sender that doesn't sell travel: a trip "da confermare", and nothing else

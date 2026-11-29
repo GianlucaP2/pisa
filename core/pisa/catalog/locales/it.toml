@@ -1,0 +1,56 @@
+# The kernel's own words, in Italian: the daily diff's lines and the task title pattern. The card is English only
+# (locales/en.toml). A playbook's own words live in its [labels.<locale>].
+
+title = "{title} ({ref})"
+counterpart = "la persona"
+no_one = "nessuno"
+
+[diff]
+new = "Nuova"
+moved = "Cambiata"
+closed = "Chiusa"
+task = "Da fare"
+done = "Fatto"
+yes = "Serve il tuo ok"
+proposed = "{what}: diventerebbe {to}"
+more = "e altre {n}"
+evidence = '({by}, {day}): «{quote}»'
+# The Forse lane: what an item is, as one line (the act of the event, said of the other side or of the user).
+[forse]
+rule = "Mostra subito le cose di {sender}"
+
+[forse.acts.request]
+other = "Qualcuno ti chiede qualcosa"
+owner = "Hai chiesto qualcosa"
+
+[forse.acts.promise]
+other = "Qualcuno ti promette qualcosa"
+owner = "Hai promesso qualcosa"
+
+[forse.acts.report_done]
+other = "Qualcuno dice che una cosa è fatta"
+owner = "Hai detto che una cosa è fatta"
+
+[forse.acts.accept]
+other = "Qualcuno accetta una cosa"
+owner = "Hai accettato una cosa"
+
+[forse.acts.refuse_or_cancel]
+other = "Qualcuno rifiuta o annulla una cosa"
+owner = "Hai rifiutato o annullato una cosa"
+
+[forse.acts.offer]
+other = "Qualcuno ti offre qualcosa"
+owner = "Hai offerto qualcosa"
+
+[forse.acts.inform]
+other = "Qualcuno ti dice qualcosa"
+owner = "Hai detto qualcosa a qualcuno"
+
+[forse.acts.question]
+other = "Qualcuno ti fa una domanda"
+owner = "Hai fatto una domanda"
+
+[forse.acts.none]
+other = "Da controllare"
+owner = "Da controllare"

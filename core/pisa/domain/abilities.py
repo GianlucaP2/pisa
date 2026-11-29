@@ -621,6 +621,7 @@ def set_time_wrong(
 # remember_to's result says so (`follow_tools.UNREACHED`): no push path, the phone's own notifications not
 # known to work (no fresh ack, or denied)
 UNREACHED_MARK = "can't reach their phone"
+_KEPT = re.compile(r"Kept \(id ")  # keep_intention's own result
 # what states the reminder is set, and no more ("ho impostato il promemoria alle 9", "reminder set for 9"):
 # true either way; only the promise to remind them at the time is held
 _SET_ONLY = re.compile(
@@ -640,8 +641,9 @@ _IN_APP = {
 
 
 def unreached(results: Iterable[str]) -> bool:
-    """A reminder this turn set can't reach their phone at its time (remember_to's result says so)."""
-    return any(UNREACHED_MARK in r and _SET.search(r) for r in results)
+    """A reminder this turn set can't reach their phone at its time (the result of remember_to or of
+    keep_intention's time cue says so)."""
+    return any(UNREACHED_MARK in r and (_SET.search(r) or _KEPT.match(r)) for r in results)
 
 
 def promised_unreached(sentence: str, results: Iterable[str]) -> bool:

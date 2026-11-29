@@ -99,11 +99,11 @@ EV["pisa.app.open"] = obj({"actionId": UUID, "target": {"type": "string", "enum"
     "(riepilogo_refresh). The app does it and answers with pisa.app.result for the same actionId at once; without an answer in a "
     "few seconds Pisa says it isn't confirmed. Never anything outside the app.")
 EV["pisa.app.open"]["allOf"] = [{"if": {"properties": {"target": {"enum": ["tab", "task"]}}}, "then": {"required": ["id"]}}]
-EV["pisa.app.changed"] = obj({"views": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": True,
-    "items": {"type": "string", "enum": ["riepilogo", "plan", "tasks", "agenda"]}}, "at": TS}, ["views", "at"],
+EV["pisa.app.changed"] = obj({"views": {"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": True,
+    "items": {"type": "string", "enum": ["riepilogo", "plan", "tasks", "agenda", "forse", "storylines"]}}, "at": TS}, ["views", "at"],
     "Contract 2.2, the feature briefing.view (pisa.app): the user's tasks or agenda changed (on any device, by Pisa or by them), so "
     "the views named are out of date: the app reads them again (GET /v1/briefings/latest, GET /v1/plan...). Ids only, never content; "
-    "at most about once a second.")
+    "at most about once a second. Contract 2.6: `forse` (GET /v1/forse) and `storylines` (GET /v1/storylines) are views too.")
 
 CEV["pisa.app.result"] = obj({"actionId": UUID, "ok": {"type": "boolean"}, "reason": {"type": "string", "enum": APP_REASONS}}, ["actionId", "ok"],
     "Contract 2.2, the feature app.actions (pisa.app): the app's answer to pisa.app.open: ok when the screen is open (or the "
@@ -280,7 +280,10 @@ D["ServerDiscovery"] = obj({
     "push": obj({"modes": {"type": "array", "items": {"type": "string", "enum": ["relay", "direct", "none"]}}, "relayConfigured": {"type": "boolean"}}, ["modes"]),
     "pairing": obj({"methods": {"type": "array", "items": {"type": "string", "enum": ["qr_v1", "typed_v1"]}}}, ["methods"]),
     "ai": obj({"disclosureRevision": {"type": "string", "pattern": "^[0-9a-f]{16,64}$"}}, ["disclosureRevision"], "Only the revision: who the providers are is told after pairing (GET /v1/ai/disclosure), so an unauthenticated caller cannot fingerprint the setup."),
-    "deprecations": {"type": "array", "items": obj({"what": s(120), "sunset": {"type": "string", "format": "date"}}, ["what", "sunset"])}},
+    "deprecations": {"type": "array", "items": obj({"what": s(120), "sunset": {"type": "string", "format": "date"}}, ["what", "sunset"])},
+    "docsUrl": {"type": "string", "format": "uri", "pattern": "^https://", "maxLength": 200,
+                "description": "Contract 2.6, optional: where this server's documentation is, an https address. Present only when the operator "
+                               "set one (PISA_DOCS_URL); a client shows its help link only when it is."}},
     ["product", "serverId", "serverVersion", "contract", "agui", "a2ui", "mcpApps", "features", "readiness", "reach", "push"],
     "GET /v1/server: no auth, nothing personal (D-128). The connection guide's server step reads it.")
 
@@ -356,7 +359,7 @@ APPROVAL_ERRORS = ["approval_changed", "approval_expired", "approval_decided", "
 D["ApprovalErrorCode"] = {"type": "string", "enum": APPROVAL_ERRORS,
     "description": "RUN_ERROR.code on an approval thread (pisa-approval:<id>). approval_changed: the content changed since the user "
         "saw it, nothing ran; approval_expired; approval_decided: already decided elsewhere; biometric_required: this approval "
-        "needs a valid Face ID signature; action_failed: approved, the action ran, and it failed (the approval is decided)."}
+        "needs a valid device-key signature (Face ID in the PISA app); action_failed: approved, the action ran, and it failed (the approval is decided)."}
 D["ApprovalRunError"] = {"type": "object", "required": ["type", "message", "code"],
     "properties": {"type": {"const": "RUN_ERROR"}, "message": {"type": "string"}, "code": {"$ref": "#/$defs/ApprovalErrorCode"}},
     "description": "A RUN_ERROR on an approval thread: it must ALSO validate as an AG-UI 1.0 RunErrorEvent. Its code is one of ApprovalErrorCode."}
@@ -454,7 +457,7 @@ D["EnrolClientFrame"] = {"type": "object", "required": ["op", "name", "value"], 
 schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.5", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
+  "x-pisa-contract": "2.6", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
   "x-pisa-server-events": list(EV), "x-pisa-client-events": list(CEV),
   "x-pisa-enrol-server-events": list(ENROL), "x-pisa-enrol-client-events": list(CENROL), "x-pisa-extensions": EXT_NAMES,
   "$defs": D}

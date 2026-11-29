@@ -53,7 +53,8 @@ def test_cancel_the_reminder_named(  # type: ignore[no-untyped-def]
                 ["Ricordami domani alle 9 di chiamare Anna", "Ricordami domani alle 18 di pagare la bolletta",
                  "Annulla il promemoria per Anna"], script)  # fmt: skip
     assert _live(db) == ["pagare la bolletta"]
-    assert [name for name, _ in run.turns[-1].calls] == ["cancel_reminder"]
+    # a reminder is open, so the tool is there; found through the search, not shown on their words
+    assert [name for name, _ in run.turns[-1].calls] == ["search_tools", "cancel_reminder"]
 
 
 def test_several_matching_cancel_nothing_and_list_them(  # type: ignore[no-untyped-def]

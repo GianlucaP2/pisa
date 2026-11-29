@@ -82,8 +82,10 @@ def test_the_talkers_providers_are_the_connectors_own() -> None:
 def test_the_settings_change_tells_the_devices(client: Any, db: psycopg.Connection) -> None:
     """A change of mode or talker from the app notifies like a slot change (the disclosure changed)."""
     _, token = pair_v2(db)
+    set_settings(db, {"google_ai_tier": "paid"})  # declared apart (PUT /v1/ai/google-tier)
     db.execute("LISTEN pisa_ai_disclosure")
-    changed = client.patch("/v1/settings", headers=auth(token), json=conversation("natural"))
+    body = {k: v for k, v in conversation("natural").items() if k != "google_ai_tier"}
+    changed = client.patch("/v1/settings", headers=auth(token), json=body)
     assert changed.status_code == 200, changed.text
     assert [n.channel for n in db.notifies(timeout=2, stop_after=1)] == ["pisa_ai_disclosure"]
 

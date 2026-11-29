@@ -50,6 +50,9 @@ class Part:
     kind: Kind = AT
     guard: timedelta | None = None  # a cap's or a dedupe's row: the cutoff is never newer than now - guard
     month: bool = False  # the spend caps: the current month (their zone) is never erased
+    # a clause on the rows the part takes, beside "older" (`m` the table): a table several families own by a
+    # column (`source_item` by its source, `assertion` by who said it)
+    where: LiteralString = ""
 
 
 FAMILIES: dict[Family, tuple[Part, ...]] = {
@@ -61,6 +64,8 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
         Part("turns", "m.created_at < %s"),  # REST turns (Pisa's words); their sheets cascade
         Part("research_findings", "m.created_at < %s"),  # what their talks' research found
         Part("drawings", "m.created_at < %s"),  # the drawings Pisa showed in their talks
+        # what their words said to the storylines (a turn's chunks and events cascade)
+        Part("source_item", "m.recorded_at < %s", where="m.source = 'chat'"),
     ),
     # places and GPS: the phone's points and visits, the stays, their notes on places, the residency and trips
     "places": (
@@ -86,13 +91,16 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
         # cascade, a pointer to one (a task's `entity_id`) is cleared, and tasks stay
         Part("owner_identity", "m.first_seen_at < %s"),  # the addresses he writes from
         Part("email_threads", "m.last_at < %s"),
-        # (what a message said happened, `mail_event`, goes with its message; a thing's keys, `entity_key`,
-        # with the thing; a storyline's events, `storyline_event`, with the storyline: they cascade)
+        # (what an item said happened, `item_event`, and its chunks go with the item; a thing's keys,
+        # `entity_key`, with the thing; a storyline's events and its log, `storyline_event` and
+        # `storyline_change`, with the storyline: they cascade). Chat turns are the messages family's; the
+        # owner's own corrections (`assertion` of source owner) are the learn family's.
+        Part("source_item", "m.recorded_at < %s", where="m.source <> 'chat'"),
         Part("task_evidence", "m.created_at < %s"),  # why a task changed
         Part("entity", "m.created_at < %s"),  # an order, a parcel, a booking
         Part("orgs", "m.created_at < %s"),
         Part("life_edge", "m.created_at < %s"),
-        Part("assertion", "m.recorded_at < %s"),
+        Part("assertion", "m.recorded_at < %s", where="m.source <> 'owner'"),
         Part("storyline", "m.created_at < %s"),
     ),
     # their money and what Pisa recognised in their mail
@@ -192,6 +200,8 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
     "learn": (
         Part("learn_sources", "m.created_at < %s"),
         Part("learn_answer_log", "m.created_at < %s"),
+        # what they told Pisa about its own work (a correction, a sender rule): theirs until they erase it
+        Part("assertion", "m.recorded_at < %s", where="m.source = 'owner'"),
     ),
 }
 

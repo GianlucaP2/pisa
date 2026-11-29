@@ -575,8 +575,7 @@ def test_a_phone_maps_result_taints_the_turn_as_google_s_and_openstreetmap_s_do(
     """A place the phone found reaches the model as outside text (a `map-results` data block): after it, an
     outward act (`call_place`) is refused by the central gate (`receipts.TaintedTurn`), exactly as after a
     Google or an OpenStreetMap search."""
-    from types import SimpleNamespace
-
+    from pisa.brain.broker import Call
     from pisa.brain.receipts import TaintedTurn
     from pisa.brain.untrusted import current, watch_turn
     from pisa.domain import decisions
@@ -595,10 +594,7 @@ def test_a_phone_maps_result_taints_the_turn_as_google_s_and_openstreetmap_s_do(
                     ran.append("call_place")
                     return "called"
 
-                refused = await gate.wrap_tool_execute(
-                    None, call=SimpleNamespace(tool_name="call_place"), tool_def=None,  # type: ignore[arg-type]
-                    args={}, handler=handler,
-                )  # fmt: skip
+                refused = await gate.wrap(Call("call_place", {}, "chat"), handler)
                 assert ran == []  # the call never ran
                 return out, reading.outside(), str(refused)
 

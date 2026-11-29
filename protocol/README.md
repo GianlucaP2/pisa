@@ -75,10 +75,9 @@ later).
    | `POST /v1/devices/pairing-code` | `pairing_code` | the name in the body |
    | `DELETE /v1/devices/{id}` (another device) | `revoke_device` | the device id |
    | `PUT /v1/ai/providers/{id}/key` | `provider_key` | `<provider id>:<SHA-256 hex of the key>` |
-   | `POST /v1/connectors/google/code` | `google_connect` | the SHA-256 hex of `server_auth_code` |
    | `DELETE /v1/connectors/google` | `google_disconnect` | `google` |
    | `PUT /v1/places/providers/{id}/key` | `place_key` | `<provider id>:<SHA-256 hex of the key>` |
-   | `PUT /v1/connectors/google/credentials` | `google_credentials` | the SHA-256 hex of `<web_client_id>\n<web_client_secret>\n<ios_client_id>` |
+   | `PUT /v1/connectors/google/credentials` | `google_credentials` | the SHA-256 hex of `<web_client_id>\n<web_client_secret>` |
    | `PATCH /v1/settings` with a **shorter** `messages_retention` (longer or `forever`: unsigned) | `messages_retention` | the new value, `1y` or `90d` |
    | `PATCH /v1/connectors/{id}` | `connector` | `<id>:<SHA-256 hex of the body as sent>` |
    | `PUT /v1/connectors/{id}/credential` | `connector_credential` | `<id>:<SHA-256 hex of the body as sent>` |
@@ -86,6 +85,8 @@ later).
    | `POST /v1/connectors/{id}/consent` | `connector_consent` | `<id>:start` |
    | `POST /v1/connectors/{id}/consent/code` | `connector_consent` | `<id>:<SHA-256 hex of code>` |
    | `POST /v1/owner/aliases/{address}/confirm` (always signed; `…/forget` is not) | `alias_confirm` | the address, in lowercase |
+   | `PUT /v1/ai/google-tier` to `free_eea_own_use` (from any tier) or to `paid` from a lower tier (always signed; to `free` or `unknown`: unsigned) | `google_ai_tier` | the new tier, `free_eea_own_use` or `paid` |
+   | `PUT /v1/ai/slots/{id}` | `ai_slot` | `<slot id>:<SHA-256 hex of the body as sent>` |
 
    The server puts the target on one line (control characters become spaces, as the values) and compares a
    `revoke_device` target in lowercase. `PUT /v1/push/key` (the APNs key) stays unsigned: swapping it only breaks

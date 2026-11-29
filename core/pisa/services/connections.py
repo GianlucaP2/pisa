@@ -267,10 +267,13 @@ async def overview(runtime: "Runtime") -> dict[str, Any]:
     by["notifications"] = await _notifications(runtime)
     async with runtime.pool.connection() as conn:
         lang = str((await runtime.owner.settings(conn))["language"])
+    google_tier = await runtime.settings_service.google_tier()
     for entries in by.values():
         for entry in entries:  # the guided setup, in their language
             entry["setup"] = rules.setup_steps(entry["id"], lang)
             entry["free_tier"] = rules.free_tier(entry["id"], lang)
+            if entry["id"] == "ai.google":  # contract 2.6
+                entry["tier"] = {"value": google_tier["tier"], "declared": google_tier["declared"]}
     return {
         "categories": [
             {"id": c, "name": rules.CATEGORY_NAMES[c], "entries": by[c]} for c in rules.CATEGORIES
