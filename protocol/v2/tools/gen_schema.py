@@ -457,7 +457,7 @@ D["EnrolClientFrame"] = {"type": "object", "required": ["op", "name", "value"], 
 schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.6", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
+  "x-pisa-contract": "2.7", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
   "x-pisa-server-events": list(EV), "x-pisa-client-events": list(CEV),
   "x-pisa-enrol-server-events": list(ENROL), "x-pisa-enrol-client-events": list(CENROL), "x-pisa-extensions": EXT_NAMES,
   "$defs": D}

@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 
+from pisa.domain.cards import storyline_label
 from pisa.domain.errors import PisaError
 from pisa.domain.playbooks import CATALOG
 from pisa.domain.tasks import rfc3339
@@ -44,7 +45,7 @@ _ITEM = (
     "e.basis, e.confidence, e.grade, e.origin, e.storyline_id::text AS storyline_id, i.source, "
     "i.source_ref, i.occurred_at AS item_at, i.purge_at, m.subject, m.from_name, m.from_address, "
     "(SELECT c.author FROM source_chunk c WHERE c.item_id = e.item_id AND c.idx = e.chunk_ids[1]) AS author, "
-    "s.label AS s_label, s.state AS s_state, r.id::text AS rule_id, r.rule "
+    "s.label AS s_label, s.kind AS s_kind, s.state AS s_state, r.id::text AS rule_id, r.rule "
     "FROM forse_item f JOIN item_event e ON e.id = f.event_id JOIN source_item i ON i.id = e.item_id "
     "LEFT JOIN email_messages m ON i.source = 'mail' AND m.id = i.source_ref "
     "LEFT JOIN storyline s ON s.id = e.storyline_id "
@@ -131,7 +132,7 @@ def _item_json(
         "storyline": {
             "id": row["storyline_id"],
             "ref": ref_of(row["storyline_id"]),
-            "label": row["s_label"],
+            "label": storyline_label(row["s_label"], row["s_kind"], italian),
             "state": row["s_state"],
         }
         if row["s_label"] is not None or row["s_state"] is not None

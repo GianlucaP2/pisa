@@ -17,6 +17,7 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
+from pisa.connectors.google.errors import AttachmentWithheld
 from pisa.connectors.pdf_text import pdf_text
 from pisa.domain import bill_pdf
 from pisa.domain import ledger as ledger_rules
@@ -105,6 +106,9 @@ class MoneyService:
                     continue
                 try:
                     data = await self.pdfs(email_id, part_id)
+                except AttachmentWithheld:  # no task points at this mail yet: never fetched in bulk
+                    keep = False
+                    return None, None
                 except Exception:  # the connector's failure: tried again on the next scan
                     _log.warning("bill_pdf_fetch_failed")
                     keep = False

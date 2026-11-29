@@ -379,7 +379,7 @@ class GmailSource:
         raw = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
         return raw if len(raw) <= MAX_BYTES else None
 
-    async def changes_since(self, history_point: str) -> MailChanges:
+    async def changes_since(self, history_point: str, known: frozenset[str] = frozenset()) -> MailChanges:
         added: dict[str, None] = {}
         labels: dict[str, tuple[str, ...]] = {}
         deleted: set[str] = set()

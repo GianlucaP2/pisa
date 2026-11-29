@@ -30,6 +30,6 @@ alias pisa='docker compose exec worker pisa'
 | `pisa catalog refresh` | Refreshes the models, their prices and the USD→EUR rate now. |
 | `pisa models list` / `available` / `set <slot> <provider:model>` / `probe <server:model>` / `server <id> [--read-timeout N] [--thinking SLOT=on\|off]` | The model of each feature slot; an own server's read timeout and thinking switches. See [AI providers](ai-providers.md). |
 | `pisa identity show` / `rotate` / `revoke` | Pisa's own signing key (Web Bot Auth, with `PISA_AGENT_URL`). |
-| `pisa intake retriage --since <date>` | Dismisses the email tasks of the first sync that today's rules would not make: a dry run first, then `--apply`. |
+| `pisa intake retriage --since <date> [--until <date>]` with `--dry-run`, `--apply` or `--read` | The email tasks made before pisa followed storylines, looked at again. `--dry-run` says what it would change from what pisa has already stored: no model call, nothing changed, and the ids of the tasks that need a reading first. `--apply` makes those changes (one task at a time, no model call). `--read` reads the mails never read (this calls the model) and writes proposals only. One of the three is required. Tasks you already decided on (a no in the Forse lane, a correction, a rule for the sender, a refused proposal) are skipped and counted. |
 
 Secrets are never passed on the command line: `pisa secrets` reads them from a hidden prompt or stdin.

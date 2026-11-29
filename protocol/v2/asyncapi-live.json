@@ -2,7 +2,7 @@
   "asyncapi": "3.0.0",
   "info": {
     "title": "PISA contract 2: /v2/live",
-    "version": "2.6",
+    "version": "2.7",
     "description": "The live socket between a PISA server and the PISA app (or any headless client). One JSON object per text frame. Server event frames carry plain AG-UI 1.0 events (each must also validate against the official AG-UI 1.0 schema), multiplexed one AG-UI stream per threadId; pisa.* server events are AG-UI CUSTOM events. Generated from schema/pisa-contract-2.schema.json by tools/gen_asyncapi.py: do not edit.",
     "license": {
       "name": "Apache-2.0",

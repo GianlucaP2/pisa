@@ -2,7 +2,7 @@
 models with prices, spend and caps."""
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -723,7 +723,16 @@ class AiService:
             ],
         }
 
-    async def set_caps(self, daily_eur: Decimal, monthly_eur: Decimal) -> dict[str, float]:
+    async def set_caps(
+        self,
+        daily_eur: Decimal,
+        monthly_eur: Decimal,
+        *,
+        signed: Callable[[str], Awaitable[None]] | None = None,
+    ) -> dict[str, float]:
+        """Set the caps. Raising either one needs the phone's signature: `signed(target)` is the guard (op
+        `ai_caps_raise`, target `<daily>:<monthly>`), checked against the caps it replaces. Lowering both
+        needs none."""
         self._unlocked()
         if daily_eur > monthly_eur:
             raise PisaError(
@@ -741,6 +750,15 @@ class AiService:
                 "Choose lower caps; only the server's operator can raise the hard limit",
             )
         async with self._pool.connection() as conn:
+            before = await ledger.get_caps(conn)
+            if daily_eur > before.daily_eur or monthly_eur > before.monthly_eur:
+                if signed is None:
+                    raise PisaError(
+                        "biometric_required",
+                        "Raising an AI cap needs Face ID on the iPhone.",
+                        "Confirm the change on the iPhone",
+                    )
+                await signed(f"{daily_eur:.2f}:{monthly_eur:.2f}")
             await ledger.set_caps(conn, ledger.Caps(daily_eur, monthly_eur))
         _log.info("spend_caps_set", daily_eur=str(daily_eur), monthly_eur=str(monthly_eur))
         return {"daily_eur": float(daily_eur), "monthly_eur": float(monthly_eur)}

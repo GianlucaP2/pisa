@@ -47,7 +47,7 @@ class FakeMail:
     async def recent(self, **_: Any) -> list[MailMessage]:
         return []
 
-    async def changes_since(self, history_point: str) -> MailChanges:
+    async def changes_since(self, history_point: str, known: frozenset[str] = frozenset()) -> MailChanges:
         return MailChanges(history_id="h2", added=tuple(self.added))
 
     async def thread(self, thread_id: str, *, skip: frozenset[str], limit: int) -> ThreadFetch:

@@ -89,8 +89,9 @@ class MailSource(Protocol):
         at most `fetch` of them (all when None)."""
         ...
 
-    async def changes_since(self, history_point: str) -> MailChanges:
-        """Changes since `history_point`. Raises HistoryExpired when it is too old."""
+    async def changes_since(self, history_point: str, known: frozenset[str] = frozenset()) -> MailChanges:
+        """Changes since `history_point`. Raises HistoryExpired when it is too old. `known`: the ids of the
+        messages Pisa holds; a source with no change feed (a time query) returns only the others."""
         ...
 
     async def thread(self, thread_id: str, *, skip: frozenset[str], limit: int) -> ThreadFetch:

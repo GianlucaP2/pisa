@@ -54,7 +54,12 @@ def test_defaults_are_exactly_the_contract(client, auth) -> None:  # type: ignor
         "voice": {"provider": "device", "model": None, "voice": "marin", "speed": 1.0},
         "profile": {"something_different": True},  # About 1 places card in 5, labelled
         # Economy until setup or the app picks natural; Gemini Live (never Grok Voice) by default
-        "conversation": {"mode": "economy", "talker": "gemini", "voices": {"xai": "eve", "gemini": "Aoede"}},
+        "conversation": {
+            "mode": "economy",
+            "talker": "gemini",
+            "voices": {"xai": "eve", "gemini": "Aoede"},
+            "budget_guard": "on",  # A paid talker may stop at half a cap until they turn it off
+        },
         "messages_retention": "forever",  # Until they change it
         "google_ai_tier": "unknown",  # Google AI off until they say its project is on a paid tier
         "guardian": {"rules": []},  # Their rules over Pisa's interruptions

@@ -25,7 +25,9 @@ async def patch_settings(
 ) -> dict[str, Any]:
     """A shorter `messages_retention` (irreversible) is signed by the phone (`device` challenge, op
     `messages_retention`, target the new value: `1y` or `90d`) once Pisa has a Face ID key, like a device's
-    deletion. A longer one, or `forever`, needs no signature."""
+    deletion. A longer one, or `forever`, needs no signature. Any change of `conversation.budget_guard`,
+    `on` to `off` or `off` to `on`, is signed (op `voice_budget_guard`, target the new value), always, a fresh
+    install too; a PATCH that leaves it as it is needs no signature."""
 
     async def guard(value: str) -> None:
         await runtime.autopilot.keys.guard(
@@ -37,7 +39,20 @@ async def patch_settings(
             device_id=signed.device_id,
         )
 
-    return await runtime.settings_service.patch_from_app(patch, device_id=device.id, signed=guard)
+    async def guard_budget(value: str) -> None:
+        await runtime.autopilot.keys.guard(
+            "voice_budget_guard",
+            value,
+            signed.nonce,
+            signed.signature,
+            signed.key_id,
+            always=True,
+            device_id=signed.device_id,
+        )
+
+    return await runtime.settings_service.patch_from_app(
+        patch, device_id=device.id, signed=guard, guard_signed=guard_budget
+    )
 
 
 @router.get("/settings/messages_retention/preview", response_model=schemas.MessagesRetentionPreview)

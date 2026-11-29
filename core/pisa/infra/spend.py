@@ -1,7 +1,8 @@
 """What "spent" means, once, and the periods it is counted over.
 
 Spend is what the caps count: every model call on the ledger (`llm_calls`), settled and failed calls at their
-recorded cost, calls still running and swept ghosts at their reservation. The user's caps, the night's and the
+recorded cost, calls still running and swept ghosts at their reservation (a ghost whose day is over is settled
+at the slot's p90 or a floor: `swept_settled`, at that cost). The user's caps, the night's and the
 evals' caps, the hard limit, the weekly card and the night steps' own € limits all read it.
 
 One other meaning is kept on purpose, under its own name: `PAID`, what was actually paid (settled calls at

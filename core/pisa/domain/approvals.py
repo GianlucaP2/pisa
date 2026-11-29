@@ -119,11 +119,20 @@ _FAILED = {"it-IT": "Non è stato fatto: {cause}", "en-US": "It wasn't done: {ca
 MAYBE = ("Potrebbe ", "It may have ")  # a failure whose outcome Pisa can't know
 
 
+# a send's yes passed on to Google's own approval prompt (its own card): this approval is over, not done
+GOOGLE_ASKS = {
+    "it-IT": "Google chiede la tua conferma per l'invio: rispondi alla sua richiesta in Pisa, sul telefono.",
+    "en-US": "Google asks you to confirm the send: answer its request in Pisa, on the phone.",
+}
+
+
 def outcome_sentence(status: str, result: str | None, lang: str) -> str | None:
     """What Pisa says after the user answered on the phone: the result, the failure's cause, or "OK, I
     won't"."""
     if status == "done" and result:
         return result
+    if status in ("expired", "superseded") and result in GOOGLE_ASKS.values():
+        return result  # handed on to Google's prompt: what to answer next
     if status == "failed" and result and result.startswith(MAYBE):
         return result  # never "it wasn't done: it may have been done"
     if status == "failed":

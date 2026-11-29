@@ -34,6 +34,12 @@ from pisa.infra.fx import usd_to_eur
 from pisa.logging import get_logger
 
 GHOST_AFTER = timedelta(minutes=10)
+# A swept ghost, once its day is over, settles at its slot's p90 over this window of settled calls ...
+SETTLE_WINDOW = timedelta(days=30)
+# ... when the slot has at least this many of them; else at the floor (a call of a cheap model, about a
+# fifth of a cent). Never at the worst-case estimate, and never above it.
+SETTLE_MIN_CALLS = 5
+SETTLE_FLOOR_EUR = Decimal("0.002")
 _log = get_logger("pisa.models.ledger")
 
 
@@ -45,7 +51,7 @@ class Caps:
 
 DEFAULT_CAPS = Caps(daily_eur=Decimal("1.00"), monthly_eur=Decimal("20.00"))
 DEFAULT_EVAL_CAP = Decimal("0.50")  # FACT: the operator's daily eval budget
-Budget = str  # "owner", "eval" or "night"
+Budget = str  # "owner", "eval", "night" or "free"
 _budget: ContextVar[Budget] = ContextVar("ledger_budget", default="owner")
 
 
@@ -65,6 +71,17 @@ def night_budget() -> Iterator[None]:
     night: never spent from the user's caps, so a heavy night never refuses their morning turns; but a night
     stops once their AI caps are reached (their spend and the night's together). The hard limit counts it."""
     token = _budget.set("night")
+    try:
+        yield
+    finally:
+        _budget.reset(token)
+
+
+@contextmanager
+def free_budget() -> Iterator[None]:
+    """Every call made inside goes on the free budget: what costs nothing (Gemini Live on the free own-use
+    tier), booked at €0 with no caps, so it neither trips nor feeds the user's."""
+    token = _budget.set("free")
     try:
         yield
     finally:
@@ -350,6 +367,7 @@ BUDGETS: dict[Budget, BudgetRules] = {
         ),
         notify=False,
     ),
+    "free": BudgetRules((), notify=False),  # costs nothing: no caps
     "owner": BudgetRules(
         (
             BudgetCap(
@@ -547,6 +565,59 @@ async def sweep_ghosts(conn: AsyncConnection, now: datetime) -> int:
     if cur.rowcount:
         _log.warning("ledger_ghosts_swept", count=cur.rowcount)
     return cur.rowcount
+
+
+async def settle_swept(conn: AsyncConnection, now: datetime, tz: str) -> int:
+    """Settle the swept ghosts whose local day is over: a ghost counts at its estimate until the end of its
+    day, then at the slot's p90 of settled calls over `SETTLE_WINDOW` (`slot_p90`), or at `SETTLE_FLOOR_EUR`
+    when the slot has fewer than `SETTLE_MIN_CALLS` (`floor`); never above its estimate. The provider's own
+    usage for a call is not recorded in v0.1.7, so there is nothing to look up. Idempotent: a settled ghost
+    is no longer `swept`. Logs numbers only."""
+    cur = await conn.execute(
+        """
+        WITH due AS (
+            SELECT id, slot, reserved_eur FROM llm_calls
+            WHERE status = 'swept'
+              AND (date_trunc('day', created_at AT TIME ZONE %(tz)s) + interval '1 day') AT TIME ZONE %(tz)s
+                  <= %(now)s
+            FOR UPDATE
+        ), stats AS (
+            SELECT slot, count(*) AS n,
+                   percentile_cont(0.9) WITHIN GROUP (ORDER BY cost_eur) AS p90
+            FROM llm_calls
+            WHERE status = 'settled' AND cost_eur IS NOT NULL AND created_at >= %(since)s
+              AND slot IN (SELECT slot FROM due)
+            GROUP BY slot
+        ), priced AS (
+            SELECT due.id, due.reserved_eur,
+                   (coalesce(stats.n, 0) >= %(min)s) AS enough,
+                   least(due.reserved_eur,
+                         CASE WHEN coalesce(stats.n, 0) >= %(min)s THEN stats.p90::numeric
+                              ELSE %(floor)s END) AS cost
+            FROM due LEFT JOIN stats USING (slot)
+        ), done AS (
+            UPDATE llm_calls c SET status = 'swept_settled', cost_eur = round(priced.cost, 6),
+                   settle_basis = CASE WHEN priced.enough THEN 'slot_p90' ELSE 'floor' END
+            FROM priced WHERE c.id = priced.id AND c.status = 'swept'
+            RETURNING priced.reserved_eur AS before, c.cost_eur AS after
+        )
+        SELECT count(*), coalesce(sum(before), 0), coalesce(sum(after), 0) FROM done
+        """,
+        {
+            "tz": tz,
+            "now": now,
+            "since": now - SETTLE_WINDOW,
+            "min": SETTLE_MIN_CALLS,
+            "floor": SETTLE_FLOOR_EUR,
+        },
+    )
+    row = await cur.fetchone()
+    count, before, after = (
+        (int(row[0]), Decimal(row[1]), Decimal(row[2])) if row else (0, Decimal(0), Decimal(0))
+    )
+    if count:
+        _log.info("ledger_swept_settled", count=count, eur_before=float(before), eur_after=float(after))
+    return count
 
 
 @dataclass(frozen=True)

@@ -883,6 +883,11 @@ class DraftItem(BaseModel):
     updated_at: DateTime
     sent_at: DateTime | None
     approval_id: str | None = Field(description="The approval waiting for the user's yes, if any")
+    gmail_url: str | None = Field(
+        None,
+        description="Where the user opens the draft in Gmail: the way to send it when Pisa can't (Google's "
+        "prompt declined, lapsed or not shown)",
+    )
 
 
 class AgendaEvent(BaseModel):
@@ -1155,6 +1160,13 @@ class ConversationSettings(BaseModel):
     mode: Literal["natural", "economy"]
     talker: Literal["xai", "gemini"] = Field(description="Grok Voice (xAI key) or Gemini Live (Google key)")
     voices: ConversationVoices
+    budget_guard: Literal["on", "off"] = Field(
+        default="on",
+        description="Whether natural voice on a paid talker may stop when half of a cap is used (on) or "
+        "only at the caps themselves (off). Free Gemini voice (the free own-use tier) is never stopped by "
+        "it. Changing it, either way, needs the phone's signature (op `voice_budget_guard`, target the new "
+        "value, `on` or `off`), a fresh install too",
+    )
 
 
 class GuardianRule(BaseModel):
@@ -3228,6 +3240,26 @@ class ForseAnswered(BaseModel):
         description="`always_sender`: the rule made; null with a 200 when none was (money, health, the law)",
     )
     resurfaces: Literal["thread_moves", "at"] | None = Field(default=None, description="`not_now` only")
+
+
+class TaskProposal(BaseModel):
+    id: str
+    reason: str = Field(
+        description="`void` (no longer applies: accepting dismisses it), `fulfilled` (done: accepting marks "
+        "it done), `waits` (the next move is someone else's: accepting makes it wait), `not_a_task` (nothing "
+        'in the email was theirs to do: accepting dismisses it); an unknown code is shown as "check this"'
+    )
+    created_at: DateTime
+    task: Task
+
+
+class TaskProposals(BaseModel):
+    proposals: list[TaskProposal]
+
+
+class TaskProposalAccepted(BaseModel):
+    reason: str
+    task: Task = Field(description="the task as it is after the change")
 
 
 class StorylineDate(BaseModel):

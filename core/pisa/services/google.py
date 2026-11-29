@@ -23,14 +23,22 @@ from psycopg_pool import AsyncConnectionPool
 from pisa.connectors.google import oauth
 from pisa.connectors.google.api import GoogleApi
 from pisa.connectors.google.calendar import GoogleCalendarSource
-from pisa.connectors.google.errors import ConnectorError
+from pisa.connectors.google.calendar_mcp import McpCalendarSource, McpCalendarWriter
+from pisa.connectors.google.calendar_write import GoogleCalendarWriter
+from pisa.connectors.google.drafts import GmailDrafts
+from pisa.connectors.google.drafts_mcp import McpDrafts
+from pisa.connectors.google.errors import AttachmentWithheld, ConnectorError
 from pisa.connectors.google.gmail import GmailSource
+from pisa.connectors.google.gmail_mcp import RAW_MAX_BYTES, McpGmailSource
+from pisa.connectors.google.mcp import CALENDAR_ENDPOINT, GMAIL_ENDPOINT, McpClient
+from pisa.connectors.google.mcp_budget import McpBudget, Product
 from pisa.domain.connectors import FAILURES_BEFORE_ERROR
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
 from pisa.infra import locks
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
+from pisa.services.google_prompts import GooglePrompts
 from pisa.services.intake_purge import purge_derived
 from pisa.services.people import forget_google
 
@@ -132,8 +140,17 @@ class GoogleService:
         on_connected: Callable[[], None] | None = None,
         redirect_uri: str | None = None,
         disabled: bool = False,
+        transport: Literal["rest", "mcp"] = "rest",
+        raw_max_bytes: int = RAW_MAX_BYTES,
     ) -> None:
         self._pool = pool
+        self.transport = transport  # `PISA_GOOGLE_TRANSPORT`: how the readers reach Google
+        self._raw_max = (
+            raw_max_bytes  # `PISA_GOOGLE_RAW_MAX_MB`: the one mail a task points at, fetched whole
+        )
+        self._mcp: dict[str, McpClient] = {}  # one per server, so the session and `tools/list` are kept
+        # Google's approval prompts for the background reads, and the saved approvals (over MCP)
+        self.prompts = GooglePrompts(pool, self._mcp_client, owner=owner, clock=clock)
         # App Store review mode: Google is never called (no mail read or sent, no calendar written), whatever
         # the database holds
         self.disabled = disabled
@@ -537,6 +554,13 @@ class GoogleService:
         return await self.connector()
 
     async def _email_from_gmail(self, access_token: str) -> str:
+        if self.transport == "mcp":  # the Gmail MCP server has no profile: the address is the ID token's
+            raise PisaError(
+                "connector_auth_failed",
+                "Google did not say which account this is (no email in its sign-in answer).",
+                "Connect Google again",
+            )
+
         async def token(_: bool) -> str:
             return access_token
 
@@ -606,13 +630,72 @@ class GoogleService:
     def api(self, service: str) -> GoogleApi:
         return GoogleApi(self._http, self.access_token, service=service)
 
-    def gmail(self) -> GmailSource:
+    def _mcp_client(self, service: Literal["Gmail", "Google Calendar"]) -> McpClient:
+        if service not in self._mcp:
+            gmail = service == "Gmail"
+            product: Product = "gmail" if gmail else "calendar"
+            self._mcp[service] = McpClient(
+                self._http,
+                self.access_token,
+                endpoint=GMAIL_ENDPOINT if gmail else CALENDAR_ENDPOINT,
+                service=service,
+                budget=McpBudget(self._pool, product, self._clock),
+            )
+        return self._mcp[service]
+
+    def gmail(self) -> GmailSource | McpGmailSource:
+        if self.transport == "mcp":
+            return McpGmailSource(
+                self._mcp_client("Gmail"), zone=self._owner.zone, lang=self._owner.tag, clock=self._clock,
+                raw_max_bytes=self._raw_max,
+            )  # fmt: skip
         return GmailSource(self.api("Gmail"), lang=self._owner.tag)
 
-    def calendar(self) -> GoogleCalendarSource:
+    def calendar(self) -> GoogleCalendarSource | McpCalendarSource:
+        if self.transport == "mcp":
+            return McpCalendarSource(self._mcp_client("Google Calendar"), owner=self._owner)
         return GoogleCalendarSource(
             GoogleApi(self._http, self.access_token, service="Google Calendar"), owner=self._owner
         )
+
+    # --- the writers (the actions' ports), by the same setting --------------------------------------------
+
+    def drafts(self) -> GmailDrafts | McpDrafts:
+        """Pisa's drafts and sends: over MCP, a send goes through Google's own approval prompt, answered by
+        the person; never Gmail SMTP or IMAP."""
+        if self.transport == "mcp":
+            return McpDrafts(self._mcp_client("Gmail"))
+        return GmailDrafts(self.api("Gmail"))
+
+    def calendar_writer(self) -> GoogleCalendarWriter | McpCalendarWriter:
+        if self.transport == "mcp":
+            return McpCalendarWriter(self._mcp_client("Google Calendar"), self._pool, clock=self._clock)
+        return GoogleCalendarWriter(self.api("Google Calendar"))
+
+    async def task_attachment(self, email_id: str, part_id: str) -> bytes | None:
+        """An attachment's bytes (a bill's PDF). Over MCP only for a mail a task of the user's points at
+        (`AttachmentWithheld` otherwise, and no call to Google): never a fetch in bulk. Over REST, as
+        before."""
+        if self.transport != "mcp":
+            return await self.gmail().attachment(email_id, part_id)
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT 1 FROM tasks WHERE source_kind = 'email' AND source_ref = %s "
+                    "AND status <> 'deleted' AND deleted_at IS NULL LIMIT 1",
+                    (email_id,),
+                )
+            ).fetchone()
+        if row is None:
+            raise AttachmentWithheld()
+        return await self.task_file(email_id, part_id)
+
+    async def task_file(self, email_id: str, part_id: str) -> bytes | None:
+        """An attachment the user's own task asked for (the accountant package): fetched as is."""
+        source = self.gmail()
+        if isinstance(source, McpGmailSource):
+            return await source.fetch_attachment(email_id, part_id)
+        return await source.attachment(email_id, part_id)
 
     # --- disconnect ---------------------------------------------------------------------------------------
 
@@ -650,3 +733,7 @@ async def _delete_caches(conn: AsyncConnection) -> None:
     await conn.execute("DELETE FROM email_messages")
     await conn.execute("DELETE FROM calendars")  # events cascade
     await forget_google(conn)  # what Pisa learnt about people from them
+    # Pisa's record of the events it wrote over MCP, and Google's saved approvals and waiting prompts
+    await conn.execute("DELETE FROM google_pisa_event")
+    await conn.execute("DELETE FROM google_prompts")
+    await conn.execute("DELETE FROM google_saved_approvals")

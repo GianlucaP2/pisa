@@ -140,6 +140,39 @@ async def google_start(
     return await runtime.google.start(device.id, lang)
 
 
+@router.get("/google/prompts", response_model=cs.GooglePrompts)
+async def google_prompts(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+    """Google's own approval prompts for Pisa's background reads, waiting for the user (over Google's MCP
+    server; the sync of that product is paused meanwhile). Show each with Google's title and message."""
+    _exists(runtime, "google")
+    return {"prompts": await runtime.google.prompts.pending()}
+
+
+@router.post(
+    "/google/prompts/{prompt_id}",
+    response_model=cs.GooglePromptOutcome,
+    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+)
+async def google_prompt_answer(
+    prompt_id: str, body: cs.GooglePromptAnswer, _: DeviceDep, runtime: RuntimeDep, signed: SignedDep
+) -> dict[str, Any]:
+    """The user's own answer to one of Google's prompts (their tap; Pisa never answers one), passed on to
+    Google. `saved`: Google keeps the approval 90 days; Pisa reminds them 7 days before it ends. It is
+    offered (in `choices`) only for a background read, and it is signed by the phone, always, a fresh install
+    too (`device` challenge, op `google_saved_approval`, target `<product>:<prompt id>`, e.g.
+    `gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10`): Face ID, or this client's own device key; never from the
+    watch. `once` and `no` need no signature. 404 unknown, 409 already answered."""
+    _exists(runtime, "google")
+
+    async def guard(target: str) -> None:
+        await runtime.autopilot.keys.guard(
+            "google_saved_approval", target, signed.nonce, signed.signature, signed.key_id,
+            always=True, device_id=signed.device_id,
+        )  # fmt: skip
+
+    return await runtime.google.prompts.answer(prompt_id, body.choice, signed=guard)
+
+
 @router.post("/google/confirm", response_model=schemas.Connector)
 async def google_confirm(device: DeviceDep, runtime: RuntimeDep, signed: SignedDep) -> dict[str, Any]:
     """Yes, `pending_account` is mine: Google came back with another account than the connected one (or

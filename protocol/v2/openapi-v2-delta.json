@@ -3,7 +3,7 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "PISA contract 2: REST delta",
-    "version": "2.6",
+    "version": "2.7",
     "summary": "The endpoints contract 2 adds or changes. Everything else is protocol/openapi.json, unchanged.",
     "description": "Generated from schema/pisa-contract-2.schema.json by tools/gen_openapi_delta.py: do not edit. x-pisa-status is new, changed or (for a v1 endpoint it removes) replaced. Headers are X-Pisa-Nonce, X-Pisa-Signature, X-Pisa-Key-Id and X-Pisa-Origin.",
     "license": {
@@ -1608,7 +1608,10 @@
               "conversation",
               "alias_confirm",
               "google_ai_tier",
-              "ai_slot"
+              "ai_slot",
+              "voice_budget_guard",
+              "ai_caps_raise",
+              "google_saved_approval"
             ],
             "x-pisa-pairing-ops": [
               "pairing_offer",

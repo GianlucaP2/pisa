@@ -54,7 +54,7 @@ from pisa.services.errands import ErrandsService
 from pisa.services.explore import ExploreService
 from pisa.services.follow import FollowService
 from pisa.services.google import GoogleService
-from pisa.services.google_sync import sync_calendar, sync_gmail
+from pisa.services.google_sync import reconcile_gmail, sync_calendar, sync_gmail
 from pisa.services.guardian_tick import GuardianService
 from pisa.services.handoffs import HandoffService
 from pisa.services.held_turns import HeldTurns
@@ -309,7 +309,10 @@ class Runtime:
             pool, keys, http, sync_http, owner=owner, clock=clock,
             on_connected=lambda: this().sync_google_in_background(),  # the first sync starts right away
             redirect_uri=google_setup.redirect_uri(settings.address_list), disabled=review_mode,
+            transport=settings.google_transport,
+            raw_max_bytes=settings.google_raw_max_mb * 1024 * 1024,
         )  # fmt: skip
+        google.prompts.resume = lambda: this().sync_google_in_background()  # after the user allowed a read
         tasks = TasksService(pool, owner=owner, clock=clock)
         settings_service = SettingsService(
             pool, owner=owner, clock=clock, hard_limits=hard, locked=review_mode
@@ -516,9 +519,13 @@ class Runtime:
         voice2 = Voice2Service(pool, owner=owner, clock=clock)
         await voice2.load_traits()  # the approved traits, held in memory
 
-        # a bill email's PDF, from Gmail (gmail.readonly), read locally
+        # a bill email's PDF, from Gmail (gmail.readonly), read locally: over Google's MCP server only for a
+        # mail a task points at (never in bulk); the accountant package is the user's own task
         def pdfs(email_id: str, part_id: str) -> Awaitable[bytes | None]:
-            return google.gmail().attachment(email_id, part_id)
+            return google.task_attachment(email_id, part_id)
+
+        def package_pdfs(email_id: str, part_id: str) -> Awaitable[bytes | None]:
+            return google.task_file(email_id, part_id)
 
         # the autopilot: the ledger, stop everything, the vault and the bills, earned autonomy, the accountant
         # package (one draft, sent only from the card with Face ID); the ledger's Sunday line: what Pisa
@@ -527,7 +534,7 @@ class Runtime:
             pool, ServiceUndoers(approvals, done, tasks_bulk, tasks), views, owner=owner, clock=clock,
             keys=phone_keys, autonomy=autonomy, vault=vault, owner_loop=owner_loop, pdfs=pdfs,
             accountant=AccountantService(
-                pool, actions, residency, vault, owner=owner, clock=clock, pdfs=pdfs
+                pool, actions, residency, vault, owner=owner, clock=clock, pdfs=package_pdfs
             ),
             profile=profile, voice2=voice2, voice6=prurito,
         )  # fmt: skip
@@ -769,7 +776,8 @@ class Runtime:
         return runtime
 
     async def sync_gmail_and_intake(self) -> None:
-        """Gmail, then intake of the new messages (the worker runs this every 2 minutes)."""
+        """Gmail, then intake of the new messages (the worker runs this every 2 minutes; every 10 over
+        Google's MCP server, whose daily request count a 2-minute poll would use up)."""
         result = await sync_gmail(self.pool, self.google, now=self.clock())
         if result.ran:
             if not await self.autopilot.stopped():  # the mail syncs; the tasks it makes wait
@@ -789,8 +797,12 @@ class Runtime:
                 except Exception:
                     _log.exception("money_back_scan_failed")
 
+    async def reconcile_gmail(self) -> None:
+        """Once a day over Google's MCP server (no change feed): deleted and relabelled mail."""
+        await reconcile_gmail(self.pool, self.google, now=self.clock())
+
     async def sync_calendar(self) -> None:
-        """The worker runs this every 5 minutes."""
+        """The worker runs this every 5 minutes (10 over Google's MCP server)."""
         await sync_calendar(self.pool, self.google, timezone=self.owner.tz, now=self.clock())
         await self.resolve_places()
 

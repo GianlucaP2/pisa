@@ -1,0 +1,48 @@
+{
+  "description": "The voice_budget_guard signed device op (contract 2.7). Any change of conversation.budget_guard, on to off or off to on, is signed over the new value, always (a fresh install too). A PATCH that leaves the value as it is needs no signature. The target is the new value itself, not a hash.",
+  "canonicalFormat": "pisa-device\\nop=<op>\\ntarget=<target>\\nnonce=<nonce>\\nexpires_at=<iso>",
+  "signedRoutes": [
+    {
+      "method": "PATCH",
+      "path": "/v1/settings",
+      "when": "the body changes conversation.budget_guard"
+    }
+  ],
+  "unsignedRoutes": [
+    {
+      "method": "PATCH",
+      "path": "/v1/settings",
+      "when": "the body leaves conversation.budget_guard as it is"
+    }
+  ],
+  "cases": [
+    {
+      "name": "turn the guard off",
+      "method": "PATCH",
+      "path": "/v1/settings",
+      "requestBody": "{\"conversation\":{\"budget_guard\":\"off\"}}",
+      "challenge": {
+        "action": "device",
+        "op": "voice_budget_guard",
+        "target": "off"
+      },
+      "nonce": "bm9uY2UtZGV2aWNlLW9w",
+      "expires_at": "2026-11-29T10:05:00Z",
+      "canonical": "pisa-device\nop=voice_budget_guard\ntarget=off\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-29T10:05:00Z"
+    },
+    {
+      "name": "turn the guard on",
+      "method": "PATCH",
+      "path": "/v1/settings",
+      "requestBody": "{\"conversation\":{\"budget_guard\":\"on\"}}",
+      "challenge": {
+        "action": "device",
+        "op": "voice_budget_guard",
+        "target": "on"
+      },
+      "nonce": "bm9uY2UtZGV2aWNlLW9w",
+      "expires_at": "2026-11-29T10:05:00Z",
+      "canonical": "pisa-device\nop=voice_budget_guard\ntarget=on\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-29T10:05:00Z"
+    }
+  ]
+}

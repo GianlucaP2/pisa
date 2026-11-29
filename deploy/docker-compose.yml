@@ -101,6 +101,18 @@ services:
     <<: *hardening
     image: pgvector/pgvector:pg17
     user: postgres  # the image's own non-root user; the data volume is its
+    # No text in the log: a failed statement is logged without its statement, its DETAIL line (a unique
+    # violation names the value) and its context, and no statement is logged at all.
+    command:
+      - postgres
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_duration_statement=-1
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       PISA_MIGRATE_PASSWORD: ${PISA_MIGRATE_PASSWORD:?set PISA_MIGRATE_PASSWORD in deploy/.env}

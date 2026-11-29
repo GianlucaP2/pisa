@@ -340,7 +340,9 @@ def test_a_hidden_item_is_neither_said_as_done_nor_as_not_connected() -> None:
 def test_every_built_step_runs_by_default_and_an_off_step_does_not(monkeypatch: pytest.MonkeyPatch) -> None:
     for group in worker_steps.MINUTE_GROUPS:  # every step is supported: a default install runs them all
         assert worker_steps.due(group, False, NONE) == list(worker_steps.MINUTE_GROUPS[group]), group
-    assert {s.name for s in worker.schedules(NONE)} == {s.name for s in worker.SCHEDULES}
+    # every schedule over Google's MCP server (the default transport); the daily reconcile only there
+    assert {s.name for s in worker.schedules(NONE, "mcp")} == {s.name for s in worker.SCHEDULES}
+    assert "gmail-reconcile" not in {s.name for s in worker.schedules(NONE, "rest")}
     force_off(monkeypatch, "reminders", "step_briefing_time", "step_learn", "google")
     off = worker_steps.due(worker_steps.ON_TIME, False, NONE)
     assert "reminders" not in off and "briefing_time" not in off
@@ -349,7 +351,9 @@ def test_every_built_step_runs_by_default_and_an_off_step_does_not(monkeypatch: 
     assert "reminders" in worker_steps.due(worker_steps.ON_TIME, False, frozenset({"reminders"}))
     names = {s.name for s in worker.schedules(NONE)}
     assert "gmail-sync" not in names and "calendar-sync" not in names and "minute-on-time" in names
-    assert {s.name for s in worker.schedules(frozenset({"google"}))} == {s.name for s in worker.SCHEDULES}
+    assert {s.name for s in worker.schedules(frozenset({"google"}), "mcp")} == {
+        s.name for s in worker.SCHEDULES
+    }
     # review mode: the public data's downloads and the night's learning (RV-5) don't run, the rest does
     review = experimental.enabled("", review_mode=True)
     monkeypatch.undo()

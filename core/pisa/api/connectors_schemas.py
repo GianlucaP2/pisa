@@ -139,3 +139,34 @@ class ObligationsOut(BaseModel):
     items: list[ObligationOut]
     flagged: int = Field(description="Messages flagged as phishing-like in the window: shown, never tracked")
     flagged_recent: list[FlaggedOut]
+
+
+class GooglePromptItem(BaseModel):
+    """One of Google's own approval prompts for Pisa's background reads (over its MCP server), waiting for the
+    user. `title` and `message` are Google's words, shown as Google wrote them (Markdown). Pisa never answers
+    one by itself."""
+
+    id: str
+    product: Literal["gmail", "calendar"]
+    title: str
+    message: str
+    choices: list[Literal["once", "saved", "no"]] = Field(
+        description="once: allow once; saved: allow and let Google keep the approval 90 days (offered only "
+        "for a background read; signed by the phone, op `google_saved_approval`); no: don't allow"
+    )
+    created_at: str
+
+
+class GooglePrompts(BaseModel):
+    prompts: list[GooglePromptItem]
+
+
+class GooglePromptAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    choice: Literal["once", "saved", "no"] = Field(description="The user's own tap, never Pisa's")
+
+
+class GooglePromptOutcome(BaseModel):
+    status: Literal["allowed", "declined", "asked_again", "failed"]
+    message: str

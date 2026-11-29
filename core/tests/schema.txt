@@ -57,6 +57,8 @@ index CREATE INDEX errand_suggestions_key ON public.errand_suggestions USING btr
 index CREATE INDEX feedback_events_at ON public.feedback_events USING btree (created_at)
 index CREATE INDEX forse_item_state ON public.forse_item USING btree (state, created_at DESC)
 index CREATE INDEX google_oauth_states_expires ON public.google_oauth_states USING btree (expires_at)
+index CREATE INDEX google_pisa_event_event ON public.google_pisa_event USING btree (event_id) WHERE (event_id IS NOT NULL)
+index CREATE INDEX google_prompts_open ON public.google_prompts USING btree (product) WHERE (answered_at IS NULL)
 index CREATE INDEX guardian_items_decided ON public.guardian_items USING btree (decided_at)
 index CREATE INDEX guardian_items_kind_outcome ON public.guardian_items USING btree (kind, outcome_at DESC) WHERE (outcome IS NOT NULL)
 index CREATE INDEX handoff_preps_created ON public.handoff_preps USING btree (created_at)
@@ -804,6 +806,8 @@ table email_drafts column cc_addresses text[] not null default '{}'::text[]
 table email_drafts column created_at timestamp with time zone not null
 table email_drafts column field_provenance jsonb not null default '{}'::jsonb
 table email_drafts column gmail_draft_id text not null
+table email_drafts column gmail_url text
+table email_drafts column handoff_told uuid
 table email_drafts column id uuid not null
 table email_drafts column in_reply_to text not null
 table email_drafts column outside jsonb not null default '[]'::jsonb
@@ -1061,6 +1065,34 @@ table google_oauth_states column verifier_enc bytea not null
 table google_oauth_states constraint google_oauth_states_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
 table google_oauth_states constraint google_oauth_states_pkey PRIMARY KEY (state_hash)
 table google_oauth_states constraint google_oauth_states_state_hash_check CHECK ((state_hash ~ '^[0-9a-f]{64}$'::text))
+table google_pisa_event column approval_id uuid not null
+table google_pisa_event column calendar_id text not null
+table google_pisa_event column completed_at timestamp with time zone
+table google_pisa_event column created_at timestamp with time zone not null
+table google_pisa_event column event_id text
+table google_pisa_event column made text not null default 'create'::text
+table google_pisa_event column outside boolean not null default false
+table google_pisa_event column starts_at timestamp with time zone
+table google_pisa_event column title text not null
+table google_pisa_event constraint google_pisa_event_made_check CHECK ((made = ANY (ARRAY['create'::text, 'move'::text])))
+table google_pisa_event constraint google_pisa_event_pkey PRIMARY KEY (approval_id)
+table google_prompts column answer text
+table google_prompts column answered_at timestamp with time zone
+table google_prompts column created_at timestamp with time zone not null
+table google_prompts column id uuid not null
+table google_prompts column product text not null
+table google_prompts column prompt jsonb not null
+table google_prompts constraint google_prompts_answer_check CHECK ((answer = ANY (ARRAY['allowed'::text, 'saved'::text, 'declined'::text, 'expired'::text])))
+table google_prompts constraint google_prompts_pkey PRIMARY KEY (id)
+table google_prompts constraint google_prompts_product_check CHECK ((product = ANY (ARRAY['gmail'::text, 'calendar'::text])))
+table google_saved_approvals column expires_at timestamp with time zone
+table google_saved_approvals column granted_at timestamp with time zone
+table google_saved_approvals column paused_at timestamp with time zone
+table google_saved_approvals column product text not null
+table google_saved_approvals column reminded_at timestamp with time zone
+table google_saved_approvals column tool text
+table google_saved_approvals constraint google_saved_approvals_pkey PRIMARY KEY (product)
+table google_saved_approvals constraint google_saved_approvals_product_check CHECK ((product = ANY (ARRAY['gmail'::text, 'calendar'::text])))
 table guardian_items column counted boolean not null default true
 table guardian_items column decided_at timestamp with time zone not null
 table guardian_items column decision text not null
@@ -1375,14 +1407,16 @@ table llm_calls column model_ref text not null
 table llm_calls column output_tokens integer
 table llm_calls column price_known boolean not null
 table llm_calls column reserved_eur numeric(12,6) not null
+table llm_calls column settle_basis text
 table llm_calls column settled_at timestamp with time zone
 table llm_calls column slot text not null
 table llm_calls column status text not null
 table llm_calls column trace_id text not null
-table llm_calls constraint llm_calls_budget_check CHECK ((budget = ANY (ARRAY['owner'::text, 'eval'::text, 'night'::text])))
+table llm_calls constraint llm_calls_budget_check CHECK ((budget = ANY (ARRAY['owner'::text, 'eval'::text, 'night'::text, 'free'::text])))
 table llm_calls constraint llm_calls_job_check CHECK ((job ~ '^[a-z_]{1,40}$'::text))
 table llm_calls constraint llm_calls_pkey PRIMARY KEY (id)
-table llm_calls constraint llm_calls_status_check CHECK ((status = ANY (ARRAY['reserved'::text, 'settled'::text, 'failed'::text, 'swept'::text])))
+table llm_calls constraint llm_calls_settle_basis_check CHECK ((settle_basis = ANY (ARRAY['slot_p90'::text, 'floor'::text])))
+table llm_calls constraint llm_calls_status_check CHECK ((status = ANY (ARRAY['reserved'::text, 'settled'::text, 'failed'::text, 'swept'::text, 'swept_settled'::text])))
 table mailed_invites column seen_at timestamp with time zone not null default now()
 table mailed_invites column uid text not null
 table mailed_invites constraint mailed_invites_pkey PRIMARY KEY (uid)

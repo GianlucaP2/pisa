@@ -330,6 +330,7 @@ def test_the_idea_asks_keep_a_week_and_each_guard_is_named(db, app_settings) -> 
         "walk_recaps": erase_rules.WALK_RECAP_DAY,
         "morning_thoughts": erase_rules.MORNING_THOUGHT_DAY,
         "errand_suggestions": erase_rules.ERRANDS_WEEK,
+        "google_pisa_event": erase_rules.CREATE_RETRY,
     }
     assert erase_rules.IDEA_WEEK >= timedelta(days=7) and erase_rules.ERRANDS_WEEK >= timedelta(days=7)
     assert not hasattr(erase_rules, "GUARD_KEPT")

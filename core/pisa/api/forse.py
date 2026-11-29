@@ -1,13 +1,14 @@
 """The Forse lane, the evidence of a task and the storylines (contract 2.6)."""
 
 from typing import Annotated, Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query, Response
 
 from pisa.api import schemas
 from pisa.api.deps import DeviceDep, LangDep, RuntimeDep
 from pisa.api.rest import ERROR_RESPONSES
-from pisa.services import forse, storyline_api, storylines
+from pisa.services import forse, storyline_api, storylines, task_proposals
 from pisa.services.tasks import task_json
 
 router = APIRouter(tags=["forse"], responses=ERROR_RESPONSES)
@@ -90,6 +91,41 @@ async def delete_sender_rule(rule_id: str, _: DeviceDep, runtime: RuntimeDep) ->
     async with runtime.pool.connection() as conn, conn.transaction():
         await forse.delete_rule(conn, rule_id)
     return Response(status_code=204)
+
+
+@router.get("/v1/task-proposals", response_model=schemas.TaskProposals)
+async def list_task_proposals(_: DeviceDep, runtime: RuntimeDep, lang: LangDep) -> dict[str, Any]:
+    """The changes Pisa proposes for tasks it made from email before it followed storylines: this one is
+    over, void, waits for someone else, or is no task. Each with its task; nothing changes until the user
+    accepts it. Oldest first."""
+    async with runtime.pool.connection() as conn:
+        found = await task_proposals.list_open(conn)
+    out = []
+    for one in found:
+        task = await runtime.tasks.get(one["task_id"])
+        out.append(
+            {
+                "id": one["id"],
+                "reason": one["reason"],
+                "created_at": one["created_at"].astimezone(ZoneInfo(runtime.tasks.tz)).isoformat(),
+                "task": task_json(task, runtime.tasks.tz, lang),
+            }
+        )
+    return {"proposals": out}
+
+
+@router.post("/v1/task-proposals/{proposal_id}/accept", response_model=schemas.TaskProposalAccepted)
+async def accept_task_proposal(
+    proposal_id: str, _: DeviceDep, runtime: RuntimeDep, lang: LangDep
+) -> dict[str, Any]:
+    """The user's yes: the task changes as the proposal says (done, dismissed or waiting). Not signed: like
+    dismissing a task or answering yes in the Forse lane, it changes only the user's own list and sends
+    nothing. Said twice it answers the same. 404 `not_found` for an unknown or refused proposal; 400
+    `validation_failed` when the task has moved past it."""
+    async with runtime.pool.connection() as conn, conn.transaction():
+        owner = await storylines.owner_context(conn, runtime.owner)
+        task_id, reason = await task_proposals.accept(conn, proposal_id, runtime.clock(), owner)
+    return {"reason": reason, "task": task_json(await runtime.tasks.get(task_id), runtime.tasks.tz, lang)}
 
 
 @router.get("/v1/items/{item_id}/evidence", response_model=schemas.ItemEvidence)

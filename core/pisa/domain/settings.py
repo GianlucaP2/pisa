@@ -55,7 +55,13 @@ DEFAULTS: dict[str, Any] = {
     # ear, and its voice per provider.
     # Economy until `pisa setup` (or the app) chooses natural: a fresh install never sends their voice
     # anywhere unasked, and never to xAI by default.
-    "conversation": {"mode": "economy", "talker": "gemini", "voices": {"xai": "eve", "gemini": "Aoede"}},
+    # budget_guard: whether a paid talker may stop at half a cap (a free Gemini talk is never stopped by it).
+    "conversation": {
+        "mode": "economy",
+        "talker": "gemini",
+        "voices": {"xai": "eve", "gemini": "Aoede"},
+        "budget_guard": "on",
+    },
     # how long the raw conversation messages are kept (what Pisa learned from them stays either way).
     "messages_retention": retention.MESSAGES_DEFAULT,
     # whether the Google key's project is on a paid tier: until paid, nothing goes to Google's models or to
@@ -68,6 +74,7 @@ DEFAULTS: dict[str, Any] = {
 LANGUAGES = locale.WIRE_TAGS
 CONVERSATION_MODES = ("natural", "economy")
 TALKERS = ("xai", "gemini")
+BUDGET_GUARDS = ("on", "off")
 _VOICE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 TRIGGERS = ("glasses_on", "app_open", "phrase", "time")
 SECTIONS = ("agenda", "tasks", "email", "weather")
@@ -254,6 +261,8 @@ def _conversation(conversation: dict[str, Any]) -> None:
         raise _invalid("conversation.mode must be natural or economy.")
     if conversation["talker"] not in TALKERS:
         raise _invalid("conversation.talker must be xai or gemini.")
+    if conversation["budget_guard"] not in BUDGET_GUARDS:
+        raise _invalid("conversation.budget_guard must be on or off.")
     voices = conversation["voices"]
     if not isinstance(voices, dict) or set(voices) != set(TALKERS):
         raise _invalid("conversation.voices must have a voice for xai and one for gemini.")

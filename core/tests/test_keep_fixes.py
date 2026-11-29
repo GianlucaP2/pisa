@@ -477,7 +477,7 @@ def test_the_other_scheduled_deleters_delete_nothing_of_his(
     devices = [r[0] for r in db.execute("SELECT id FROM devices").fetchall()]
 
     class Mail:
-        async def changes_since(self, history_point: str) -> MailChanges:
+        async def changes_since(self, history_point: str, known: frozenset[str] = frozenset()) -> MailChanges:
             return MailChanges(history_id="h2", deleted=("m-gone",))
 
     class Calendar:

@@ -109,10 +109,27 @@ class Outcome:
     receipt: dict[str, Any] | None = None  # what the read-back asks the provider about (an id)
 
 
+class HandedOn(PisaError):
+    """The executor did its part and the act now waits on another answer (Google's own approval prompt for a
+    send, on its own card): this approval is over, `superseded`, with this message; nothing was done yet."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("provider_error", message, "")
+
+
 Execute = Callable[[dict[str, Any]], Awaitable[Outcome]]
 Undo = Callable[[dict[str, Any]], Awaitable[str]]
 # the provider's state read back after acting: True only when it confirms the act
 Verify = Callable[[dict[str, Any], Outcome], Awaitable[bool]]
+# an approval of the kind closed without running: the user said no, or it lapsed ("rejected" | "expired");
+# called with the approval's id, so its follow-up is told once per approval however many paths close it
+Closed = Callable[[str, dict[str, Any], str], Awaitable[None]]
+# Google's own approval prompt (a send's): answered by the person on the phone, never by a spoken yes
+PROVIDER_PROMPT = "google"
+ON_THE_PHONE = {
+    "it-IT": "Alla richiesta di Google si risponde sul telefono, dalla sua scheda.",
+    "en-US": "Google's request is answered on the phone, on its card.",
+}
 
 
 class ApprovalsService:
@@ -136,6 +153,7 @@ class ApprovalsService:
         self._background: set[asyncio.Task[None]] = set()
         self._undo: dict[str, Undo] = {}
         self._verify: dict[str, Verify] = {}
+        self._closed: dict[str, Closed] = {}
 
     def later(self, job: Awaitable[None]) -> None:
         """Run `job` in the background (kept alive until it ends; a failure is logged)."""
@@ -159,13 +177,31 @@ class ApprovalsService:
             await asyncio.gather(*running, return_exceptions=True)
 
     def register(
-        self, kind: str, execute: Execute, undo: Undo | None = None, verify: Verify | None = None
+        self,
+        kind: str,
+        execute: Execute,
+        undo: Undo | None = None,
+        verify: Verify | None = None,
+        closed: Closed | None = None,
     ) -> None:
         self._execute[kind] = execute
         if undo is not None:
             self._undo[kind] = undo
         if verify is not None:
             self._verify[kind] = verify
+        if closed is not None:
+            self._closed[kind] = closed
+
+    async def _closed_without_running(
+        self, key: uuid.UUID, kind: str, payload: dict[str, Any], how: str
+    ) -> None:
+        closed = self._closed.get(kind)
+        if closed is None:
+            return
+        try:
+            await closed(str(key), dict(payload), how)
+        except Exception:  # the answer stands; only its follow-up is lost (logged)
+            _log.exception("approval_closed_hook_failed", kind=kind)
 
     # --- create -------------------------------------------------------------------------------------------
 
@@ -723,6 +759,14 @@ class ApprovalsService:
                     (CHANGED["en-US" if row["lang"] == "en-US" else "it-IT"], key),
                 )
                 voided = True
+            elif decision == "approve" and auth == "voice" and PROVIDER_PROMPT in row["payload"]:
+                # RAIL: Google's own approval prompt is the person's tap on its card, every time; a spoken
+                # yes (heard and passed on by code) never answers it
+                _log.info("approval_refused", approval_id=approval_id, why="provider prompt by voice")
+                raise PisaError(
+                    "biometric_required", ON_THE_PHONE["en-US" if row["lang"] == "en-US" else "it-IT"],
+                    "Answer it in Pisa on the phone",
+                )  # fmt: skip
             elif decision == "approve" and auth == "voice" and spoken and heard == "over":
                 raise PisaError(
                     "biometric_required",  # the app keeps it waiting and says why (no new code needed)
@@ -783,6 +827,7 @@ class ApprovalsService:
             _log.info("approval_late", approval_id=approval_id, kind=row["kind"])
             if row["status"] == "pending":  # this answer found it lapsed: the sweep has not told anyone yet
                 await self._state(key, row["device_id"], "expired", "server")
+                await self._closed_without_running(key, row["kind"], row["payload"], "expired")
             raise PisaError(
                 "approval_expired",
                 f"This approval expired at {row['expires_at'].astimezone(self._owner.zone):%H:%M} "
@@ -796,6 +841,8 @@ class ApprovalsService:
             await self._run(key, row)
             if auth == "voice" and in_conversation:
                 return await self.done_said(key)
+        else:
+            await self._closed_without_running(key, row["kind"], row["payload"], "rejected")
         return await self.get(approval_id)
 
     async def resume(
@@ -871,12 +918,13 @@ class ApprovalsService:
             found = await (
                 await conn.execute(
                     "UPDATE approvals SET status = 'expired' WHERE id = %s AND status = 'pending' "
-                    "RETURNING device_id",
+                    "RETURNING device_id, kind, payload",
                     (key,),
                 )
             ).fetchone()
         if found is not None:
             await self._state(key, found[0], "expired", "server")
+            await self._closed_without_running(key, found[1], found[2], "expired")
 
     async def _state(self, key: uuid.UUID, device_id: uuid.UUID | None, state: str, by: str) -> None:
         """`pisa.approval.state` to the contract 2 sockets that may hold the approval's interrupt: it was
@@ -902,6 +950,8 @@ class ApprovalsService:
                 )
             outcome = await execute(dict(row["payload"]))
             status, result, undo, then = "done", outcome.result, outcome.undo, outcome.then
+        except HandedOn as err:  # waits on another answer now (Google's prompt): over, nothing done yet
+            status, result = "superseded", err.message
         except PisaError as err:
             status, result = "failed", err.message
         except Exception:
@@ -1062,7 +1112,7 @@ class ApprovalsService:
         async with self._pool.connection() as conn:
             cur = await conn.execute(
                 "UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= %s "
-                "RETURNING id, device_id",
+                "RETURNING id, device_id, kind, payload",
                 (now,),
             )
             lapsed = await cur.fetchall()
@@ -1082,8 +1132,9 @@ class ApprovalsService:
             )
         if lapsed or stuck.rowcount:
             _log.info("approvals_expired", count=len(lapsed), interrupted=stuck.rowcount)
-        for key, device_id in lapsed:
+        for key, device_id, kind, payload in lapsed:
             await self._state(key, device_id, "expired", "server")
+            await self._closed_without_running(key, kind, payload, "expired")
         return len(lapsed)
 
     # --- delivery -----------------------------------------------------------------------------------------

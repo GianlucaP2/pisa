@@ -26,6 +26,26 @@ MAX_MESSAGES = 200
 Connect = Callable[[str, int], Any]  # host, port -> an imaplib.IMAP4-like client (tests pass a fake)
 
 
+GOOGLE_MAIL_HOSTS = ("gmail.com", "googlemail.com", "google.com")
+
+
+def ascii_host(host: str) -> str | None:
+    """The host name as IDNA gives it (lower case; fullwidth and ideographic dots are dots, a Unicode label
+    its xn-- form), the trailing dot dropped; None when it is not a host name."""
+    try:
+        name = host.strip().encode("idna").decode("ascii").lower().rstrip(".")
+    except UnicodeError:
+        return None
+    return name or None
+
+
+def google_host(host: str) -> bool:
+    """A Google mail server (Gmail's IMAP, POP or SMTP host): never opened by Pisa. Read after IDNA, so a
+    fullwidth or ideographic dot is a dot; a name IDNA refuses counts as one (never opened either)."""
+    name = ascii_host(host)
+    return name is None or any(name == d or name.endswith("." + d) for d in GOOGLE_MAIL_HOSTS)
+
+
 def _connect(host: str, port: int) -> Any:
     return imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=30)
 
@@ -98,8 +118,16 @@ def read(
     host = settings.get("imap_host")
     if not host:
         raise SourceError("The PEC's IMAP server is missing: enter it in Settings → Connections → PEC")
+    if ascii_host(str(host)) is None:
+        raise SourceError(
+            "The PEC's IMAP server is not a valid host name: check it in Settings → Connections → PEC"
+        )
+    if google_host(str(host)):  # never Gmail over IMAP: Google's mail is reached only through its MCP server
+        raise SourceError(
+            "Pisa never reads Gmail over IMAP: connect Google in Settings → Connections instead"
+        )
     try:
-        client = connect(str(host), int(settings.get("imap_port") or 993))
+        client = connect(str(ascii_host(str(host))), int(settings.get("imap_port") or 993))
     except (OSError, imaplib.IMAP4.error) as err:
         raise SourceError(f"The PEC server {host} is unreachable ({type(err).__name__})") from None
     try:

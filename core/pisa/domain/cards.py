@@ -75,6 +75,15 @@ def playbook_word(playbook: str, italian: bool) -> str:
     return _what(playbook, italian)
 
 
+def storyline_label(label: str | None, playbook: str | None, italian: bool) -> str:
+    """What a storyline is called: the subject it opened with while that text is kept; once the purge has
+    cleared it, the playbook's own word ("Sale"). Never outside text."""
+    if label:
+        return label
+    word = playbook_word(playbook or "matter", italian)
+    return word[:1].upper() + word[1:]
+
+
 def action_word(key: str | None, playbook: str | None, italian: bool) -> str | None:
     """The short name of the user's next move ("reply"), in the user's language; None for no move."""
     label = _action_label(key, playbook, italian)

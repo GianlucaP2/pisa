@@ -36,6 +36,15 @@ class GmailDrafts:
     def __init__(self, api: GoogleApi) -> None:
         self._api = api
 
+    async def can_send(self) -> bool:
+        return True
+
+    def link(self, draft_id: str) -> str:
+        return "https://mail.google.com/mail/u/0/#drafts"
+
+    async def answer(self, answer: Any) -> str:
+        raise ConnectorError("Gmail's REST API asks for no approval prompt.")
+
     async def headers(self, message_id: str) -> MessageHeaders:
         params = [("format", "metadata"), *(("metadataHeaders", h) for h in _HEADERS)]
         body = await self._api.json(f"{BASE}/messages/{quote(message_id, safe='')}", params)
@@ -60,7 +69,7 @@ class GmailDrafts:
             found |= {address.lower() for _, address in getaddresses(values) if "@" in address}
         return found
 
-    async def create(self, thread_id: str | None, raw: str) -> str:
+    async def create(self, thread_id: str | None, raw: str, reply_to: str | None = None) -> str:
         message: dict[str, str] = {"raw": raw} | (
             {"threadId": thread_id} if thread_id else {}
         )  # a new email: none

@@ -460,7 +460,11 @@ class ChallengeIn(BaseModel):
         "`<id>:delete`; "
         "connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: "
         "`<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, "
-        "`free_eea_own_use` or `paid`; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`)",
+        "`free_eea_own_use` or `paid`; voice_budget_guard: the new value, `on` or `off`; "
+        "ai_caps_raise: `<daily>:<monthly>`, the new caps in euros with two decimals (e.g. `1.50:20.00`); "
+        "google_saved_approval: `<product>:<prompt id>`, `gmail` or `calendar` and the id GET "
+        "/v1/connectors/google/prompts gives; "
+        "ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`)",
     )
     skill_id: str | None = None
     type: ActionType | None = None

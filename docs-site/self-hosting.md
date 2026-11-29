@@ -10,7 +10,7 @@ This page covers:
 2. [First run](#2-first-run): pair a client, add a provider key, choose your models, consent.
 3. [HTTPS](#3-https): three ways to reach Pisa over TLS: Caddy, Tailscale serve, Cloudflare Tunnel, and which
    of them keep the key clients pin.
-4. [Backups](#4-backups): `pg_dump` and restic, to a bucket of your choice.
+4. [Backups](#4-backups): `pg_dump`, `pg_dumpall` and restic, to a bucket of your choice.
 5. [Updating](#5-updating).
 
 This page is the reference, for a checkout of the repository. To install a release step by step, with the
@@ -473,7 +473,41 @@ docker compose exec api pisa notify reset-epoch   # `api-lan` in local mode
 The last command gives the phones' notification count a new epoch: the restored count is older than theirs.
 The dump keeps each table's owner and grants (the `pisa_migrate` and `pisa_app` roles), so the restored
 database works as before. The worker's `pisa_dbos` database holds only its schedules' bookkeeping: it is
-rebuilt by itself and needs no backup.
+rebuilt by itself, so the dump above leaves it out. To keep it too, take the whole-server copy below.
+
+### One copy of the whole server (`pg_dumpall`)
+
+pisa keeps two databases in the one postgres service: `pisa` (everything it knows) and `pisa_dbos` (the
+worker's schedules and their progress). It also keeps three roles: `pisa_migrate`, `pisa_app` and, when you set
+`PISA_READONLY_PASSWORD`, `pisa_readonly`. `pg_dumpall` copies all of it in one file: both databases and the
+roles with their passwords. Use it when you want the server back exactly as it was.
+
+```bash
+cd deploy
+docker compose exec -T postgres pg_dumpall -U postgres | gzip > pisa-server-$(date +%F).sql.gz
+```
+
+Keep the file as you keep any backup: off the server, and private. It holds the roles' password hashes and
+all of your data, so treat it like the database itself. The `.env` you restore with must hold the same
+passwords as when the copy was made.
+
+To restore it on a fresh install (the same steps as above: the same `PISA_SECRETS_KEY`, the database started,
+before pairing):
+
+```bash
+cd deploy
+docker compose stop api worker   # `api-lan` in local mode
+docker compose exec -T postgres psql -U postgres -d postgres \
+  -c "DROP DATABASE pisa" -c "DROP DATABASE pisa_dbos" \
+  -c "DROP ROLE pisa_app" -c "DROP ROLE pisa_migrate" -c "DROP ROLE IF EXISTS pisa_readonly"
+gunzip -c pisa-server-2026-01-31.sql.gz | docker compose exec -T postgres psql -U postgres -d postgres
+docker compose up -d
+docker compose exec api pisa notify reset-epoch   # `api-lan` in local mode
+```
+
+The first block of drops clears what a fresh install made, so the copy can put back its own. The restore
+prints one error, `role "postgres" already exists`: it is harmless, the `postgres` role is the server's own.
+Put your own file name in place of the example.
 
 Check a restore now and then on another machine: a backup you never restored is a hope, not a backup.
 

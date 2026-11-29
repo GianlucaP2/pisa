@@ -4,10 +4,14 @@ welcome, the talk data channel and the AG-UI and A2UI frames all read them here.
 # the device contract: its latest minor (2.1 adds `pisa.voice.talk.text`; 2.2 `pisa.app`; 2.3 `pisa.maps`
 # and `pisa.notify`; 2.4 `pisa.presence` without `event`, a talk's `mcpApps`; 2.5 an `epoch` on the
 # `pisa.notify` frames; 2.6 `docsUrl` in discovery, the signed ops `google_ai_tier` and `ai_slot`, and the
-# notices routes; each additive, bar 2.6's two signatures). A 2.3 client is served 2.3 whichever of its
-# extensions this server grants: the welcome's `extensions` and the discovery's features say which
+# notices routes; 2.7 the task-proposals routes, `conversation.budget_guard` and the signed ops
+# `voice_budget_guard` (any change of it is signed) and `ai_caps_raise` (a raised AI cap is signed), Google's
+# own approval prompts for the background reads (`GET /v1/connectors/google/prompts`, `POST
+# /v1/connectors/google/prompts/{id}`) and a draft's `gmail_url`; each additive, bar the signatures). A
+# 2.3 client is served 2.3 whichever of its extensions this server grants: the welcome's `extensions` and the
+# discovery's features say which
 # (`maps.phone` with `pisa.maps`, `notify.local` with `pisa.notify`)
-CONTRACT = "2.6"
+CONTRACT = "2.7"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -16,6 +20,7 @@ CONTRACTS = (
     "2.4",
     "2.5",
     "2.6",
+    "2.7",
 )  # every minor of it this server speaks: an app that lists any of them is served
 AGUI = "1.0"  # AG-UI, the run events
 A2UI = "1.0"  # A2UI, the surfaces

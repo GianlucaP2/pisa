@@ -5,6 +5,22 @@ All notable changes to PISA are written here. The format follows
 [Semantic Versioning](https://semver.org/). From the first release on, release-please writes the entries from the
 Conventional Commit titles.
 
+## [Unreleased]
+
+### 0.1.8
+
+- Turning natural voice's half-budget guard (`conversation.budget_guard`) off or back on is now signed by the phone
+  either way, always (a fresh install too), and so is raising a daily or monthly AI cap. Contract 2.7: the signed ops
+  `voice_budget_guard` (target the new value, `on` or `off`) and `ai_caps_raise` (target `<daily>:<monthly>`), the
+  task-proposals routes (`GET /v1/task-proposals`, `POST /v1/task-proposals/{id}/accept`) and
+  `conversation.budget_guard`, Google's own approval prompts for the background reads
+  (`GET /v1/connectors/google/prompts`, `POST /v1/connectors/google/prompts/{id}`) and a draft's `gmail_url`.
+  Saving Google's approval of a background read (90 days) is offered only for a read, and is signed by the phone,
+  always (the signed op `google_saved_approval`, target `<product>:<prompt id>`); a send always needs your fresh
+  answer.
+
+- A storyline's opening subject (it is then called by its playbook's word, such as "Sale") and the keys and sender name kept on its events now stay for as long as the storyline lives, and are cleared 30 days after it closes (done or cancelled). Events that belong to no storyline lose their keys and sender name 30 days after the mail, as the mail's own text does. A storyline a chat turn opened no longer goes when mail is disconnected, and the database log no longer carries the text of a failed statement.
+
 ## [0.1.7] - 2026-11-26
 
 - Storylines come from a catalog of playbooks. Each kind of story Pisa follows (a sale, a purchase, a refund

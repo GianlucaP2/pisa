@@ -33,6 +33,7 @@ import uuid
 from array import array
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -2462,6 +2463,7 @@ class Opened:
     session: TalkerSession
     call_id: uuid.UUID  # the ledger's row
     started: float
+    free: bool = False  # the free own-use tier: booked €0 on the free budget
 
 
 async def _opened(talker: Talker, cfg: TalkerConfig) -> TalkerSession:
@@ -2524,9 +2526,10 @@ class TalkService:
 
     # --- whether natural mode may run now ------------------------------------------------------------------
 
-    async def _ready(self, conn: AsyncConnection, lang: str | None = None) -> tuple[Talker, str, str]:
-        """(talker, voice, key) or PisaError: economy by setting or by the guard (from 50% of a cap), or a
-        missing key."""
+    async def _ready(self, conn: AsyncConnection, lang: str | None = None) -> tuple[Talker, str, str, bool]:
+        """(talker, voice, key, free) or PisaError: economy by setting or by the guard (from 50% of a cap, a
+        paid talker's, unless the user turned it off), or a missing key. `free`: Gemini Live on the free
+        own-use tier, which costs nothing: no guard, and its talk is booked €0 on the free budget."""
         from pisa.services.conversation import CHEAP_AT  # the guard's one threshold, for both modes
 
         settings = await self._owner.settings(conn)
@@ -2536,29 +2539,33 @@ class TalkService:
                 "talk_economy", "Conversation mode is economy (Settings → Conversation).", "Talk in economy",
                 extra={"economy_reason": "setting"},
             )  # fmt: skip
-        now = self._clock()
-        day, month = period_starts(now, self._owner.tz)
-        caps = await ledger.get_caps(conn)
-        today = await ledger.spent_since(conn, await ledger.cap_day_start(conn, day))
-        this_month = await ledger.spent_since(conn, month)
-        if today >= caps.daily_eur * CHEAP_AT or this_month >= caps.monthly_eur * CHEAP_AT:
-            reason = "day_guard" if today >= caps.daily_eur * CHEAP_AT else "month_guard"
-            share = int(CHEAP_AT * 100)
-            # the month's guard says so: not "for the rest of the day"
-            message = (
-                f"Today's AI spend passed {share}% of a cap: Pisa talks in economy for the rest of the day."
-                if reason == "day_guard"
-                else f"This month's AI spend passed {share}% of a cap: Pisa talks in economy until the "
-                "month's spend is under it."
-            )
-            raise PisaError(
-                "talk_economy",
-                message,
-                "Talk in economy, or raise the cap in Settings → AI spend",
-                extra={"economy_reason": reason},
-            )
         # a talker this install doesn't offer (the experimental xAI talker, off): the Gemini talker
         talker = self._talkers.get(conversation["talker"]) or self._talkers["gemini"]
+        google = await get_setting(conn, "settings")
+        free = talker.key_provider == google_tier.PROVIDER and google_tier.is_free_own_use(google)
+        if not free and conversation.get("budget_guard", "on") == "on":
+            now = self._clock()
+            day, month = period_starts(now, self._owner.tz)
+            caps = await ledger.get_caps(conn)
+            today = await ledger.spent_since(conn, await ledger.cap_day_start(conn, day))
+            this_month = await ledger.spent_since(conn, month)
+            if today >= caps.daily_eur * CHEAP_AT or this_month >= caps.monthly_eur * CHEAP_AT:
+                reason = "day_guard" if today >= caps.daily_eur * CHEAP_AT else "month_guard"
+                share = int(CHEAP_AT * 100)
+                # the month's guard says so: not "for the rest of the day"
+                message = (
+                    f"Today's AI spend passed {share}% of a cap: Pisa talks in economy for the rest of the "
+                    "day."
+                    if reason == "day_guard"
+                    else f"This month's AI spend passed {share}% of a cap: Pisa talks in economy until the "
+                    "month's spend is under it."
+                )
+                raise PisaError(
+                    "talk_economy",
+                    message,
+                    "Talk in economy, or raise the cap in Settings → AI spend",
+                    extra={"economy_reason": reason},
+                )
         key = await self._keys.get(conn, talker.key_provider)
         if not key:
             raise PisaError(
@@ -2567,12 +2574,11 @@ class TalkService:
                 "Add it in Settings → AI providers, or pick the other talker",
                 extra={"provider": talker.key_provider},
             )
-        if talker.key_provider == google_tier.PROVIDER and not google_tier.talker_allowed(
-            await get_setting(conn, "settings")
-        ):  # RAIL: Gemini Live hears the whole talk: never on Google's unpaid services (Gemini API terms)
+        # RAIL: Gemini Live hears the whole talk: never on Google's unpaid services (Gemini API terms)
+        if talker.key_provider == google_tier.PROVIDER and not google_tier.talker_allowed(google):
             _log.info("google_ai_tier_refused", code=google_tier.CODE, talker=talker.id)
             raise PisaError(google_tier.CODE, *google_tier.refusal(lang or self._owner.tag, talker=True))
-        return talker, conversation["voices"][talker.id], key
+        return talker, conversation["voices"][talker.id], key, free
 
     # --- opening -------------------------------------------------------------------------------------------
 
@@ -2612,7 +2618,7 @@ class TalkService:
         session_id = uuid.uuid4()
         now = self._clock()
         async with self._pool.connection() as conn:
-            talker, voice, key = await self._ready(conn, lang)
+            talker, voice, key, free = await self._ready(conn, lang)
             # the talker hears their voice: their AI consent must cover it, as a run's (CONTRACT-2 §4.4); and
             # it hears everything said in the talk, not only the first words, so health consent too
             await disclosure.require(conn, device_id, first_text, self._ollama, lang, health=True)
@@ -2620,10 +2626,13 @@ class TalkService:
             seed = await self._seed(conn, device_id)
             rate = await usd_to_eur(conn)
             minute = (Decimal(str(talker.usd_per_min)) * rate).quantize(Decimal("0.000001"))
-            call_id = await ledger.reserve(
-                conn, slot=SLOT, model_ref=f"{talker.id}:{voice}", estimate_eur=minute, price_known=True,
-                trace_id=session_id.hex, now=now, tz=self._owner.tz, hard=self._hard,
-            )  # fmt: skip
+            if free:  # the free own-use tier costs nothing: €0, on a budget of its own with no caps
+                minute = Decimal(0)
+            with ledger.free_budget() if free else nullcontext():
+                call_id = await ledger.reserve(
+                    conn, slot=SLOT, model_ref=f"{talker.id}:{voice}", estimate_eur=minute, price_known=True,
+                    trace_id=session_id.hex, now=now, tz=self._owner.tz, hard=self._hard,
+                )  # fmt: skip
         resume = self._resume.get(device_id)
         # the gate is on when the switch is, they consented, and this route has their prints; the
         # talker's instructions are the same either way (nothing is added to any prompt)
@@ -2649,7 +2658,7 @@ class TalkService:
                 cfg = replace(cfg, resume=None)
                 session = await _opened(talker, cfg)
             link = await link_for(session.output_rate)
-            opened = Opened(session_id, talker, session, call_id, time.monotonic())
+            opened = Opened(session_id, talker, session, call_id, time.monotonic(), free)
             hooks = Hooks(
                 think=think,
                 fresh=lambda: self._fresh_now(device_id, lang),
@@ -2860,6 +2869,8 @@ class TalkService:
             cost = (Decimal(str(opened.talker.usd_per_min)) * Decimal(seconds) / 60 * rate).quantize(
                 Decimal("0.000001")
             )
+            if opened.free:
+                cost = Decimal(0)
             await ledger.settle(
                 conn, opened.call_id, input_tokens=0, output_tokens=0, cost_eur=cost, price_known=True,
                 latency_ms=int(seconds * 1000), now=self._clock(),

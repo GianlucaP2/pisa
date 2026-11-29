@@ -2087,6 +2087,9 @@
                   "conversation",
                   "alias_confirm",
                   "google_ai_tier",
+                  "voice_budget_guard",
+                  "ai_caps_raise",
+                  "google_saved_approval",
                   "ai_slot"
                 ],
                 "type": "string"
@@ -2133,7 +2136,7 @@
                 "type": "null"
               }
             ],
-            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, `free_eea_own_use` or `paid`; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`)",
+            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, `free_eea_own_use` or `paid`; voice_budget_guard: the new value, `on` or `off`; ai_caps_raise: `<daily>:<monthly>`, the new caps in euros with two decimals (e.g. `1.50:20.00`); google_saved_approval: `<product>:<prompt id>`, `gmail` or `calendar` and the id GET /v1/connectors/google/prompts gives; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`)",
             "title": "Target"
           },
           "type": {
@@ -3473,6 +3476,16 @@
       "ConversationSettings": {
         "description": "How Pisa talks. natural: the talker (a live voice model, WebRTC, POST /v1/talk/sessions); economy:\ntoday's cascade (the phone's recognizer, Pisa's sentences, the per-sentence voice).",
         "properties": {
+          "budget_guard": {
+            "default": "on",
+            "description": "Whether natural voice on a paid talker may stop when half of a cap is used (on) or only at the caps themselves (off). Free Gemini voice (the free own-use tier) is never stopped by it. Changing it, either way, needs the phone's signature (op `voice_budget_guard`, target the new value, `on` or `off`), a fresh install too",
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "Budget Guard",
+            "type": "string"
+          },
           "mode": {
             "enum": [
               "natural",
@@ -4820,6 +4833,18 @@
             },
             "title": "Cc",
             "type": "array"
+          },
+          "gmail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the user opens the draft in Gmail: the way to send it when Pisa can't (Google's prompt declined, lapsed or not shown)",
+            "title": "Gmail Url"
           },
           "id": {
             "title": "Id",
@@ -6580,6 +6605,118 @@
           "web_client_secret"
         ],
         "title": "GoogleCredentials",
+        "type": "object"
+      },
+      "GooglePromptAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "description": "The user's own tap, never Pisa's",
+            "enum": [
+              "once",
+              "saved",
+              "no"
+            ],
+            "title": "Choice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice"
+        ],
+        "title": "GooglePromptAnswer",
+        "type": "object"
+      },
+      "GooglePromptItem": {
+        "description": "One of Google's own approval prompts for Pisa's background reads (over its MCP server), waiting for the\nuser. `title` and `message` are Google's words, shown as Google wrote them (Markdown). Pisa never answers\none by itself.",
+        "properties": {
+          "choices": {
+            "description": "once: allow once; saved: allow and let Google keep the approval 90 days (offered only for a background read; signed by the phone, op `google_saved_approval`); no: don't allow",
+            "items": {
+              "enum": [
+                "once",
+                "saved",
+                "no"
+              ],
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "product": {
+            "enum": [
+              "gmail",
+              "calendar"
+            ],
+            "title": "Product",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "product",
+          "title",
+          "message",
+          "choices",
+          "created_at"
+        ],
+        "title": "GooglePromptItem",
+        "type": "object"
+      },
+      "GooglePromptOutcome": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "allowed",
+              "declined",
+              "asked_again",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "GooglePromptOutcome",
+        "type": "object"
+      },
+      "GooglePrompts": {
+        "properties": {
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/GooglePromptItem"
+            },
+            "title": "Prompts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prompts"
+        ],
+        "title": "GooglePrompts",
         "type": "object"
       },
       "GoogleSetup": {
@@ -16498,7 +16635,8 @@
                 "2.3",
                 "2.4",
                 "2.5",
-                "2.6"
+                "2.6",
+                "2.7"
               ]
             },
             "features": [
@@ -19494,6 +19632,69 @@
         "title": "TaskPatch",
         "type": "object"
       },
+      "TaskProposal": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "`void` (no longer applies: accepting dismisses it), `fulfilled` (done: accepting marks it done), `waits` (the next move is someone else's: accepting makes it wait), `not_a_task` (nothing in the email was theirs to do: accepting dismisses it); an unknown code is shown as \"check this\"",
+            "title": "Reason",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/Task"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "created_at",
+          "task"
+        ],
+        "title": "TaskProposal",
+        "type": "object"
+      },
+      "TaskProposalAccepted": {
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/Task",
+            "description": "the task as it is after the change"
+          }
+        },
+        "required": [
+          "reason",
+          "task"
+        ],
+        "title": "TaskProposalAccepted",
+        "type": "object"
+      },
+      "TaskProposals": {
+        "properties": {
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/TaskProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "proposals"
+        ],
+        "title": "TaskProposals",
+        "type": "object"
+      },
       "TaskRepeat": {
         "additionalProperties": false,
         "description": "Contract Q: completing the task makes the next one, due this much later.",
@@ -21844,7 +22045,67 @@
     },
     "/v1/ai/caps": {
       "put": {
+        "description": "Set the daily and monthly AI caps. Raising either one is signed by the phone, always, a fresh install\ntoo (`device` challenge, op `ai_caps_raise`, target `<daily>:<monthly>`, the new caps in euros with two\ndecimals, e.g. `1.50:20.00`): Face ID, or this client's own device key. Lowering them needs no\nsignature; a request that raises one and lowers the other is signed.",
         "operationId": "set_caps_v1_ai_caps_put",
+        "parameters": [
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -21895,6 +22156,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required"
           },
           "404": {
             "content": {
@@ -27275,6 +27546,298 @@
           }
         },
         "summary": "Google Credentials",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/google/prompts": {
+      "get": {
+        "description": "Google's own approval prompts for Pisa's background reads, waiting for the user (over Google's MCP\nserver; the sync of that product is paused meanwhile). Show each with Google's title and message.",
+        "operationId": "google_prompts_v1_connectors_google_prompts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GooglePrompts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Google Prompts",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/google/prompts/{prompt_id}": {
+      "post": {
+        "description": "The user's own answer to one of Google's prompts (their tap; Pisa never answers one), passed on to\nGoogle. `saved`: Google keeps the approval 90 days; Pisa reminds them 7 days before it ends. It is\noffered (in `choices`) only for a background read, and it is signed by the phone, always, a fresh install\ntoo (`device` challenge, op `google_saved_approval`, target `<product>:<prompt id>`, e.g.\n`gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10`): Face ID, or this client's own device key; never from the\nwatch. `once` and `no` need no signature. 404 unknown, 409 already answered.",
+        "operationId": "google_prompt_answer_v1_connectors_google_prompts__prompt_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "prompt_id",
+            "required": true,
+            "schema": {
+              "title": "Prompt Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GooglePromptAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GooglePromptOutcome"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Google Prompt Answer",
         "tags": [
           "connectors"
         ]
@@ -46541,7 +47104,7 @@
         ]
       },
       "patch": {
-        "description": "A shorter `messages_retention` (irreversible) is signed by the phone (`device` challenge, op\n`messages_retention`, target the new value: `1y` or `90d`) once Pisa has a Face ID key, like a device's\ndeletion. A longer one, or `forever`, needs no signature.",
+        "description": "A shorter `messages_retention` (irreversible) is signed by the phone (`device` challenge, op\n`messages_retention`, target the new value: `1y` or `90d`) once Pisa has a Face ID key, like a device's\ndeletion. A longer one, or `forever`, needs no signature. Any change of `conversation.budget_guard`,\n`on` to `off` or `off` to `on`, is signed (op `voice_budget_guard`, target the new value), always, a fresh\ninstall too; a PATCH that leaves it as it is needs no signature.",
         "operationId": "patch_settings_v1_settings_patch",
         "parameters": [
           {
@@ -48532,6 +49095,221 @@
         "summary": "End Session",
         "tags": [
           "talk"
+        ]
+      }
+    },
+    "/v1/task-proposals": {
+      "get": {
+        "description": "The changes Pisa proposes for tasks it made from email before it followed storylines: this one is\nover, void, waits for someone else, or is no task. Each with its task; nothing changes until the user\naccepts it. Oldest first.",
+        "operationId": "list_task_proposals_v1_task_proposals_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProposals"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "List Task Proposals",
+        "tags": [
+          "forse"
+        ]
+      }
+    },
+    "/v1/task-proposals/{proposal_id}/accept": {
+      "post": {
+        "description": "The user's yes: the task changes as the proposal says (done, dismissed or waiting). Not signed: like\ndismissing a task or answering yes in the Forse lane, it changes only the user's own list and sends\nnothing. Said twice it answers the same. 404 `not_found` for an unknown or refused proposal; 400\n`validation_failed` when the task has moved past it.",
+        "operationId": "accept_task_proposal_v1_task_proposals__proposal_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProposalAccepted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Accept Task Proposal",
+        "tags": [
+          "forse"
         ]
       }
     },

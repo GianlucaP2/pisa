@@ -168,6 +168,14 @@ class Settings(CatalogSettings):
     # The experimental features turned on (`pisa/domain/experimental.py`): a comma-separated list of their ids
     # ("google,garmin"), or "all". Empty: only the supported ones; an unknown id is ignored with a warning.
     experimental: str = ""
+    # How Pisa reaches Google's mail and calendar: "mcp" (Google's Workspace MCP servers, which Google
+    # requires of AI agents from 1 February 2027; they need an OAuth client marked "Use this client for an
+    # AI-powered agent") or "rest" (the Gmail and Calendar APIs). "rest" stays only until 1 February 2027 and
+    # is then removed. The readers and the writers (drafts, sends, calendar changes) follow it.
+    google_transport: Literal["rest", "mcp"] = "mcp"
+    # Over `mcp`, the largest mail Pisa fetches whole (in MB, its RFC 822 bytes): only the one mail a task
+    # points at, for its attachment; a larger one is refused (open it in Gmail). The sync never fetches bytes.
+    google_raw_max_mb: int = Field(default=10, ge=1, le=25)
     # App Store review mode (docs-site/app-review.md): a demo server for Apple's reviewer. On, Pisa seeds a
     # few synthetic tasks into an empty database, `pisa pair --review` makes a 30-day code that pairs
     # without the 6-digit confirmation, and every connector and outbound write is off whatever

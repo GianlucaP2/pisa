@@ -31,6 +31,8 @@ CURIOUS_SOURCES_KEPT = timedelta(days=90)  # its lateral check is cached 90 days
 # cap), the keys of a thing 30 days after its last task closed; the rows and the tasks stay.
 ITEM_TEXT_KEPT = timedelta(days=30)
 MAIL_KEYS_KEPT_AFTER_CLOSE = timedelta(days=30)
+# A storyline's label, and its events' keys and counterparty: kept for its life, then 30 days after it closes.
+MATTER_DATA_KEPT_AFTER_CLOSE = timedelta(days=30)
 
 
 def shortens(value: str, current: str) -> bool:

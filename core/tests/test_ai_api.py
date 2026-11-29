@@ -10,6 +10,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from tests.conftest import FAKE_KEY, pair, seed_catalog, set_key
+from tests.phone_signing import device_headers, register
 from tests.support.fake_secrets import openai_key
 
 WRONG = openai_key("wrong-key-123456")  # a deliberately wrong key (fake)
@@ -318,7 +319,11 @@ def test_spend_and_caps(client, auth, db) -> None:  # type: ignore[no-untyped-de
         "caps": {"daily_eur": 1.0, "monthly_eur": 20.0},
         "by_slot": [{"slot": "chat.conversation", "today_eur": 0.01, "month_eur": 0.01, "calls_today": 1}],
     }
-    put = client.put("/v1/ai/caps", headers=auth, json={"daily_eur": 2.0, "monthly_eur": 30.0})
+    raise_caps = {"daily_eur": 2.0, "monthly_eur": 30.0}
+    assert client.put("/v1/ai/caps", headers=auth, json=raise_caps).status_code == 403  # a raise is signed
+    private = register(client, auth)
+    signed = device_headers(client, auth, private, "ai_caps_raise", "2.00:30.00")
+    put = client.put("/v1/ai/caps", headers=signed, json=raise_caps)
     assert put.json() == {"daily_eur": 2.0, "monthly_eur": 30.0}
     assert client.get("/v1/ai/spend", headers=auth).json()["caps"] == {"daily_eur": 2.0, "monthly_eur": 30.0}
     negative = client.put("/v1/ai/caps", headers=auth, json={"daily_eur": -1, "monthly_eur": 30.0})

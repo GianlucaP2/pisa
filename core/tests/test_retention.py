@@ -249,6 +249,12 @@ KEPT: dict[str, str] = {
     "pisa_nights": "Deletable: the night's records (memory; its children cascade)",
     "pisa_meter": "Deletable: the night's meter (memory)",
     "pisa_sent_mail": "Deletable: what Pisa sent for him (mail)",
+    "google_prompts": "Deletable: Google's prompts for a background read, its words and the call's query; an "
+    "answered one goes a day after its answer, and all go on a Google disconnect (mail)",
+    "google_pisa_event": "Deletable: Pisa's ledger of the events it created or moved in his Google Calendar, "
+    "titles; all go on a Google disconnect (records)",
+    "google_saved_approvals": "Deletable: when he saved Google's approval of a read, and the sync's pause; "
+    "all go on a Google disconnect (records)",
     # were UNDECIDED
     "episodes": "Deletable: his days as episodes; he forgets one, or deletes by age (memory)",
     "pisa_explicit": "Deletable: his +1/-1; a -1 outlives its episode (memory)",

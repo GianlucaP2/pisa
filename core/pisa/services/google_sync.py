@@ -26,6 +26,8 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from pisa.connectors.google.errors import ConnectorError
+from pisa.connectors.google.gmail_mcp import McpGmailSource
+from pisa.connectors.google.mcp import ApprovalRequired
 from pisa.db.settings import delete_setting, get_setting, set_setting
 from pisa.domain.calendar import CalendarEvent
 from pisa.domain.errors import PisaError
@@ -84,6 +86,9 @@ async def _record_failure(
     source: Literal["gmail", "calendar"],
     exc: ConnectorError | PisaError,
 ) -> None:
+    if isinstance(exc, ApprovalRequired):  # Google's prompt for a background read: paused, never answered
+        await google.prompts.held(source, exc)
+        return
     async with pool.connection() as conn:
         if isinstance(exc, ConnectorError) and exc.auth:
             await google.mark_reconnect(conn, exc.message)  # syncing pauses until the user reconnects
@@ -218,8 +223,91 @@ async def sync_gmail(
                 "UPDATE connector_accounts SET gmail_synced_at = %s WHERE connector = 'google'", (now,)
             )
             await google.record_status(conn, "gmail", error=None)
+        await google.prompts.resumed("gmail")
         _log.info("gmail_synced", changed=changed)
         return SyncResult(ran=True, changed=changed)
+
+
+RECONCILE_THREADS_MAX = 40  # threads whose labels a reconcile reads again (one request each)
+RECONCILE_MIN_HELD = 5  # an empty listing with this many messages held is not believed
+
+
+async def reconcile_gmail(
+    pool: AsyncConnectionPool,
+    google: GoogleService,
+    *,
+    source: McpGmailSource | None = None,
+    now: datetime | None = None,
+) -> SyncResult:
+    """Once a day, with the Gmail MCP server (it has no change feed): the last days' listing against what is
+    held. A held message whose thread is no longer listed was deleted (the incremental sync's delete path);
+    of the threads still listed, the newest held ones are read again for their labels and for a message gone
+    from one. Does nothing over REST, which sees both through its history. A mail the user deletes can stay
+    in Pisa up to a day."""
+    now = now or datetime.now(UTC)
+    async with _try_lock(pool, _LOCK_GMAIL) as got:
+        if not got:
+            return SyncResult(ran=False)
+        async with pool.connection() as conn:
+            account = await google.account(conn)
+            off = await is_off(conn)
+        if account is None or account.needs_reconnect or off:
+            return SyncResult(ran=False)
+        mail = source or google.gmail()
+        if not isinstance(mail, McpGmailSource):
+            return SyncResult(ran=False)
+        try:
+            changed = await _reconcile_round(pool, mail, now)
+        except (ConnectorError, PisaError) as exc:
+            await _record_failure(pool, google, "gmail", exc)
+            _log.warning("gmail_reconcile_failed", **_cause(exc))
+            return SyncResult(ran=True, error=exc.message)
+        _log.info("gmail_reconciled", changed=changed)
+        return SyncResult(ran=True, changed=changed)
+
+
+async def _reconcile_round(pool: AsyncConnectionPool, mail: McpGmailSource, now: datetime) -> int:
+    listed = frozenset(await mail.window_threads(days=FIRST_SYNC_DAYS))
+    # a message's day is all that is known of its time: stay inside the days the listing surely covers
+    since = now - timedelta(days=FIRST_SYNC_DAYS - 2)
+    async with pool.connection() as conn:
+        held = await (
+            await conn.execute(
+                "SELECT id, thread_id, labels FROM email_messages WHERE sent_at >= %s ORDER BY sent_at DESC",
+                (since,),
+            )
+        ).fetchall()
+    if not listed and len(held) >= RECONCILE_MIN_HELD:  # a listing that says nothing: not taken for a purge
+        _log.warning("gmail_reconcile_empty_listing", held=len(held))
+        return 0
+    gone = [str(r[0]) for r in held if str(r[1]) not in listed]
+    relabelled: dict[str, tuple[str, ...]] = {}
+    seen: list[str] = []
+    for _, thread_id, _ in held:
+        if str(thread_id) in listed and str(thread_id) not in seen:
+            seen.append(str(thread_id))
+    for thread_id in seen[:RECONCILE_THREADS_MAX]:
+        now_labels = await mail.thread_labels(thread_id)
+        if not now_labels:
+            continue  # nothing said: a thread that answers empty is not taken for emptied
+        for message_id, held_thread, labels in held:
+            if str(held_thread) != thread_id:
+                continue
+            if str(message_id) not in now_labels:
+                gone.append(str(message_id))
+            elif list(now_labels[str(message_id)]) != list(labels or []):
+                relabelled[str(message_id)] = now_labels[str(message_id)]
+    if not gone and not relabelled:
+        return 0
+    async with pool.connection() as conn, conn.transaction():
+        for message_id, labels in relabelled.items():
+            await conn.execute(
+                "UPDATE email_messages SET labels = %s WHERE id = %s", (list(labels), message_id)
+            )
+        if gone:
+            await conn.execute("DELETE FROM email_messages WHERE id = ANY(%s)", (gone,))
+            await source_items.purge_refs(conn, "mail", gone)
+    return len(gone) + len(relabelled)
 
 
 async def _gmail_round(
@@ -232,8 +320,12 @@ async def _gmail_round(
 ) -> int:
     """One round of new mail. `touched`: filled with the thread ids of the messages it stored."""
     if history_id is not None:
+        async with pool.connection() as conn:
+            held = frozenset(
+                r[0] for r in await (await conn.execute("SELECT id FROM email_messages")).fetchall()
+            )
         try:
-            changes = await mail.changes_since(history_id)
+            changes = await mail.changes_since(history_id, held)
         except HistoryExpired:
             _log.info("gmail_history_expired_resync")
             async with pool.connection() as conn:
@@ -391,6 +483,7 @@ async def sync_calendar(
                 "UPDATE connector_accounts SET calendar_synced_at = %s WHERE connector = 'google'", (now,)
             )
             await google.record_status(conn, "calendar", error=None)
+        await google.prompts.resumed("calendar")
         _log.info("calendar_synced", changed=changed)
         return SyncResult(ran=True, changed=changed)
 
@@ -482,8 +575,10 @@ async def _calendar_round(
 # Pisa move rewrites the event's tag with the move's approval, and the daily full resync re-inserts every
 # event: the create's approval keeps it Pisa's whatever the tag says now.
 _PISA_CREATED: LiteralString = (
-    "EXISTS (SELECT 1 FROM approvals a WHERE a.kind = 'calendar_create' AND a.status = 'done' "
-    "AND a.payload->'body'->>'id' = %s)"
+    "(EXISTS (SELECT 1 FROM approvals a WHERE a.kind = 'calendar_create' AND a.status = 'done' "
+    "AND a.payload->'body'->>'id' = %s) "
+    # over Google's MCP server the event's id is Google's: Pisa's ledger of what it wrote says it (0040)
+    "OR EXISTS (SELECT 1 FROM google_pisa_event g WHERE g.event_id = %s))"
 )
 
 
@@ -495,6 +590,8 @@ _PISA_CREATED: LiteralString = (
 # - a marked copy Pisa already holds: the same event on another of their calendars (a move), or its series.
 # Its parameters: `_outside_params(e)`.
 _PISA_OUTSIDE: LiteralString = (
+    # the MCP ledger's mark (0040): an event Pisa wrote after outside text, by Google's id for it
+    "(EXISTS (SELECT 1 FROM google_pisa_event g WHERE g.outside AND g.event_id IN (%s, %s)) OR "
     "(EXISTS (SELECT 1 FROM approvals a WHERE a.kind = 'calendar_create' "
     "AND coalesce((a.payload->>'after_outside')::boolean, false) "
     "AND a.payload->'body'->>'id' IN (%s, %s)) "
@@ -509,7 +606,7 @@ _PISA_OUTSIDE: LiteralString = (
     "AND (a.payload->'body'->>'id' IN (%s, %s) OR replace(a.id::text, '-', '') IN (%s, %s)))) "
     "AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.kind = 'calendar_create' "
     "AND a.status IN ('approved', 'done') AND NOT coalesce((a.payload->>'after_outside')::boolean, false) "
-    "AND a.payload->'body'->>'id' IN (%s, %s))))"
+    "AND a.payload->'body'->>'id' IN (%s, %s)))))"
 )
 
 
@@ -517,7 +614,7 @@ def _outside_params(e: CalendarEvent) -> tuple[str | bool, ...]:
     """`_PISA_OUTSIDE`'s parameters: the event's id and its series' (its own id when it has none), and whether
     its tag says Pisa made it."""
     series = e.recurring_event_id or e.id
-    return (e.id, series, e.id, series, e.id, series, series,
+    return (e.id, series, e.id, series, e.id, series, e.id, series, series,
             e.made_by_pisa, e.id, series, e.id, series, e.id, series, e.id, series)  # fmt: skip
 
 
@@ -561,6 +658,7 @@ async def _upsert_event(conn: AsyncConnection, e: CalendarEvent) -> None:
             e.event_type,
             e.visibility,  # private / confidential: never named on the wrist
             e.made_by_pisa,
+            e.id,
             e.id,
             e.outside,
             *_outside_params(e),

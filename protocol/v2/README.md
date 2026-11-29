@@ -21,7 +21,7 @@ D-122 retires it. Apache-2.0: `protocol/LICENSE`, third-party notices in `protoc
 
 ## Frozen
 
-`FROZEN.json` holds the sha256 of the schema (contract `2.6`), of `core:1` and of `core:2`; a test fails if one
+`FROZEN.json` holds the sha256 of the schema (contract `2.7`), of `core:1` and of `core:2`; a test fails if one
 changes.
 - A **contract minor** (an optional field, a new `pisa.*` event, a feature) bumps `x-pisa-contract` in the
   generator, regenerates, and records the new digest in `FROZEN.json`, keeping the old one in `history`.
@@ -30,7 +30,7 @@ changes.
 
 | File | sha256 |
 |---|---|
-| `schema/pisa-contract-2.schema.json` (contract 2.6) | `c5139c069fb694b17bf1e581cf4255e3bd0705a67ddfbf6d9ff7ba99c93c35c0` |
+| `schema/pisa-contract-2.schema.json` (contract 2.7) | `9f7025110f85a91d5b48a944f29fd133231506a46b5dd3e424680fbd05147b0f` |
 | `catalog/pisa-core.catalog.v1.json` (`core:1`) | `c464833c2aa3184107e042071c0ddf477b7ef809d4d53d41488fd79f39e272cc` |
 | `catalog/pisa-core.catalog.v2.json` (`core:2`) | `04e29e9cd681b0187de5a13ce83bf212d3a6a3cca94f01ea0b516f1e215fb465` |
 
@@ -159,6 +159,24 @@ Fixtures: `fixtures/device_ops/google_ai_tier.json` and `ai_slot.json`, `fixture
 and `invalid/docs_url_not_https.json`; the kit's `test_the_discovery_may_carry_a_docs_url_in_contract_2_6` and
 `test_the_digest_binds_the_kind`. The pairing vectors' relay 404 row now says `log` (the PISA relay never answers
 404; only 410 deletes a registration).
+
+## Contract 2.7: task proposals, the voice budget guard, two more signed ops, Google's prompts
+
+Additive over 2.6 (a client of 2.0 to 2.6 is served its own), with one tightening of a REST route a 2.6 client could
+call unsigned (below). The schema changes only in its version; the frames, the catalogs and the discovery are as
+they were.
+
+| Addition | Where | |
+|---|---|---|
+| `GET /v1/task-proposals`, `POST /v1/task-proposals/{id}/accept` | REST, tag `forse` | the tasks Pisa proposes on a storyline's card, and accepting one; not signed |
+| `conversation.budget_guard` (`on` or `off`) | `GET`/`PATCH /v1/settings` | whether natural voice on a paid talker may stop at half a cap. Free Gemini voice is never stopped by it |
+| signed device op `voice_budget_guard` | `POST /v1/phone/challenge` | target the new value, `on` or `off`. **Tightening:** any change of `conversation.budget_guard`, either way, is signed, always (a fresh install too: with no device key it is refused); a PATCH that leaves it as it is needs no signature |
+| signed device op `ai_caps_raise` | `POST /v1/phone/challenge` | `PUT /v1/ai/caps`, target `<daily>:<monthly>`, the new caps in euros with two decimals (`1.50:20.00`). **Tightening:** raising either cap is signed, always; lowering both is not |
+| `GET /v1/connectors/google/prompts`, `POST /v1/connectors/google/prompts/{id}` | REST, tag `connectors` | Google's own approval prompts for the background reads over its Workspace MCP servers, and the user's answer to one (once, saved or no); not signed |
+| `gmail_url` on a draft (`DraftItem`) | REST | where the user opens the draft in Gmail, when Pisa can't send it |
+| signed device op `google_saved_approval` | `POST /v1/phone/challenge` | `POST /v1/connectors/google/prompts/{id}` with choice `saved`, target `<product>:<prompt id>` (`gmail:5b0e…`). Signed, always (a fresh install too), never from the watch; `saved` is offered only for a background read. `once` and `no` are unsigned |
+
+Fixtures: `fixtures/device_ops/voice_budget_guard.json`, `ai_caps_raise.json` and `google_saved_approval.json`.
 
 ## Regenerate and check
 

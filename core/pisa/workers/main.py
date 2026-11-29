@@ -31,7 +31,7 @@ import asyncio
 import signal
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -57,6 +57,11 @@ def refresh_catalog_step() -> int:
 @DBOS.step()
 def sweep_ghosts_step() -> int:
     return asyncio.run(maintenance.sweep_ghosts(get_settings()))
+
+
+@DBOS.step()
+def settle_swept_step() -> int:
+    return asyncio.run(maintenance.settle_swept(get_settings()))
 
 
 @DBOS.step()
@@ -165,11 +170,17 @@ def refresh_catalog_workflow(scheduled_at: datetime, context: Any) -> None:
 @DBOS.workflow()
 def sweep_ghosts_workflow(scheduled_at: datetime, context: Any) -> None:
     sweep_ghosts_step()
+    settle_swept_step()
 
 
 @DBOS.workflow()
 def gmail_workflow(scheduled_at: datetime, context: Any) -> None:
     job_step("gmail")
+
+
+@DBOS.workflow()
+def gmail_reconcile_workflow(scheduled_at: datetime, context: Any) -> None:
+    job_step("gmail_reconcile")
 
 
 @DBOS.workflow()
@@ -183,13 +194,18 @@ class Schedule:
     workflow: Any
     cron: str  # 6 fields: seconds first
     feature: str | None = None  # its experimental feature (`domain.experimental`): off, not scheduled
+    transport: str | None = None  # runs only with this `PISA_GOOGLE_TRANSPORT` (None: with either)
+    mcp_cron: str | None = None  # its cron over Google's MCP server, whose daily request count is small
 
 
 SCHEDULES = (
     Schedule("catalog-refresh", refresh_catalog_workflow, "0 0 3 * * *"),
     Schedule("ledger-ghost-sweep", sweep_ghosts_workflow, "0 */5 * * * *"),
-    Schedule("gmail-sync", gmail_workflow, "0 */2 * * * *", feature="google"),
-    Schedule("calendar-sync", calendar_workflow, "30 */5 * * * *", feature="google"),
+    Schedule("gmail-sync", gmail_workflow, "0 */2 * * * *", feature="google", mcp_cron="0 */10 * * * *"),
+    Schedule("gmail-reconcile", gmail_reconcile_workflow, "0 15 4 * * *", feature="google", transport="mcp"),
+    Schedule(
+        "calendar-sync", calendar_workflow, "30 */5 * * * *", feature="google", mcp_cron="30 */10 * * * *"
+    ),
     Schedule("prune-history", prune_history_workflow, "0 30 3 * * *"),
     Schedule("purge-mail", purge_mail_workflow, "0 40 3 * * *"),
     Schedule("prune-places", prune_places_workflow, "0 */15 * * * *"),
@@ -211,9 +227,15 @@ OBSOLETE_SCHEDULES = (
 )
 
 
-def schedules(enabled: frozenset[str]) -> tuple[Schedule, ...]:
-    """The schedules this install runs: none of an experimental feature that is off."""
-    return tuple(s for s in SCHEDULES if s.feature is None or experimental.on(s.feature, enabled))
+def schedules(enabled: frozenset[str], transport: str = "rest") -> tuple[Schedule, ...]:
+    """The schedules this install runs: none of an experimental feature that is off, none for another Google
+    transport, and over Google's MCP server the Google syncs on their slower cron."""
+    return tuple(
+        replace(s, cron=s.mcp_cron) if transport == "mcp" and s.mcp_cron else s
+        for s in SCHEDULES
+        if (s.feature is None or experimental.on(s.feature, enabled))
+        and (s.transport is None or s.transport == transport)
+    )
 
 
 def run_worker(settings: Settings) -> int:
@@ -243,9 +265,12 @@ def run_worker(settings: Settings) -> int:
     enabled = experimental.enabled(settings.experimental, review_mode=settings.review_mode)
     if unknown := experimental.unknown(settings.experimental):
         _log.warning("experimental_unknown", ids=list(unknown))
-    running = schedules(enabled)
+    running = schedules(enabled, settings.google_transport)
     # an obsolete schedule, or one whose experimental feature is off now: DBOS keeps it until it is deleted
-    for name in (*OBSOLETE_SCHEDULES, *(s.name for s in SCHEDULES if s not in running)):
+    for name in (
+        *OBSOLETE_SCHEDULES,
+        *(s.name for s in SCHEDULES if s.name not in {r.name for r in running}),
+    ):
         if DBOS.get_schedule(name) is not None:
             DBOS.delete_schedule(name)
     DBOS.apply_schedules(

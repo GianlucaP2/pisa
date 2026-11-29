@@ -41,22 +41,43 @@ class CalendarWriter(Protocol):
         self, calendar_id: str, event_id: str, send_updates: str, etag: str | None = None
     ) -> None: ...
 
+    async def made(self, calendar_id: str, event_id: str) -> bool:
+        """Pisa's own create made this event (the only kind an undo may delete): over REST its id is the
+        approval's, chosen by Pisa, over MCP Pisa's ledger holds Google's id from Google's answer."""
+        ...
+
 
 class DraftMail(Protocol):
+    async def can_send(self) -> bool:
+        """The provider lets Pisa send (over Google's MCP server: `send_message` is offered). False: Pisa
+        saves the draft and the user sends it from Gmail; no send approval is ever raised."""
+        ...
+
+    def link(self, draft_id: str) -> str:
+        """Where the user opens the draft in Gmail (the fallback when a send can't go through Pisa)."""
+        ...
+
     async def headers(self, message_id: str) -> MessageHeaders: ...
 
     async def participants(self, thread_id: str) -> set[str]:
         """Every address in the thread's From, To and Cc (lower case)."""
         ...
 
-    async def create(self, thread_id: str | None, raw: str) -> str:
-        """A draft in the thread (a new email: none); its id."""
+    async def create(self, thread_id: str | None, raw: str, reply_to: str | None = None) -> str:
+        """A draft in the thread (a new email: none); its id. `reply_to`: the provider's id of the message
+        it answers (Google's MCP server threads a reply by it)."""
         ...
 
     async def update(self, draft_id: str, thread_id: str | None, raw: str) -> None: ...
 
     async def send(self, draft_id: str) -> str:
-        """Send the draft; the sent message's id."""
+        """Send the draft; the sent message's id. Over Google's MCP server Google answers with its own
+        approval prompt (`mcp.ApprovalRequired`), which only the person answers."""
+        ...
+
+    async def answer(self, answer: Any) -> str:
+        """The person's answer to the provider's approval prompt for a send (`mcp.PersonAnswer`), passed on:
+        the sent message's id ("" when they said no)."""
         ...
 
     async def sent(self, message_id: str) -> bool:

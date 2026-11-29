@@ -87,6 +87,9 @@ later).
    | `POST /v1/owner/aliases/{address}/confirm` (always signed; `…/forget` is not) | `alias_confirm` | the address, in lowercase |
    | `PUT /v1/ai/google-tier` to `free_eea_own_use` (from any tier) or to `paid` from a lower tier (always signed; to `free` or `unknown`: unsigned) | `google_ai_tier` | the new tier, `free_eea_own_use` or `paid` |
    | `PUT /v1/ai/slots/{id}` | `ai_slot` | `<slot id>:<SHA-256 hex of the body as sent>` |
+   | `PATCH /v1/settings` that changes `conversation.budget_guard`, either way (always signed; unchanged: unsigned) | `voice_budget_guard` | the new value, `on` or `off` |
+   | `PUT /v1/ai/caps` that raises the daily or the monthly cap (always signed; lowering both: unsigned) | `ai_caps_raise` | `<daily>:<monthly>`, the new caps in euros with two decimals, e.g. `1.50:20.00` |
+   | `POST /v1/connectors/google/prompts/{id}` with choice `saved` (always signed, never from the watch; `once` and `no`: unsigned) | `google_saved_approval` | `<product>:<prompt id>`, e.g. `gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10` |
 
    The server puts the target on one line (control characters become spaces, as the values) and compares a
    `revoke_device` target in lowercase. `PUT /v1/push/key` (the APNs key) stays unsigned: swapping it only breaks

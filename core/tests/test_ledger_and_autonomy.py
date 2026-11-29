@@ -315,6 +315,7 @@ ALWAYS_STEPS = frozenset(
         "approvals_lapsing",
         "approvals_expire",
         "quiet_release",
+        "google_approvals",  # the user's own saved approval with Google: its reminder and its end
         "public_data",  # a city's stops downloaded (no push, nothing said)
         "personal_evals",
         "owner_loop",  # the weekly talk report and the scenario candidates: numbers and rows, no push

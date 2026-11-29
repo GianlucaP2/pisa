@@ -58,6 +58,11 @@ async def sweep_ghosts(settings: Settings, now: datetime | None = None) -> int:
         return await ledger.sweep_ghosts(conn, now or datetime.now(UTC))
 
 
+async def settle_swept(settings: Settings, now: datetime | None = None) -> int:
+    async with await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True) as conn:
+        return await ledger.settle_swept(conn, now or datetime.now(UTC), settings.timezone)
+
+
 def _app_clock() -> datetime:
     """The app's own clock (the prunes' `now` is a test's moment when given)."""
     return datetime.now(UTC)

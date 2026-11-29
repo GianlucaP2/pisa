@@ -9,6 +9,7 @@ No default, no local socket: tests that need a DB are skipped without it, and re
 import contextlib
 import os
 import re
+import time
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -37,6 +38,9 @@ os.environ.setdefault("PISA_DRAWING_BOX", "on")
 # the suite tests them on. A test about the default (everything experimental off) says so: its own Settings
 # (`experimental=""`), or PISA_EXPERIMENTAL set in the test (`tests/test_experimental.py`).
 os.environ.setdefault("PISA_EXPERIMENTAL", "all")
+# Google is reached over its MCP servers by default; the Google tests that answer with recorded REST shapes
+# run on "rest" (`tests/test_google.py`), the MCP ones build their own transport (`tests/test_google_mcp.py`).
+os.environ.setdefault("PISA_GOOGLE_TRANSPORT", "rest")
 
 # The suite's user lives in Italy and speaks Italian: most tests were written against those settings, and
 # they hold whatever the shell running the tests has set. A test about another language, country or zone
@@ -329,6 +333,19 @@ def uvicorn_logging_kept() -> Iterator[None]:
             logger.propagate, logger.disabled = propagate, disabled
 
 
+def _drop_database(conn: psycopg.Connection, name: str) -> None:
+    """Drop `name`, retrying while a session the forced drop ended reconnects in the meantime (an earlier
+    test's server shutting down): for that instant the drop is refused with ObjectInUse."""
+    for attempt in range(20):
+        try:
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+            return
+        except psycopg.errors.ObjectInUse:
+            if attempt == 19:
+                raise
+            time.sleep(0.25)
+
+
 @contextlib.contextmanager
 def cloned_database(name: str) -> Iterator[str]:
     """A migrated database of its own named `name` (a clone of the template), dropped afterwards. A test that
@@ -339,7 +356,7 @@ def cloned_database(name: str) -> Iterator[str]:
         pytest.skip("PISA_TEST_ADMIN_URL not set: skipping database tests")
     template = _template(admin)
     with psycopg.connect(admin, autocommit=True) as conn:
-        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+        _drop_database(conn, name)
         conn.execute("SELECT pg_advisory_lock(hashtext('pisa_test_template'))")  # one clone of it at a time
         try:
             conn.execute(
@@ -358,7 +375,7 @@ def cloned_database(name: str) -> Iterator[str]:
         choose_test_models(conn)
     yield url
     with psycopg.connect(admin, autocommit=True) as conn:
-        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+        _drop_database(conn, name)
 
 
 @pytest.fixture

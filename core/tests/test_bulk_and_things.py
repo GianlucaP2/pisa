@@ -685,6 +685,7 @@ def test_the_phone_reads_a_draft_and_an_email_by_ref_never_a_body_or_spam(client
         "id": str(draft), "subject": "Re: Il pacco", "to": ["anna@example.com", "nino@example.com"], "cc": [],
         "outsiders": ["nino@example.com"], "body": "Ciao Anna, passo domani.", "version": 1,
         "updated_at": "2026-10-29T10:00:00+01:00", "sent_at": None, "approval_id": None,
+        "gmail_url": None,  # contract 2.7: where the draft opens in Gmail (none stored for this one)
     }  # fmt: skip
     assert client.get(f"/v1/drafts/{uuid.uuid4()}", headers=auth).status_code == 404
     assert client.get("/v1/drafts/x", headers=auth).status_code == 404

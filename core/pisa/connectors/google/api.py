@@ -7,7 +7,13 @@ from typing import Any
 
 import httpx
 
-from pisa.connectors.google.errors import ConnectorError, google_reason
+from pisa.connectors.google.errors import (
+    RATE_LIMIT_WAITS_S,
+    ConnectorError,
+    rate_limited,
+    retry_wait,
+    status_error,
+)
 from pisa.failures import external_failure
 
 TokenProvider = Callable[[bool], Awaitable[str]]
@@ -16,16 +22,6 @@ TokenProvider = Callable[[bool], Awaitable[str]]
 # the Google APIs Pisa calls, each base once (the readers and the writers share them)
 GMAIL_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 CALENDAR_BASE = "https://www.googleapis.com/calendar/v3"
-RATE_LIMIT_WAITS_S = (2.0, 5.0, 15.0)  # Google's per-user limits are per second/minute: wait, then retry
-
-
-def _rate_limited(response: httpx.Response) -> bool:
-    if response.status_code == 429:
-        return True
-    if response.status_code != 403:
-        return False
-    reason = google_reason(response).lower()
-    return "rate limit" in reason or "quota exceeded" in reason or "ratelimitexceeded" in reason
 
 
 class GoogleApi:
@@ -79,10 +75,9 @@ class GoogleApi:
     ) -> httpx.Response:
         response = await self._send(method, url, params, body, force=False, headers=headers)
         for wait in RATE_LIMIT_WAITS_S:
-            if not _rate_limited(response):
+            if not rate_limited(response):
                 break
-            retry_after = response.headers.get("Retry-After", "")
-            await self._sleep(float(retry_after) if retry_after.isdigit() else wait)
+            await self._sleep(retry_wait(response, wait))
             response = await self._send(method, url, params, body, force=False, headers=headers)
         if response.status_code == 401:
             response = await self._send(method, url, params, body, force=True, headers=headers)
@@ -92,15 +87,7 @@ class GoogleApi:
                 )
         if response.status_code < 400 or response.status_code in (404, 410):
             return response
-        reason = google_reason(response)
-        detail = f": {reason}" if reason else ""
-        if response.status_code == 429:
-            raise ConnectorError(f"Google throttled the {self._service} calls (HTTP 429{detail}).", 429)
-        if response.status_code == 403:
-            raise ConnectorError(f"Google refused the {self._service} call (HTTP 403{detail}).", 403)
-        raise ConnectorError(
-            f"The {self._service} call failed (HTTP {response.status_code}{detail}).", response.status_code
-        )
+        raise status_error(response, self._service)
 
     async def send_json(
         self,

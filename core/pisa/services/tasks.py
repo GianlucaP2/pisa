@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from pisa.domain import aging, countries
+from pisa.domain.cards import storyline_label
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
 from pisa.domain.reasons import retriage_kind, task_reason
@@ -62,7 +63,8 @@ _COLUMNS: LiteralString = (
     "FROM task_evidence te JOIN item_event e ON e.id = te.event_id "
     "WHERE te.task_id = tasks.id AND te.transition = 'created' LIMIT 1) END AS tier, "
     "(SELECT jsonb_build_object('id', s.id::text, "
-    "'ref', 's' || left(replace(s.id::text, '-', ''), 6), 'label', s.label, 'state', s.state) "
+    "'ref', 's' || left(replace(s.id::text, '-', ''), 6), 'label', s.label, 'kind', s.kind, "
+    "'state', s.state) "
     "FROM storyline s WHERE s.entity_id = tasks.entity_id ORDER BY s.created_at LIMIT 1) AS storyline, "
     "(SELECT count(*) FROM task_evidence te WHERE te.task_id = tasks.id AND te.undone_at IS NULL) "
     "AS evidence_count"
@@ -127,6 +129,16 @@ def parse_due(value: str, kind: DueKind, timezone: str, now: datetime) -> dateti
     return due
 
 
+def _storyline_ref(storyline: dict[str, Any] | None, lang: str) -> dict[str, Any] | None:
+    """The storyline a task serves, as {id, ref, label, state}; the label is the playbook's own word once the
+    purge has cleared the subject it opened with."""
+    if storyline is None:
+        return None
+    shown = {k: v for k, v in storyline.items() if k != "kind"}
+    shown["label"] = storyline_label(storyline["label"], storyline.get("kind"), lang.startswith("it"))
+    return shown
+
+
 def task_json(task: Task, timezone: str, lang: str) -> dict[str, Any]:
     """A task as the phone reads it; its reason in their Settings language (`reasons.task_reason`)."""
     return {
@@ -154,7 +166,7 @@ def task_json(task: Task, timezone: str, lang: str) -> dict[str, Any]:
         "confidence": task.confidence,
         "tier": task.tier,
         "ai": task.source_kind == "email",  # made by Pisa from outside text (the AI marker)
-        "storyline": task.storyline,
+        "storyline": _storyline_ref(task.storyline, lang),
         "evidence_count": task.evidence_count,
         "created_at": rfc3339(task.created_at, timezone),
         "updated_at": rfc3339(task.updated_at, timezone),
@@ -470,10 +482,27 @@ class TasksService:
     async def _write(self, conn: AsyncConnection, task_id: str, values: dict[str, Any]) -> Task | None:
         """The UPDATE; a status change applies only to a task not already in that status (None then)."""
         guard = " AND status <> %s" if "status" in values else ""
+        # A rename onto the title another task from the same email already has would break
+        # `tasks_email_dedupe`, and Postgres would log the title text with the error: the key stays as it was.
+        parts: list[sql.Composable] = []
+        args: list[Any] = []
+        for column, value in values.items():
+            if column == "title_key":
+                parts.append(
+                    sql.SQL(
+                        "title_key = CASE WHEN source_kind = 'email' AND EXISTS (SELECT 1 FROM tasks o "
+                        "WHERE o.source_kind = 'email' AND o.source_ref = tasks.source_ref "
+                        "AND o.title_key = %s AND o.id <> tasks.id) THEN title_key ELSE %s END"
+                    )
+                )
+                args += [value, value]
+            else:
+                parts.append(sql.SQL("{} = %s").format(sql.Identifier(column)))
+                args.append(value)
         query = sql.SQL("UPDATE tasks SET {} WHERE id = %s" + guard + _RETURNING).format(  # noqa: S608
-            sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(column)) for column in values)
+            sql.SQL(", ").join(parts)
         )
-        params = (*values.values(), uuid.UUID(task_id), *((values["status"],) if guard else ()))
+        params = (*args, uuid.UUID(task_id), *((values["status"],) if guard else ()))
         cur = conn.cursor(row_factory=class_row(Task))
         return await (await cur.execute(query, params)).fetchone()
 

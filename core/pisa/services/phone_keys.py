@@ -81,6 +81,9 @@ DeviceOp = Literal[
     "conversation",  # a device's conversation deleted, target its thread `conversation:<deviceId>`
     "alias_confirm",  # an address confirmed as the user's own (its mail becomes their words), target it
     "google_ai_tier",  # the Google AI tier set to `free_eea_own_use` or `paid` (contract 2.6)
+    "voice_budget_guard",  # the half-budget guard of natural voice changed, target `on` or `off` (2.7)
+    "ai_caps_raise",  # a daily or monthly AI cap raised, target `<daily>:<monthly>` in euros, two decimals
+    "google_saved_approval",  # Google's approval of a background read saved 90 days, `<product>:<prompt id>`
     "ai_slot",  # a feature slot's model set (contract 2.6), target `<slot id>:<SHA-256 hex of the body>`
 ]
 # a `device` signature travels in headers (the routes keep their bodies; DELETE has none)

@@ -17,15 +17,18 @@
 - An answer still invalid after one retry marks that message `failed` (counted, logged) and intake moves on.
 - Re-processing a message never duplicates its events (`item_event` is written once per item) or its
   tasks (one per entity and intent).
-- The one-time re-triage (`retriage`) reads the open tasks the old intake made through the same path and
-  writes PROPOSALS only: nothing closes or changes until the owner says yes (`storylines.accept_proposal`).
+- The one-time re-triage (`retriage`) has three modes. `dry_run` calls no model and writes nothing: it says
+  from the stored readings what it would propose. `read` reads what was never read through the same path
+  (paid) and writes PROPOSALS only. `apply` accepts the proposals the stored readings give, one transaction
+  per task, through `storylines.accept_proposal` (the app's yes is the same call). A task the user already
+  decided on is left alone in all three.
 """
 
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
@@ -90,6 +93,15 @@ class RetriageReport:
     proposals: int = 0
     failed: int = 0
     paused: str | None = None
+    # the proposed change (void, waits, fulfilled, not_a_task) -> the task ids it is for
+    by_change: dict[str, list[str]] = field(default_factory=dict)
+    needs_reading: list[str] = field(default_factory=list)  # task ids whose thread has a message not read yet
+    skipped: dict[str, list[str]] = field(default_factory=dict)  # why the user already decided -> task ids
+    accepted: dict[str, list[str]] = field(default_factory=dict)  # the change made -> task ids
+    unchanged: list[str] = field(default_factory=list)  # a proposal that moved nothing
+
+
+RetriageMode = Literal["read", "dry_run", "apply"]
 
 
 # the text of an item's chunks of origin `new` (what the sender just wrote), NULL when there is none
@@ -375,13 +387,21 @@ class IntakeService:
 
     # --- the one-time re-triage ----------------------------------------------------------------------------
 
-    async def retriage(self, since: datetime, until: datetime | None = None) -> RetriageReport:
+    async def retriage(
+        self, since: datetime, until: datetime | None = None, mode: RetriageMode = "read"
+    ) -> RetriageReport:
         """The open tasks the old intake made (no state yet, from an email, created in [since, until)) are
-        read again through the events path, thread by thread, and what the storylines say becomes a
-        PROPOSAL on each task: it is over, it is void, it waits for someone else, or it is no task under the
-        new rules.
-        NOTHING closes or changes: a task changes only when the owner says yes (`storylines.accept_proposal`).
-        A message already read by the events path is not read again (one call per message, ever)."""
+        looked at through the storylines, and what they say becomes a PROPOSAL on each task: it is over, it
+        is void, it waits for someone else, or it is no task under the new rules.
+        - `dry_run`: from what is stored (the events, the storylines) only. No model call, nothing written
+          (the work runs in a transaction that is rolled back). A task whose thread has a message the events
+          path has not read is counted as needing a reading, and left.
+        - `read`: reads those messages (one call per message, ever: a message already read is not read again)
+          and writes the proposals. NOTHING closes or changes.
+        - `apply`: dry run's proposals, accepted (`storylines.accept_proposal`), one transaction per task. No
+          model call; a task needing a reading is left for `read`.
+        A task the user already decided on (a no in the Forse lane, a correction, a rule for its sender, a
+        proposal they turned down) is never proposed to: it is counted as skipped."""
         report = RetriageReport()
         now = self._clock()
         async with self._pool.connection() as conn:
@@ -394,28 +414,68 @@ class IntakeService:
                     (since, until or now + timedelta(days=1)),
                 )
             ).fetchall()
-        report.tasks = len(rows)
+            report.tasks = len(rows)
+            flagged = await _flagged(conn, [task_id for task_id, _ in rows])
+        for task_id, why in flagged.items():
+            report.skipped.setdefault(why, []).append(task_id)
+        rows = [(task_id, thread) for task_id, thread in rows if task_id not in flagged]
         threads = list(dict.fromkeys(thread for _, thread in rows))
         report.threads = len(threads)
-        try:
-            for thread in threads:
-                report.messages_read += await self._read_thread(thread, now)
-        except PisaError as err:
-            if err.code not in _PAUSING:
-                raise
-            report.paused = err.message
-        async with self._pool.connection() as conn, conn.transaction():
-            owner = await self._owner_context(conn)
-            for task_id, _ in rows:
-                report.proposals += await self._propose_for(conn, task_id, now, owner)
+        if mode == "read":
+            try:
+                for thread in threads:
+                    report.messages_read += await self._read_thread(thread, now)
+            except PisaError as err:
+                if err.code not in _PAUSING:
+                    raise
+                report.paused = err.message
+        else:
+            unread = {thread for thread in threads if await self._to_read(thread)}
+            report.needs_reading = [task_id for task_id, thread in rows if thread in unread]
+            rows = [(task_id, thread) for task_id, thread in rows if thread not in unread]
+        if mode == "apply":
+            await self._apply(rows, now, report)
+        else:
+            async with self._pool.connection() as conn:
+                # a dry run is the same work as `read`'s proposals, rolled back
+                async with conn.transaction(force_rollback=mode == "dry_run"):
+                    owner = await self._owner_context(conn)
+                    for task_id, _ in rows:
+                        found = await self._decide(conn, task_id, now, owner)
+                        if found is None:
+                            continue
+                        report.by_change.setdefault(found[0], []).append(task_id)
+                        if mode == "read" and await self._write_proposal(conn, task_id, now, found):
+                            report.proposals += 1
         _log.info(
-            "intake_retriaged", tasks=report.tasks, read=report.messages_read, proposals=report.proposals
-        )
+            "intake_retriaged", mode=mode, tasks=report.tasks, read=report.messages_read,
+            proposals=report.proposals, skipped=sum(len(v) for v in report.skipped.values()),
+            accepted=sum(len(v) for v in report.accepted.values()),
+        )  # fmt: skip
         return report
 
-    async def _read_thread(self, thread_id: str, now: datetime) -> int:
-        """The thread's messages the events path has not read yet, oldest first. Their events and storylines
-        are written; no task is made, closed or changed."""
+    async def _apply(self, rows: list[tuple[str, str]], now: datetime, report: RetriageReport) -> None:
+        """Each task's proposal, accepted in a transaction of its own: a task that fails to change leaves
+        the others as they are, and a task changed no longer matches the selection (so a second run is a
+        no-op)."""
+        async with self._pool.connection() as conn:
+            for task_id, _ in rows:
+                async with conn.transaction():
+                    owner = await self._owner_context(conn)
+                    found = await self._decide(conn, task_id, now, owner)
+                    if found is None:
+                        continue
+                    await self._write_proposal(conn, task_id, now, found)
+                    assertion = await self._open_proposal(conn, task_id, found[0])
+                    if assertion is not None and await storylines.accept_proposal(
+                        conn, assertion, now, owner
+                    ):
+                        report.accepted.setdefault(found[0], []).append(task_id)
+                    else:
+                        report.unchanged.append(task_id)
+
+    async def _to_read(self, thread_id: str) -> list[tuple[Item, str]]:
+        """The thread's messages the events path has not read yet and would read, oldest first."""
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
@@ -424,11 +484,18 @@ class IntakeService:
                     (thread_id, list(NEVER_TO_MODEL_LABELS), THREAD_MAX),
                 )
             ).fetchall()
-        read = 0
+        out: list[tuple[Item, str]] = []
         for row in rows:
             msg, text = _msg(row)
-            if not text or await self._skip(msg):
-                continue
+            if text and not await self._skip(msg):
+                out.append((msg, text))
+        return out
+
+    async def _read_thread(self, thread_id: str, now: datetime) -> int:
+        """The thread's messages the events path has not read yet, oldest first. Their events and storylines
+        are written; no task is made, closed or changed."""
+        read = 0
+        for msg, text in await self._to_read(thread_id):
             found = await self._read(msg, text)
             if isinstance(found, ExtractionFailed):
                 continue
@@ -445,11 +512,12 @@ class IntakeService:
             senders, _ = await email_rules.rules(conn)
         return bool(msg.from_address and msg.from_address.strip().lower() in senders)
 
-    async def _propose_for(
+    async def _decide(
         self, conn: AsyncConnection, task_id: str, now: datetime, owner: OwnerContext
-    ) -> int:
-        """What the storyline of this task's email says about it, as a proposal (none when it still
-        stands)."""
+    ) -> tuple[str, str | None, str] | None:
+        """What the storyline of this task's email says about it: (reason, storyline, item), or None when it
+        still stands. It replays what is stored and writes the storyline's projections as they already
+        follow from it, so a dry run calls it inside a transaction it rolls back."""
         row = await (
             await conn.execute(
                 "SELECT i.id::text, s.id::text FROM tasks t LEFT JOIN source_item i ON i.source = 'mail' "
@@ -459,42 +527,96 @@ class IntakeService:
                 (uuid.UUID(task_id),),
             )
         ).fetchone()
-        if row is None:
-            return 0
+        if row is None or row[0] is None:
+            return None
         source, storyline_id = row
         if storyline_id is None:
-            reason = "not_a_task"  # the events path found nothing in it that is the owner's to do
-            ref, quote = source, None
+            return "not_a_task", None, source  # the events path found nothing in it that is the owner's to do
+        got = await storylines.recompute(conn, storyline_id, now, owner, tasks=False)
+        if got is None:
+            return None
+        rep, plan, _ = got
+        if any(a.status == "task" for a in plan.actions):
+            return None  # still the owner's move: nothing to propose
+        if outcome(rep.playbook, rep.state) == "cancelled":
+            reason = "void"
+        elif plan.waiting_on != "none":
+            reason = "waits"
         else:
-            got = await storylines.recompute(conn, storyline_id, now, owner, tasks=False)
-            if got is None:
-                return 0
-            rep, plan, _ = got
-            if any(a.status == "task" for a in plan.actions):
-                return 0  # still the owner's move: nothing to propose
-            if outcome(rep.playbook, rep.state) == "cancelled":
-                reason = "void"
-            elif plan.waiting_on != "none":
-                reason = "waits"
-            else:
-                reason = "fulfilled"
-            ref, quote = source, None
-        exists = await (
+            reason = "fulfilled"
+        return reason, storyline_id, source
+
+    async def _open_proposal(self, conn: AsyncConnection, task_id: str, reason: str) -> str | None:
+        row = await (
             await conn.execute(
-                "SELECT 1 FROM assertion WHERE subject_kind = 'task' AND subject_id = %s AND predicate = "
-                "'proposed_change' AND valid_to IS NULL AND value->>'reason' = %s",
+                "SELECT id::text FROM assertion WHERE subject_kind = 'task' AND subject_id = %s "
+                "AND predicate = 'proposed_change' AND valid_to IS NULL AND value->>'reason' = %s "
+                "ORDER BY valid_from LIMIT 1",
                 (task_id, reason),
             )
         ).fetchone()
-        if exists is not None:
-            return 0
+        return row[0] if row else None
+
+    async def _write_proposal(
+        self, conn: AsyncConnection, task_id: str, now: datetime, found: tuple[str, str | None, str]
+    ) -> bool:
+        """The proposal on the task, once: False when it is there already."""
+        reason, storyline_id, ref = found
+        if await self._open_proposal(conn, task_id, reason) is not None:
+            return False
         await conn.execute(
             "INSERT INTO assertion (subject_kind, subject_id, predicate, value, valid_from, provenance, "
             "confidence, source, source_ref, quote) VALUES ('task', %s, 'proposed_change', %s, %s, "
             "'inferred', 0.6, 'mail', %s, %s)",
-            (task_id, Jsonb({"reason": reason, "storyline": storyline_id, "item": ref}), now, ref, quote),
+            (task_id, Jsonb({"reason": reason, "storyline": storyline_id, "item": ref}), now, ref, None),
         )
-        return 1
+        return True
+
+
+async def _flagged(conn: AsyncConnection, task_ids: list[str]) -> dict[str, str]:
+    """The tasks the user already has a word on, each with what it is: `forse_no` (they answered no in the
+    Forse lane to an event of its email), `correction` (they changed the task's priority, or took back a
+    close), `sender_rule` (a rule for its sender, trusted, muted or never), `turned_down` (a proposed change
+    they refused). Retriage proposes nothing on these."""
+    if not task_ids:
+        return {}
+    ids = [uuid.UUID(t) for t in task_ids]
+    senders, _ = await email_rules.rules(conn)
+    queries = (
+        (
+            "forse_no",
+            "SELECT t.id::text FROM tasks t JOIN source_item i ON i.source = 'mail' "
+            "AND i.source_ref = t.source_ref JOIN item_event e ON e.item_id = i.id "
+            "JOIN forse_item f ON f.event_id = e.id AND f.action = 'no' "
+            "WHERE t.id = ANY(%s)",
+            (ids,),
+        ),
+        (
+            "correction",
+            "SELECT t.id::text FROM tasks t JOIN feedback_events f ON f.subject = 'task:' || t.id::text "
+            "WHERE t.id = ANY(%s)",
+            (ids,),
+        ),
+        (
+            "sender_rule",
+            "SELECT t.id::text FROM tasks t JOIN email_messages m ON m.id = t.source_ref "
+            "WHERE t.id = ANY(%s) AND (lower(m.from_address) IN (SELECT address FROM sender_rule) "
+            "OR lower(m.from_address) = ANY(%s))",
+            (ids, list(senders)),
+        ),
+        (
+            "turned_down",
+            "SELECT t.id::text FROM tasks t JOIN assertion a ON a.subject_kind = 'task' "
+            "AND a.subject_id = t.id::text AND a.predicate = 'owner_decision' AND a.value ? 'rejected' "
+            "WHERE t.id = ANY(%s)",
+            (ids,),
+        ),
+    )
+    out: dict[str, str] = {}
+    for why, sql_text, params in queries:
+        for (task_id,) in await (await conn.execute(sql_text, params)).fetchall():  # type: ignore[call-overload]
+            out.setdefault(task_id, why)
+    return out
 
 
 # --- the quiet list and one email's view ------------------------------------------------------------------

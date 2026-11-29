@@ -1,0 +1,478 @@
+"""A fake Google Workspace MCP server pair (Gmail and Calendar), as an httpx mock transport.
+
+JSON-RPC 2.0 over HTTP: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`, a session id
+header, a JSON or an event-stream reply. The mailbox and the calendars are in memory, built from the recorded
+shapes in tests/data/google/ and served with the documented limits: 50 threads a page, 250 events a page, a
+message date that is a day, no `internalDate`, no history, attachment, send, update-draft or delete-draft
+tool. `tools` (per server) is a parameter: a test drops one. A counting quota (5,000 requests a day, a search
+at 10) and switches: a 401 once, a 429 with Retry-After, the 403 of an OAuth client that is not an agent's,
+a session the server forgot. Any host but the two servers (and the token endpoint) raises: a REST call in
+`mcp` mode fails the test.
+
+The write side: drafts (create, update, get, trash), `send_message` held behind Google's approval prompt (a
+form elicitation answered by a second call carrying `inputResponses` and the `requestState`: the fake holds
+the send until the test's code passes the person's answer on), a message's RAW bytes with its attachments,
+and the calendar's get, create, update and delete (no etag, no client-chosen id). `reads_ask` makes the
+background reads ask for approval too; `lost_answer` drops a tool's answer after it ran.
+"""
+
+import json
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
+
+import httpx
+
+from tests.google_fake import DATA, load
+
+GMAIL_HOST, CALENDAR_HOST = "gmailmcp.googleapis.com", "calendarmcp.googleapis.com"
+DAILY_LIMIT = 5_000
+GMAIL_TOOLS = (
+    "search_threads", "get_thread", "get_message", "create_draft", "list_drafts", "list_labels",
+    "label_message", "label_thread", "unlabel_message", "unlabel_thread", "trash_message",
+    "update_draft", "get_draft", "send_message", "reply", "forward",
+)  # fmt: skip
+SEND_TITLE = "Allow Pisa to send an email?"
+SEND_MESSAGE = "Pisa wants to **send** the draft to claudio@x.example."
+CHOICES = [
+    {"const": "allow_once", "title": "Allow once"},
+    {"const": "allow_always", "title": "Always allow"},
+    {"const": "deny", "title": "Don't allow"},
+]
+CALENDAR_TOOLS = (
+    "list_events", "get_event", "list_calendars", "suggest_time", "create_event", "update_event",
+    "delete_event", "respond_to_event", "search_events",
+)  # fmt: skip
+COSTS = {"search_threads": 10, "list_drafts": 10, "delete_event": 10}
+
+
+def rest_message(name: str) -> dict[str, Any]:
+    """A recorded Gmail REST message, as the MCP server shows it: the day, no time, the bodies as text."""
+    body = json.loads((Path(DATA) / f"gmail_message_{name}.json").read_text())
+    payload = body["payload"]
+    headers = {h["name"].lower(): h["value"] for h in payload["headers"]}
+    texts: dict[str, str] = {}
+
+    def walk(part: dict[str, Any]) -> None:
+        import base64
+
+        data = (part.get("body") or {}).get("data")
+        if data and part.get("mimeType") in ("text/plain", "text/html") and not part.get("filename"):
+            texts[part["mimeType"]] = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode()
+        for child in part.get("parts") or []:
+            walk(child)
+
+    walk(payload)
+    # the recorded mails are a year old: moved to the suite's October 2026
+    sent = datetime.fromtimestamp(int(body["internalDate"]) / 1000, tz=UTC) + timedelta(days=365)
+    return {
+        "id": body["id"],
+        "threadId": body["threadId"],
+        "subject": headers.get("subject", ""),
+        "sender": headers.get("from", ""),
+        "toRecipients": [headers["to"]] if headers.get("to") else [],
+        "ccRecipients": [],
+        "date": sent.date().isoformat(),
+        "snippet": body.get("snippet", ""),
+        "plaintextBody": texts.get("text/plain", ""),
+        "htmlBody": texts.get("text/html", ""),
+        "attachments": [],
+        "labelIds": body["labelIds"],
+        "_epoch": sent.timestamp(),
+    }
+
+
+class FakeMcp:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, dict[str, Any]]] = []  # (host, tool, arguments)
+        self.rpc: list[tuple[str, str]] = []  # (host, method)
+        self.hosts: list[str] = []
+        self.tokens: list[str] = []  # the bearer tokens seen
+        self.tools = {GMAIL_HOST: set(GMAIL_TOOLS), CALENDAR_HOST: set(CALENDAR_TOOLS)}
+        self.used = {GMAIL_HOST: 0, CALENDAR_HOST: 0}
+        # the mailbox: thread id -> messages (oldest first), each in the server's shape (+ `_epoch`)
+        self.threads: dict[str, list[dict[str, Any]]] = {
+            "t-1": [rest_message("parcel")],
+            "t-2": [rest_message("promo")],
+            "t-3": [rest_message("html")],
+            "t-4": [rest_message("new")],
+        }
+        self.calendars: list[dict[str, Any]] = [
+            {"id": "owner@example.org", "summary": "owner@example.org", "summaryOverride": "Personale",
+             "selected": True, "accessRole": "owner"},
+            {"id": "it.italian#holiday@group.v.calendar.google.com", "summary": "Festività in Italia",
+             "selected": True, "accessRole": "reader"},
+            {"id": "hidden@group.calendar.google.com", "summary": "Hidden", "selected": False,
+             "accessRole": "reader"},
+        ]  # fmt: skip
+        full = load("calendar_events_full.json")["items"]
+        holidays = load("calendar_events_holidays.json")["items"]
+        self.events: dict[str, list[dict[str, Any]]] = {
+            "owner@example.org": [dict(e) for e in full],
+            "it.italian#holiday@group.v.calendar.google.com": [dict(e) for e in holidays],
+        }
+        self.raw_supported = True  # `get_thread` answers the RAW format; off: it answers it without the bytes
+        # the write side
+        self.drafts: dict[str, dict[str, Any]] = {}  # draft id -> its fields (+ "message_id")
+        self.sent: list[str] = []  # the draft ids Google sent
+        self.sent_messages: dict[str, dict[str, Any]] = {}
+        self.answers: list[dict[str, Any]] = []  # every answer to a prompt the fake received (its responses)
+        self.prompts: dict[str, dict[str, Any]] = {}  # request state -> the call it is bound to
+        self.prompt_shape = "form"  # "form": a form elicitation; "url": a URL elicitation; "none": no prompt
+        self.reads_ask: set[str] = set()  # these read tools ask for approval until one is saved
+        self.read_saved = False
+        self.lost_answer: set[str] = set()  # these tools run, then their answer is lost (HTTP 503)
+        self._ids = 0
+        self.sse = False  # replies as an event stream
+        self.text_only = False  # a result with the text content only, no structuredContent
+        self.unauthorized = 0  # the next n calls answer 401
+        self.throttled = 0  # the next n calls answer 429 with Retry-After
+        self.not_agentic = False  # every call answers the 403 of an OAuth client that is not an agent's
+        self.forget_session = False  # the next call with a session answers 404 once
+        self.page_size = {"search_threads": 50, "list_events": 250}
+        self.replies: list[tuple[str, int]] = []  # (the tool or method, the reply's size in bytes)
+        self.etag_tools: set[str] = set()  # these tools' input schemas name an `etag` argument
+        self.padding = 0  # bytes of filler text added to each tools/call reply (a reply too large)
+        self.session_id = "session-1"
+        self.now = datetime(2026, 10, 20, 11, 0, tzinfo=UTC)  # what `newer_than:` counts from
+
+    # --- the mailbox's helpers --------------------------------------------------------------------------
+
+    def add_message(self, thread_id: str, message: dict[str, Any]) -> None:
+        self.threads.setdefault(thread_id, []).append(message | {"threadId": thread_id})
+
+    def delete_thread(self, thread_id: str) -> None:
+        self.threads.pop(thread_id, None)
+
+    def count(self, host: str, tool: str | None = None) -> int:
+        return sum(1 for h, t, _ in self.calls if h == host and (tool is None or t == tool))
+
+    # --- the transport ----------------------------------------------------------------------------------
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        host = request.url.host
+        self.hosts.append(host)
+        if host == "oauth2.googleapis.com":  # the token refresh: not Workspace data
+            assert parse_qs(request.content.decode())["grant_type"] == ["refresh_token"]
+            return httpx.Response(200, json=load("token_refresh.json"))
+        if host not in (GMAIL_HOST, CALENDAR_HOST):
+            raise httpx.ConnectError(f"unexpected call {request.method} {request.url}", request=request)
+        assert request.url.path == "/mcp/v1"
+        token = request.headers["authorization"].removeprefix("Bearer ")
+        self.tokens.append(token)
+        if self.not_agentic:
+            return httpx.Response(
+                403, json={"error": {"code": 403, "message": "The OAuth client is not marked as agentic."}}
+            )
+        if self.unauthorized > 0:
+            self.unauthorized -= 1
+            return httpx.Response(401, json={"error": {"code": 401, "message": "Invalid credentials."}})
+        message = json.loads(request.content)
+        method = message.get("method", "")
+        self.rpc.append((host, method))
+        if method == "initialize":
+            info = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}
+            return self._reply(message, info | {"serverInfo": {"name": host, "version": "1"}}, headers=True)
+        if request.headers.get("mcp-session-id") != self.session_id or self.forget_session:
+            self.forget_session = False
+            return httpx.Response(404, json={"error": {"code": -32001, "message": "Session not found"}})
+        if "id" not in message:  # a notification
+            return httpx.Response(202)
+        if self.throttled > 0:
+            self.throttled -= 1
+            return httpx.Response(429, headers={"Retry-After": "3"}, json={"error": {"message": "slow down"}})
+        if method == "tools/list":
+            return self._reply(message, {"tools": [
+                {"name": n, "inputSchema": {"type": "object", "properties": (
+                    {"etag": {"type": "string"}} if n in self.etag_tools else {})}}
+                for n in sorted(self.tools[host])]})  # fmt: skip
+        assert method == "tools/call", method
+        name, arguments = message["params"]["name"], message["params"].get("arguments") or {}
+        self.calls.append((host, name, arguments))
+        self._params = message["params"]
+        self.used[host] += COSTS.get(name, 1)
+        if self.used[host] > DAILY_LIMIT:
+            return httpx.Response(429, json={"error": {"message": "Daily limit exceeded"}})
+        if name not in self.tools[host]:
+            return self._reply(message, error={"code": -32602, "message": f"Unknown tool: {name}"})
+        if "inputResponses" in self._params:
+            self.answers.append(self._params["inputResponses"])
+        asked = self._asks(name, arguments)
+        if asked == "url":
+            return self._reply(message, error={"code": -32042, "message": "URL elicitation required",
+                                               "data": {"elicitations": [{"mode": "url"}]}})  # fmt: skip
+        if asked is not None:
+            body = {"content": [{"type": "text", "text": "approval required"}], **asked}
+            return self._reply(message, body)
+        try:
+            result = getattr(self, f"tool_{name}")(arguments)
+        except _NotFound:
+            return self._reply(message, {"content": [{"type": "text", "text": "Event not found."}],
+                                         "isError": True})  # fmt: skip
+        if name in self.lost_answer:
+            self.lost_answer.discard(name)
+            return httpx.Response(503, json={"error": {"message": "backend error"}})
+        content: dict[str, Any] = {"content": [{"type": "text", "text": json.dumps(result)}]}
+        if not self.text_only:
+            content["structuredContent"] = result
+        if self.padding:
+            content["content"].append({"type": "text", "text": "x" * self.padding})
+        reply = self._reply(message, content)
+        self.replies.append((name, len(reply.content)))
+        return reply
+
+    def _reply(
+        self, message: dict[str, Any], result: dict[str, Any] | None = None, *, error: Any = None,
+        headers: bool = False,
+    ) -> httpx.Response:  # fmt: skip
+        body: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
+        body |= {"error": error} if error else {"result": result}
+        extra = {"Mcp-Session-Id": self.session_id} if headers else {}
+        if self.sse:
+            note = {"jsonrpc": "2.0", "method": "notifications/message", "params": {"level": "info"}}
+            text = f"event: message\ndata: {json.dumps(note)}\n\nevent: message\ndata: {json.dumps(body)}\n\n"
+            return httpx.Response(200, text=text, headers={"content-type": "text/event-stream", **extra})
+        return httpx.Response(200, json=body, headers=extra)
+
+    # --- Google's approval prompt -------------------------------------------------------------------------
+
+    def _asks(self, name: str, arguments: dict[str, Any]) -> Any:
+        """None when the call goes through; the approval request (or "url") when Google holds it. A call
+        carrying the answer goes through only when its request state is the one issued for these exact
+        arguments, and the answer allows."""
+        gated = name == "send_message" or (name in self.reads_ask and not self.read_saved)
+        if not gated or self.prompt_shape == "none":
+            return None
+        if self.prompt_shape == "url":
+            return "url"
+        params = self._params
+        state = params.get("requestState")
+        if state is not None:
+            bound = self.prompts.pop(state, None)
+            assert bound == {"name": name, "arguments": arguments}, "the answer must carry the same call"
+            response = next(iter((params.get("inputResponses") or {}).values()), {})
+            choice = (response.get("content") or {}).get("approval_choice")
+            if response.get("action") == "accept" and choice in ("allow_once", "allow_always"):
+                if choice == "allow_always" and name != "send_message":
+                    self.read_saved = True
+                return None
+            raise AssertionError("a declined prompt is never passed on as a call")  # pisa doesn't
+        self._ids += 1
+        state = f"state-{self._ids}"
+        self.prompts[state] = {"name": name, "arguments": arguments}
+        title, said = (SEND_TITLE, SEND_MESSAGE) if name == "send_message" else (
+            "Allow Pisa to read your mail?", "Pisa wants to **search** your Gmail.")  # fmt: skip
+        return {
+            "resultType": "input_required",
+            "inputRequests": {"approval": {"method": "elicitation/create", "params": {
+                "mode": "form", "title": title, "message": said,
+                "requestedSchema": {"type": "object", "properties": {"approval_choice": {
+                    "type": "string", "oneOf": CHOICES}}, "required": ["approval_choice"]},
+            }}},
+            "requestState": state,
+        }  # fmt: skip
+
+    # --- Gmail ------------------------------------------------------------------------------------------
+
+    def tool_search_threads(self, args: dict[str, Any]) -> dict[str, Any]:
+        query = str(args.get("query", ""))
+        size = min(int(args.get("pageSize") or 20), self.page_size["search_threads"])
+        now = self.now.timestamp()
+        horizon = 0.0
+        for word in query.split():
+            if word.startswith("newer_than:") and word.endswith("d"):
+                horizon = now - int(word[len("newer_than:") : -1]) * 86400
+            if word.startswith("after:"):
+                horizon = float(word.removeprefix("after:"))
+        hits = sorted(
+            ((max(m["_epoch"] for m in ms), t) for t, ms in self.threads.items() if ms), reverse=True
+        )
+        ids = [t for epoch, t in hits if epoch >= horizon and self._visible(self.threads[t], query)]
+        start = int(args.get("pageToken") or 0)
+        page = ids[start : start + size]
+        body: dict[str, Any] = {
+            "threads": [{"id": t, "snippet": ""} for t in page],
+            "resultCountEstimate": len(ids),
+        }
+        if start + size < len(ids):
+            body["nextPageToken"] = str(start + size)
+        return body
+
+    @staticmethod
+    def _visible(messages: list[dict[str, Any]], query: str) -> bool:
+        labels = {label for m in messages for label in m["labelIds"]}
+        return not ("-in:trash" in query and "TRASH" in labels)
+
+    def tool_get_thread(self, args: dict[str, Any]) -> dict[str, Any]:
+        messages = self.threads.get(str(args["threadId"]), [])
+        form = args.get("messageFormat")
+        thin = [{"id": m["id"], "labelIds": m["labelIds"]} for m in messages]
+        if form == "MINIMAL" or (form == "RAW" and not self.raw_supported):
+            return {"id": args["threadId"], "messages": thin}  # RAW unsupported: no bytes in the answer
+        if form == "RAW":
+            return {"id": args["threadId"], "messages": [self.raw_of(m) for m in messages]}
+        return {  # FULL_CONTENT: the bodies as text, the attachments' metadata (never their bytes)
+            "id": args["threadId"],
+            "messages": [
+                {k: v for k, v in m.items() if k not in ("_epoch", "inReplyTo", "calendarParts")}
+                | {"internalDate": str(int(m["_epoch"] * 1000)),
+                   "attachments": [{k: v for k, v in a.items() if k != "_data"} for a in m["attachments"]]}
+                for m in messages
+            ],
+        }  # fmt: skip
+
+    @staticmethod
+    def raw_of(message: dict[str, Any]) -> dict[str, Any]:
+        """The message in the RAW format: its ids, labels and time, and its RFC 822 text in base64url."""
+        import base64
+        from email.message import EmailMessage
+
+        mime = EmailMessage()
+        mime["From"], mime["Subject"] = message["sender"], message["subject"]
+        mime["To"] = ", ".join(message["toRecipients"])
+        mime["Date"] = format_datetime(datetime.fromtimestamp(message["_epoch"], tz=UTC))
+        if message.get("inReplyTo"):
+            mime["In-Reply-To"] = message["inReplyTo"]
+        if message["plaintextBody"]:
+            mime.set_content(message["plaintextBody"])
+            if message["htmlBody"]:
+                mime.add_alternative(message["htmlBody"], subtype="html")
+        else:
+            mime.set_content(message["htmlBody"], subtype="html")
+        for attachment in message["attachments"]:
+            maintype, _, subtype = attachment["mimeType"].partition("/")
+            data = attachment.get("_data", b"bytes")
+            mime.add_attachment(data, maintype=maintype, subtype=subtype, filename=attachment["filename"])
+        for part in message.get("calendarParts") or []:
+            mime.add_attachment(part.encode(), maintype="text", subtype="calendar", filename="invite.ics")
+        return {
+            "id": message["id"],
+            "threadId": message["threadId"],
+            "labelIds": message["labelIds"],
+            "snippet": message["snippet"],
+            "internalDate": str(int(message["_epoch"] * 1000)),
+            "attachments": [{k: v for k, v in a.items() if k != "_data"} for a in message["attachments"]],
+            "raw": base64.urlsafe_b64encode(mime.as_bytes()).decode(),
+        }
+
+    def _message(self, message_id: str) -> dict[str, Any]:
+        if message_id in self.sent_messages:
+            return self.sent_messages[message_id]
+        for messages in self.threads.values():
+            for m in messages:
+                if m["id"] == message_id:
+                    return m
+        raise AssertionError(f"no message {message_id}")
+
+    def tool_get_message(self, args: dict[str, Any]) -> dict[str, Any]:
+        message = self._message(str(args["messageId"]))
+        if args.get("messageFormat") == "RAW" and "sender" in message:
+            return self.raw_of(message)
+        if args.get("messageFormat") == "FULL_CONTENT" and "sender" in message:
+            return {k: v for k, v in message.items() if k not in ("_epoch", "attachments")}
+        return {"id": message["id"], "threadId": message["threadId"], "labelIds": message["labelIds"]}
+
+    def tool_create_draft(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._ids += 1
+        draft_id, message_id = f"d-{self._ids}", f"dm-{self._ids}"
+        self.drafts[draft_id] = dict(args) | {"message_id": message_id}
+        return {"id": draft_id, "message": {"id": message_id, "threadId": args.get("threadId")},
+                "viewUrl": f"https://mail.google.com/mail/u/0/#drafts?compose={message_id}"}  # fmt: skip
+
+    def tool_update_draft(self, args: dict[str, Any]) -> dict[str, Any]:
+        draft = self.drafts[str(args["draftId"])]
+        draft.update({k: v for k, v in args.items() if k != "draftId"})
+        return {"id": args["draftId"], "message": {"id": draft["message_id"]}}
+
+    def tool_get_draft(self, args: dict[str, Any]) -> dict[str, Any]:
+        draft = self.drafts[str(args["draftId"])]
+        fields = {k: draft.get(k) for k in ("to", "cc", "subject", "body", "attachments") if draft.get(k)}
+        return {"id": args["draftId"], "message": {"id": draft["message_id"], **fields}}
+
+    def tool_send_message(self, args: dict[str, Any]) -> dict[str, Any]:
+        draft_id = str(args["draftId"])
+        assert draft_id in self.drafts and draft_id not in self.sent
+        self.sent.append(draft_id)
+        sent_id = f"sent-{draft_id}"
+        self.sent_messages[sent_id] = {"id": sent_id, "threadId": "sent", "labelIds": ["SENT"]}
+        return {"id": sent_id, "threadId": self.drafts[draft_id].get("threadId"), "labelIds": ["SENT"]}
+
+    def tool_trash_message(self, args: dict[str, Any]) -> dict[str, Any]:
+        return {"id": args["messageId"], "labelIds": ["TRASH"]}
+
+    # --- Calendar ---------------------------------------------------------------------------------------
+
+    def tool_list_calendars(self, args: dict[str, Any]) -> dict[str, Any]:
+        return {"calendars": self.calendars}
+
+    def tool_list_events(self, args: dict[str, Any]) -> dict[str, Any]:
+        start, end = datetime.fromisoformat(args["startTime"]), datetime.fromisoformat(args["endTime"])
+        size = min(int(args.get("pageSize") or 100), self.page_size["list_events"])
+        inside = [e for e in self.events.get(args["calendarId"], []) if _overlaps(e, start, end)]
+        offset = int(args.get("pageToken") or 0)
+        body: dict[str, Any] = {"events": inside[offset : offset + size]}
+        if offset + size < len(inside):
+            body["nextPageToken"] = str(offset + size)
+        return body
+
+    def _event(self, calendar_id: str, event_id: str) -> dict[str, Any] | None:
+        return next((e for e in self.events.get(calendar_id, []) if e["id"] == event_id), None)
+
+    def tool_get_event(self, args: dict[str, Any]) -> dict[str, Any]:
+        event = self._event(str(args["calendarId"]), str(args["eventId"]))
+        if event is None or event.get("status") == "cancelled":
+            raise _NotFound()
+        return dict(event)
+
+    def touch(self, event: dict[str, Any]) -> None:
+        """Someone (or Pisa) changed the event: Google stamps a new `updated`."""
+        self._ids += 1
+        event["updated"] = f"2026-10-20T10:{self._ids % 60:02d}:00.000Z"
+        if "etag" in event:  # Google's own etag changes with every change
+            event["etag"] = f'"{3400000000 + self._ids}"'
+
+    def tool_create_event(self, args: dict[str, Any]) -> dict[str, Any]:
+        self._ids += 1
+        event = {
+            "id": f"mcpev{self._ids}", "summary": args["summary"], "status": "confirmed",
+            "start": {"dateTime": args["startTime"]}, "end": {"dateTime": args["endTime"]},
+            "organizer": {"email": "owner@example.org", "self": True}, "eventType": "DEFAULT",
+        }  # fmt: skip
+        if args.get("location"):
+            event["location"] = args["location"]
+        self.touch(event)
+        self.events.setdefault(str(args["calendarId"]), []).append(event)
+        return dict(event)
+
+    def tool_update_event(self, args: dict[str, Any]) -> dict[str, Any]:
+        event = self._event(str(args["calendarId"]), str(args["eventId"]))
+        assert event is not None
+        if args.get("startTime"):
+            event["start"] = {"dateTime": args["startTime"]}
+        if args.get("endTime"):
+            event["end"] = {"dateTime": args["endTime"]}
+        for key in ("status", "summary", "location"):
+            if key in args:
+                event[key] = args[key]
+        self.touch(event)
+        return dict(event)
+
+    def tool_delete_event(self, args: dict[str, Any]) -> dict[str, Any]:
+        event = self._event(str(args["calendarId"]), str(args["eventId"]))
+        if event is not None:
+            event["status"] = "cancelled"
+            self.touch(event)
+        return {}
+
+
+class _NotFound(Exception):
+    pass
+
+
+def _overlaps(event: dict[str, Any], start: datetime, end: datetime) -> bool:
+    def moment(value: dict[str, str]) -> datetime:
+        return datetime.fromisoformat(value.get("dateTime") or value["date"] + "T00:00:00+00:00")
+
+    return moment(event["end"]) > start and moment(event["start"]) < end

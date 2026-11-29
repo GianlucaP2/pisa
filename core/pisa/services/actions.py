@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from email.utils import formataddr
-from typing import Any
+from typing import Any, NoReturn
 
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
@@ -35,13 +35,13 @@ from psycopg_pool import AsyncConnectionPool
 
 from pisa.brain.untrusted import carried_lines, carried_now, code_call, current, data_block
 from pisa.connectors.google import oauth
-from pisa.connectors.google.calendar_write import GoogleCalendarWriter
-from pisa.connectors.google.drafts import GmailDrafts
+from pisa.connectors.google.drafts_mcp import DRAFTS_URL
 from pisa.connectors.google.errors import ConnectorError
+from pisa.connectors.google.mcp import ApprovalRequired, GooglePrompt, PersonAnswer
 from pisa.domain import actions as rules
 from pisa.domain import claims as claim_rules
 from pisa.domain import decisions, provenance, quarantine, results, wrist, yescard, zone
-from pisa.domain.approvals import EXPIRES_AFTER, TOOL_OF, UNANSWERED_KEPT, outcome_sentence
+from pisa.domain.approvals import EXPIRES_AFTER, GOOGLE_ASKS, TOOL_OF, UNANSWERED_KEPT, outcome_sentence
 from pisa.domain.errors import PisaError
 from pisa.domain.mail import NEVER_TO_MODEL_LABELS
 from pisa.domain.owner import Owner
@@ -57,9 +57,10 @@ from pisa.domain.tasks import (
 from pisa.logging import get_logger
 from pisa.ports.actions import CalendarWriter, DraftMail
 from pisa.services import foreign
-from pisa.services.approvals import ApprovalsService, Outcome
+from pisa.services.approvals import PROVIDER_PROMPT, ApprovalsService, HandedOn, Outcome
 from pisa.services.conversation import TurnState, current_turn, turn_device
 from pisa.services.google import GoogleService
+from pisa.services.notifications import enqueue
 
 DEFAULT_EVENT_MIN = 60
 EVENT_MAX = timedelta(hours=24)
@@ -69,6 +70,38 @@ CORRECTED = "corrected-proposal"  # the mark a re-made proposal held after outsi
 WAITING = "NOT sent, waiting for their yes."  # a draft is never "done" before their yes
 MAIL_KINDS = frozenset({"email", "email-results"})  # outside text that can ask them for a change
 _log = get_logger("pisa.actions")
+# Google's own approval prompt for a send (over its MCP server), and the draft opened in Gmail when the send
+# can't go through Pisa: the prompt can't be shown, the user says no to it, or it lapses
+HANDOFF = {
+    "it-IT": "La bozza è nella tua Gmail: aprila e premi Invia.",
+    "en-US": "The draft is in your Gmail. Open it and press Send.",
+}
+DECLINED = {
+    "it-IT": "Non inviata: hai detto di no alla richiesta di Google. La bozza resta nella tua Gmail: "
+    "aprila e premi Invia, se vuoi.",
+    "en-US": "Not sent: you declined Google's request. The draft stays in your Gmail: open it and press Send "
+    "if you want to.",
+}
+LAPSED = {
+    "it-IT": "Non inviata: la richiesta di Google è scaduta senza risposta. La bozza resta nella tua Gmail: "
+    "aprila e premi Invia, se vuoi.",
+    "en-US": "Not sent: Google's request lapsed without an answer. The draft stays in your Gmail: open it "
+    "and press Send if you want to.",
+}
+CANT_SHOW = {  # {url}: where the draft opens in Gmail
+    "it-IT": "Non inviata: Pisa non può mostrarti qui la richiesta di Google. La bozza è nella tua Gmail "
+    "({url}): aprila e premi Invia.",
+    "en-US": "Not sent: Pisa can't show you Google's request here. The draft is in your Gmail ({url}): open "
+    "it and press Send.",
+}
+GOOGLE_TITLE = {  # when Google's prompt has no title of its own
+    "it-IT": "Google chiede: consenti a Pisa di inviare questa email?",
+    "en-US": "Google asks: allow Pisa to send this email?",
+}
+GOOGLE_CHOICES = {
+    "it-IT": "Approva: consenti una volta, l'email parte. Rifiuta: non consentire, resta una bozza in Gmail.",
+    "en-US": "Approve: allow once, the email goes. Reject: don't allow, it stays a draft in Gmail.",
+}
 # "annulla" right after Pisa added a task: only a task that new, untouched since (an older one, or one
 # changed since, is never taken for "the last change": delete_task names it)
 UNDO_TASK_WITHIN = timedelta(minutes=15)
@@ -89,6 +122,8 @@ def _done(view: dict[str, Any], said: str | None = None, stored: dict[str, Any] 
     """The user's words were the decision: it is done; Undo for 24 hours. The result carries
     its receipt and the object as stored, read back after the write."""
     ident = results.short(view["id"])
+    if view["result"] in GOOGLE_ASKS.values():  # handed on to Google's own prompt, on its card: not sent yet
+        return results.error(f"{ident} NOT sent yet: {view['result']}", f"Say exactly: {view['result']}")
     if view["status"] != "done":
         reason = view["result"] or "it failed"
         return results.error(f"{ident} failed: {reason}", f"Not done: {reason}. Say why.")
@@ -158,13 +193,14 @@ class ActionsService:
         self.undo_option = undo_option
         # the user's level for a kind → ask | tell | silent
         self.autonomy = autonomy
-        self._calendar = calendar or (lambda: GoogleCalendarWriter(google.api("Google Calendar")))
-        self._mail = mail or (lambda: GmailDrafts(google.api("Gmail")))
+        # the writers by `PISA_GOOGLE_TRANSPORT` (over MCP a send goes through Google's own prompt)
+        self._calendar = calendar or google.calendar_writer
+        self._mail = mail or google.drafts
         # each kind's read-back asks the provider whether the act is really there
         approvals.register("calendar_create", self._do_create, self._undo, self._read_calendar)
         approvals.register("calendar_move", self._do_move, self._undo, self._read_calendar)
         approvals.register("calendar_cancel", self._do_cancel, self._undo, self._read_cancel)
-        approvals.register("email_send", self._do_send, verify=self._read_sent)
+        approvals.register("email_send", self._do_send, verify=self._read_sent, closed=self._send_closed)
 
     def _small_hours(self) -> bool:
         """Before 05:00: the user's "domani" is today's date."""
@@ -1493,14 +1529,16 @@ class ActionsService:
             if exc.status != 409:  # 409: an event with this approval's id exists: it was created already
                 raise _unclear(exc, lang, "calendar") from None
             event = await self._calendar().event(payload["calendar_id"], payload["body"]["id"]) or {}
+        # Google's id for it: the approval's over REST, Google's own over MCP (no client-chosen id there)
+        event_id = str(event.get("id") or payload["body"]["id"])
         if payload.get("after_outside"):
-            await self._mark_outside(payload["body"]["id"])
-        undo = {"op": "delete", "calendar_id": payload["calendar_id"], "event_id": payload["body"]["id"],
+            await self._mark_outside(event_id)
+        undo = {"op": "delete", "calendar_id": payload["calendar_id"], "event_id": event_id,
                 "title": payload["title"], "lang": lang, "send_updates": "none",
                 "updated": event.get("updated"), "etag": event.get("etag")}  # fmt: skip
         when = payload["when"] + (f", {payload['repeat_said']}" if payload.get("repeat_said") else "")
         said = rules.word(lang, "created", title=payload["title"], when=when)
-        return Outcome(said, undo, then=self._calendar_changed)
+        return Outcome(said, undo, then=self._calendar_changed, receipt={"event_id": event_id})
 
     async def _do_move(self, payload: dict[str, Any]) -> Outcome:
         lang = payload["lang"]
@@ -1556,10 +1594,11 @@ class ActionsService:
 
     # --- the read-back after acting -------------------------------------------------------------------------
 
-    async def _read_calendar(self, payload: dict[str, Any], _: Outcome) -> bool:
+    async def _read_calendar(self, payload: dict[str, Any], outcome: Outcome) -> bool:
         """The event as Google holds it now starts when the card said."""
         kind = "calendar_create" if "body" in payload else "calendar_move"
-        event_id = payload["body"]["id"] if kind == "calendar_create" else payload["event_id"]
+        made = (outcome.receipt or {}).get("event_id")
+        event_id = (made or payload["body"]["id"]) if kind == "calendar_create" else payload["event_id"]
         live = await self._calendar().event(payload["calendar_id"], event_id)
         return yescard.calendar_confirms(kind, payload, live)
 
@@ -1586,6 +1625,10 @@ class ActionsService:
             if live is None or (undo.get("updated") and live.get("updated") != undo["updated"]):
                 raise changed
             if undo["op"] == "delete":
+                # RAIL: an undo deletes only an event Pisa's own create made (the ledger, or REST's id)
+                if not await writer.made(calendar_id, event_id):
+                    _log.warning("calendar_undo_not_made")
+                    raise PisaError("plan_changed", rules.word(lang, "undo_not_made", title=title), "")
                 await writer.delete(calendar_id, event_id, updates, etag)
                 said = rules.word(lang, "undo_created", title=title)
             elif undo["op"] == "patch":
@@ -1684,7 +1727,7 @@ class ActionsService:
         raw = rules.reply_raw(sender=owner, to=to, cc=cc, subject=subject, body=body,
                               in_reply_to=headers.message_id, references=headers.references)  # fmt: skip
         try:
-            gmail_draft_id = await mail.create(thread_id, raw)
+            gmail_draft_id = await mail.create(thread_id, raw, reply_to=message_id)
         except ConnectorError as exc:
             raise _failed(exc) from None
         draft_id = uuid.uuid4()
@@ -1700,10 +1743,11 @@ class ActionsService:
             await conn.execute(
                 "INSERT INTO email_drafts (id, gmail_draft_id, thread_id, reply_to_id, to_addresses, "
                 "cc_addresses, outsiders, subject, body, created_at, updated_at, in_reply_to, "
-                "references_header) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "references_header, gmail_url) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (draft_id, gmail_draft_id, thread_id, message_id, [_fmt(p) for p in to],
                  [_fmt(p) for p in cc], outsiders, subject, body, now, now, headers.message_id,
-                 headers.references),
+                 headers.references, mail.link(gmail_draft_id)),
             )  # fmt: skip
         # Pisa's older drafts of the thread: Gmail would show them as people
         for old_id, old_approval in older:
@@ -1715,8 +1759,8 @@ class ActionsService:
                 _log.warning("email_old_draft_kept", status=exc.status)
         _log.info("email_draft_saved", draft_id=str(draft_id), outsiders=len(outsiders))
         await self._mark_draft(draft_id, reply=True)
-        await self._propose_send(draft_id)
-        return await self._read_back(draft_id, "Draft saved in Gmail, in the thread: " + WAITING)
+        sendable = await self._propose_send(draft_id) is not None
+        return await self._read_back(draft_id, "Draft saved in Gmail, in the thread: " + WAITING, sendable)
 
     async def draft_email(self, to: str, subject: str, text: str) -> str:
         """A new email, not a reply. `to`: an
@@ -1746,19 +1790,21 @@ class ActionsService:
         async with self._pool.connection() as conn:
             await conn.execute(
                 "INSERT INTO email_drafts (id, gmail_draft_id, thread_id, reply_to_id, to_addresses, "
-                "outsiders, subject, body, created_at, updated_at, in_reply_to) "
-                "VALUES (%s, %s, NULL, NULL, %s, %s, %s, %s, %s, %s, '')",
+                "outsiders, subject, body, created_at, updated_at, in_reply_to, gmail_url) "
+                "VALUES (%s, %s, NULL, NULL, %s, %s, %s, %s, %s, %s, '', %s)",
                 (draft_id, gmail_draft_id, [_fmt((name, address))], [address] if outsider else [], subject,
-                 body, now, now),
+                 body, now, now, mail.link(gmail_draft_id)),
             )  # fmt: skip
         _log.info("email_new_draft_saved", draft_id=str(draft_id), outsiders=int(outsider))
         await self._mark_draft(draft_id, reply=False)
-        await self._propose_send(draft_id)
-        said = await self._read_back(draft_id, "Draft saved in Gmail, a new email: " + WAITING)
+        sendable = await self._propose_send(draft_id) is not None
+        said = await self._read_back(draft_id, "Draft saved in Gmail, a new email: " + WAITING, sendable)
         # they are away and it is night at home, where their people are: say their time, ask before sending
         if (
-            theirs := zone.their_time(now, self._owner.tz, self._owner.home, self._owner.hour_cycle())
-        ) is not None:
+            sendable
+            and (theirs := zone.their_time(now, self._owner.tz, self._owner.home, self._owner.hour_cycle()))
+            is not None
+        ):
             said += (
                 f" It is {theirs} at home now (the user is away): say their time and ask whether to send it "
                 "now or wait for their morning (Pisa can't schedule a send: they say when)."
@@ -1792,8 +1838,9 @@ class ActionsService:
             )
         owner = (await self._google.account_email() or "").lower()
         raw = rules.package_raw(sender=owner, to=[(name, address)], subject=subject, body=body, files=files)
+        mail = self._mail()
         try:
-            gmail_draft_id = await self._mail().create(None, raw)
+            gmail_draft_id = await mail.create(None, raw)
         except ConnectorError as exc:
             raise _failed(exc) from None
         attached = [
@@ -1803,15 +1850,15 @@ class ActionsService:
         async with self._pool.connection() as conn:
             await conn.execute(
                 "INSERT INTO email_drafts (id, gmail_draft_id, thread_id, reply_to_id, to_addresses, "
-                "outsiders, subject, body, created_at, updated_at, in_reply_to, attachments) "
-                "VALUES (%s, %s, NULL, NULL, %s, %s, %s, %s, %s, %s, '', %s)",
+                "outsiders, subject, body, created_at, updated_at, in_reply_to, attachments, gmail_url) "
+                "VALUES (%s, %s, NULL, NULL, %s, %s, %s, %s, %s, %s, '', %s, %s)",
                 (draft_id, gmail_draft_id, [_fmt((name, address))], [address] if outsider else [], subject,
-                 body, now, now, Jsonb(attached)),
+                 body, now, now, Jsonb(attached), mail.link(gmail_draft_id)),
             )  # fmt: skip
         _log.info("email_package_draft_saved", draft_id=str(draft_id), files=len(files))
-        await self._propose_send(draft_id)
+        sendable = await self._propose_send(draft_id) is not None
         return await self._read_back(
-            draft_id, f"Draft saved in Gmail, a new email with {len(files)} attachments: {WAITING}"
+            draft_id, f"Draft saved in Gmail, a new email with {len(files)} attachments: {WAITING}", sendable
         )
 
     async def _find_email(self, reference: str) -> tuple[str, str] | str:
@@ -1859,6 +1906,7 @@ class ActionsService:
             "version": row["version"], "updated_at": row["updated_at"].astimezone(tz).isoformat(),
             "sent_at": row["sent_at"].astimezone(tz).isoformat() if row["sent_at"] else None,
             "approval_id": str(row["approval_id"]) if row["approval_id"] else None,
+            "gmail_url": row.get("gmail_url"),
         }  # fmt: skip
 
     async def _draft(self, reference: str | None) -> dict[str, Any] | str:
@@ -1958,12 +2006,21 @@ class ActionsService:
         if row["approval_id"] is not None:  # the old version's approval: a later "sì" answers only this one
             await self._approvals.supersede(str(row["approval_id"]))
         await self._mark_draft(row["id"], reply=row["thread_id"] is not None, before=row)
-        await self._propose_send(row["id"])
-        return await self._read_back(row["id"], "Draft changed: " + WAITING)
+        sendable = await self._propose_send(row["id"]) is not None
+        return await self._read_back(row["id"], "Draft changed: " + WAITING, sendable)
 
-    async def _read_back(self, draft_id: Any, said: str) -> str:
+    async def _read_back(self, draft_id: Any, said: str, sendable: bool = True) -> str:
         row = await self._draft(str(draft_id))
         assert not isinstance(row, str)
+        if not sendable:  # Google's server doesn't let Pisa send (yet): the user sends it from Gmail
+            lang = await self._owner.lang(self._pool)
+            url = row.get("gmail_url") or DRAFTS_URL
+            return (
+                f"{said} It can't be sent from Pisa: Google's server doesn't offer sending yet. Draft "
+                f"{str(row['id'])[:8]}. Subject: {row['subject']}. Text: {row['body']} Read the text back "
+                f"and tell the user, in one sentence: «{HANDOFF[lang]}» (Gmail: {url}). Ask nothing: no send "
+                "question."
+            )
         to, cc = rules.addresses(*row["to_addresses"]), rules.addresses(*row["cc_addresses"])
         outside = (
             f" Outside the thread (Face ID to send): {', '.join(row['outsiders'])}."
@@ -2013,6 +2070,10 @@ class ActionsService:
         row = await self._draft(draft)
         if isinstance(row, str):
             return row
+        if not await self._can_send():  # no send approval can be raised: the user sends it from Gmail
+            lang = await self._owner.lang(self._pool)
+            said = f"{HANDOFF[lang]} {row.get('gmail_url') or DRAFTS_URL}"
+            return results.error(f"NOT sent: Pisa can't send this draft: {said}", f"Say exactly: {said}")
         turn, device = current_turn.get(), turn_device()
         # The user's "mandala" after the read-back is the yes; never in a turn that read outside text.
         said_send = turn is not None and rules.says_send(turn.text) and not current().outside()
@@ -2078,7 +2139,9 @@ class ActionsService:
                         "the read-back already asked its one question, so no question at all.",
                     )
                 return await self._ask_send(view)
-        return await self._ask_send(await self._propose_send(row["id"]))
+        view = await self._propose_send(row["id"])
+        assert view is not None  # `_can_send` said yes just above
+        return await self._ask_send(view)
 
     async def _ask_send(self, view: dict[str, Any]) -> str:
         return _waiting(view)
@@ -2117,10 +2180,19 @@ class ActionsService:
                 (Jsonb(entries), draft_id if isinstance(draft_id, uuid.UUID) else uuid.UUID(str(draft_id))),
             )
 
-    async def _propose_send(self, draft_id: Any) -> dict[str, Any]:
-        """The read-back's approval: what "sì" sends, exactly this version."""
+    async def _can_send(self) -> bool:
+        try:
+            return await self._mail().can_send()
+        except ConnectorError as exc:
+            raise _failed(exc) from None
+
+    async def _propose_send(self, draft_id: Any) -> dict[str, Any] | None:
+        """The read-back's approval: what "sì" sends, exactly this version. None when the provider doesn't
+        let Pisa send: no approval is raised (nothing could send it but the user, from Gmail)."""
         row = await self._draft(str(draft_id))
         assert not isinstance(row, str)
+        if not await self._can_send():
+            return None
         lang = await self._owner.lang(self._pool)
         to, cc = rules.addresses(*row["to_addresses"]), rules.addresses(*row["cc_addresses"])
         files = list(row.get("attachments") or [])
@@ -2179,11 +2251,17 @@ class ActionsService:
     async def _do_send(self, payload: dict[str, Any]) -> Outcome:
         """Send exactly what the user approved: the draft's row stays locked from the
         version check to the send (an edit waits), and the draft Gmail holds is read back and compared with
-        the recipients and text the approval showed. Any difference: nothing is sent."""
+        the recipients and text the approval showed. Any difference: nothing is sent.
+
+        Over Google's MCP server Google answers the send with its own approval prompt: it goes on its own card
+        (`_google_asks`), and this approval is over (`HandedOn`). That card's approve is the person's answer,
+        "allow once", passed on to Google by `mail.answer`; Pisa never answers Google's prompt by itself."""
         changed = PisaError(
             "plan_changed", "The draft changed after Pisa asked: nothing was sent.", "Ask Pisa again"
         )
         mail = self._mail()
+        prompt = GooglePrompt.from_json(payload[PROVIDER_PROMPT]) if PROVIDER_PROMPT in payload else None
+        asked: ApprovalRequired | None = None
         async with self._pool.connection() as conn, conn.transaction():
             cur = conn.cursor(row_factory=dict_row)
             await cur.execute(
@@ -2202,21 +2280,96 @@ class ActionsService:
                 _log.warning("email_draft_differs", draft_id=payload["draft_id"])
                 raise changed
             try:
-                sent_id = await mail.send(row["gmail_draft_id"])
+                if prompt is None:
+                    sent_id = await mail.send(row["gmail_draft_id"])
+                else:  # the person's tap on Google's card: their "allow once", passed on as they gave it
+                    sent_id = await mail.answer(PersonAnswer(prompt, str(payload["choice"])))
+            except ApprovalRequired as exc:  # Google asks the person: nothing was sent
+                asked, sent_id = exc, ""
             except ConnectorError as exc:
                 raise _unclear(exc, payload["lang"], "email") from None
-            await conn.execute(
-                "UPDATE email_drafts SET sent_at = %s WHERE id = %s", (self._clock(), row["id"])
-            )
+            if asked is None:
+                await conn.execute(
+                    "UPDATE email_drafts SET sent_at = %s WHERE id = %s", (self._clock(), row["id"])
+                )
             if sent_id:  # Pisa's sent mail is Pisa's; the readers skip exactly this id
                 await conn.execute(
                     "INSERT INTO pisa_sent_mail (gmail_message_id, draft_id, sent_at) VALUES (%s, %s, %s) "
                     "ON CONFLICT (gmail_message_id) DO NOTHING",
                     (sent_id, row["gmail_draft_id"], self._clock()),
                 )
+        if asked is not None:
+            await self._google_asks(row, payload, asked)
         _log.info("email_sent", draft_id=payload["draft_id"])
         return Outcome(rules.word(payload["lang"], "sent", names=payload["names"]),
                        receipt={"message_id": sent_id})  # fmt: skip
+
+    async def _google_asks(
+        self, row: dict[str, Any], payload: dict[str, Any], asked: ApprovalRequired
+    ) -> NoReturn:
+        """Google's own approval prompt for the send, on its own card: Google's title and message, the email
+        as the review showed it, and what Approve and Reject answer (Approve is "allow once"; Google's
+        "always" is never offered for a send). Raises `HandedOn` (this approval is over, nothing sent), or,
+        when the prompt can't be shown as asked, the fallback: the draft opened in Gmail."""
+        lang = payload["lang"]
+        url = row.get("gmail_url") or DRAFTS_URL
+        prompt = asked.prompt
+        once = prompt.choice("once") if prompt is not None else None
+        if prompt is None or once is None:
+            _log.warning("email_google_prompt_unshown", draft_id=payload["draft_id"])
+            raise PisaError("provider_error", CANT_SHOW[lang].format(url=url), "")
+        to, cc = rules.addresses(*row["to_addresses"]), rules.addresses(*row["cc_addresses"])
+        files = list(row.get("attachments") or [])
+        said = " ".join(prompt.message.split())
+        details = [
+            *([f"Google: {said}"] if said else []),
+            GOOGLE_CHOICES[lang],
+            *rules.email_details(
+                to, cc, row["subject"], row["body"], list(row["outsiders"]), lang,
+                attachments=[str(a["filename"]) for a in files],
+            ),
+        ]  # fmt: skip
+        card = {k: payload[k] for k in ("draft_id", "version", "lang", "names", "fingerprint")}
+        card |= {"voice": False, PROVIDER_PROMPT: prompt.as_json(), "choice": once}
+        try:
+            view = await self._approvals.create(
+                "email_send", " ".join((prompt.title or GOOGLE_TITLE[lang]).split()), details, card,
+                requires_biometric=bool(row["outsiders"]) or bool(files), device_id=turn_device(), lang=lang,
+            )  # fmt: skip
+        except PisaError:  # its card can't be raised (5 already waiting): the draft opened in Gmail instead
+            _log.warning("email_google_prompt_unshown", draft_id=payload["draft_id"])
+            raise PisaError("provider_error", CANT_SHOW[lang].format(url=url), "") from None
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "UPDATE email_drafts SET approval_id = %s WHERE id = %s", (view["id"], row["id"])
+            )
+        _log.info("email_google_prompt_shown", draft_id=payload["draft_id"], approval_id=view["id"])
+        raise HandedOn(GOOGLE_ASKS[lang])
+
+    async def _send_closed(self, approval_id: str, payload: dict[str, Any], how: str) -> None:
+        """Google's card for a send closed without the person's yes (their no, or it lapsed): nothing was
+        sent, and they are told where the draft is (the fallback: open it in Gmail), once per approval (the
+        draft's row records the approval told: a second path that closes it tells nothing)."""
+        if PROVIDER_PROMPT not in payload:
+            return
+        lang = "en-US" if payload.get("lang") == "en-US" else "it-IT"
+        async with self._pool.connection() as conn:
+            told = await (
+                await conn.execute(
+                    "UPDATE email_drafts SET handoff_told = %s WHERE id = %s "
+                    "AND handoff_told IS DISTINCT FROM %s RETURNING gmail_url",
+                    (uuid.UUID(approval_id), uuid.UUID(str(payload["draft_id"])), uuid.UUID(approval_id)),
+                )
+            ).fetchone()
+            if told is None:  # told already for this approval (or the draft is gone)
+                return
+            url = told[0] or DRAFTS_URL
+            text = f"{(DECLINED if how == 'rejected' else LAPSED)[lang]} {url}"
+            await enqueue(
+                conn, kind="info", text=text, lang=lang, now=self._clock(), timezone=self._owner.tz,
+                path="google.draft_handoff",
+            )  # fmt: skip
+        _log.info("email_google_prompt_closed", draft_id=str(payload["draft_id"]), how=how)
 
 
 _RAIL = {"held": "R1 one yes", "proposal": "R2 one yes", "": "R2 one yes"}  # why a yes was asked

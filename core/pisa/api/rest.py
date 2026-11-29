@@ -244,9 +244,27 @@ async def spend(_: DeviceDep, runtime: RuntimeDep) -> dict[str, object]:
     return await runtime.ai.spend()
 
 
-@router.put("/ai/caps", response_model=schemas.CapsResponse, tags=["ai"])
-async def set_caps(body: schemas.Caps, _: DeviceDep, runtime: RuntimeDep) -> dict[str, float]:
-    return await runtime.ai.set_caps(body.daily_eur, body.monthly_eur)
+@router.put(
+    "/ai/caps",
+    response_model=schemas.CapsResponse,
+    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    tags=["ai"],
+)
+async def set_caps(
+    body: schemas.Caps, device: DeviceDep, runtime: RuntimeDep, signed: SignedDep
+) -> dict[str, float]:
+    """Set the daily and monthly AI caps. Raising either one is signed by the phone, always, a fresh install
+    too (`device` challenge, op `ai_caps_raise`, target `<daily>:<monthly>`, the new caps in euros with two
+    decimals, e.g. `1.50:20.00`): Face ID, or this client's own device key. Lowering them needs no
+    signature; a request that raises one and lowers the other is signed."""
+
+    async def guard(target: str) -> None:
+        await runtime.autopilot.keys.guard(
+            "ai_caps_raise", target, signed.nonce, signed.signature, signed.key_id,
+            always=True, device_id=signed.device_id,
+        )  # fmt: skip
+
+    return await runtime.ai.set_caps(body.daily_eur, body.monthly_eur, signed=guard)
 
 
 @router.put("/devices/me/push", status_code=204, tags=["devices"])

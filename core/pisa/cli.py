@@ -380,6 +380,40 @@ def _cmd_devices_purge(args: argparse.Namespace) -> int:
     return _with_db(go)
 
 
+def _print_retriage(report: Any, mode: str) -> None:
+    def ids(found: list[str]) -> str:
+        return ", ".join(found)
+
+    head = {
+        "dry_run": "dry run: no model was called and nothing was changed.",
+        "read": "read: the mails not read yet were read; proposals were written and no task was changed.",
+        "apply": "apply: the proposals were accepted; no model was called.",
+    }[mode]
+    print(head)
+    print(f"{report.tasks} open email tasks in the window, {report.threads} threads left after the skips.")
+    for why, found in sorted(report.skipped.items()):
+        print(f"skipped, already decided by the user ({why}): {len(found)}: {ids(found)}")
+    if mode == "read":
+        print(f"{report.messages_read} messages read, {report.proposals} proposals written.")
+    if mode == "apply":
+        for change, found in sorted(report.accepted.items()):
+            print(f"accepted {change}: {len(found)}: {ids(found)}")
+        if report.unchanged:
+            print(f"proposal moved nothing: {len(report.unchanged)}: {ids(report.unchanged)}")
+    else:
+        for change, found in sorted(report.by_change.items()):
+            print(
+                f"{'would propose' if mode == 'dry_run' else 'proposed'} {change}: {len(found)}: {ids(found)}"
+            )
+    if report.needs_reading:
+        print(
+            f"needs a reading: {len(report.needs_reading)}: {ids(report.needs_reading)} "
+            "(a message in its thread was never read: run --read, which calls the model)"
+        )
+    if report.paused:
+        print(f"paused: {report.paused}", file=sys.stderr)
+
+
 def _cmd_intake_retriage(args: argparse.Namespace) -> int:
     from pisa.services.intake import IntakeService
     from pisa.services.runtime import Runtime
@@ -390,6 +424,16 @@ def _cmd_intake_retriage(args: argparse.Namespace) -> int:
         except ValueError:
             return None
 
+    chosen = [m for m, on in (("dry_run", args.dry_run), ("apply", args.apply), ("read", args.read)) if on]
+    if len(chosen) != 1:
+        print(
+            "error: pick one: --dry-run (check, from what pisa has stored: no model call, nothing changed), "
+            "--apply (accept the proposals) or --read (read the mails not read yet and write proposals: "
+            "calls the model)",
+            file=sys.stderr,
+        )
+        return 2
+    mode: Any = chosen[0]
     since = day(args.since)
     if since is None:
         print(f"error: --since {args.since!r} is not a date: use YYYY-MM-DD", file=sys.stderr)
@@ -406,17 +450,11 @@ def _cmd_intake_retriage(args: argparse.Namespace) -> int:
         runtime = await Runtime.start(settings)
         try:
             service = IntakeService(runtime.pool, runtime.gateway, owner=runtime.owner)
-            report = await service.retriage(since, until)
+            report = await service.retriage(since, until, mode)
         finally:
             await runtime.close()
-        # counts only, never a title (this goes into Actions logs)
-        print(
-            f"{report.tasks} open email tasks in {report.threads} threads checked: "
-            f"{report.messages_read} messages read, {report.proposals} proposals written."
-        )
-        if report.paused:
-            print(f"paused: {report.paused}", file=sys.stderr)
-        print("Nothing was changed: each proposal waits for the owner's yes.")
+        # counts and ids only, never a title (this goes into Actions logs)
+        _print_retriage(report, mode)
         return 0
 
     return _with_db(go)
@@ -783,10 +821,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     retriage = intake.add_parser(
         "retriage",
-        help="read the open email tasks again through the storylines and write proposals (changes nothing)",
+        help="check, or apply, what the storylines say about the open email tasks of the first sync",
+        description="Looks at the open email tasks made before the storylines and proposes what is over, "
+        "void, waiting or no task. Pick one mode. Tasks you already decided on (a no in the Forse lane, a "
+        "correction, a rule for the sender, a refused proposal) are skipped and counted.",
     )
     retriage.add_argument("--since", required=True, help="YYYY-MM-DD (UTC): tasks created from this day")
     retriage.add_argument("--until", help="YYYY-MM-DD (UTC, inclusive): tasks created up to this day")
+    modes = retriage.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--dry-run", action="store_true",
+        help="say what would be proposed, from what pisa has stored: no model call, nothing changed",
+    )  # fmt: skip
+    modes.add_argument(
+        "--apply", action="store_true",
+        help="accept the proposals the stored readings give (one task at a time); no model call",
+    )  # fmt: skip
+    modes.add_argument(
+        "--read", action="store_true",
+        help="read the mails never read through the model (paid) and write proposals; changes no task",
+    )  # fmt: skip
     retriage.set_defaults(func=_cmd_intake_retriage)
 
     secrets = sub.add_parser("secrets", help="provider API keys").add_subparsers(

@@ -68,7 +68,8 @@ def op(summary: str, tag: str, responses: dict[str, Any], *, op_id: str, auth: b
 DEVICE_OPS = ["revoke_device", "provider_key", "google_connect", "google_disconnect", "place_key",
               "google_credentials", "messages_retention", "erase", "connector", "connector_credential", "connector_consent",
               "model_server", "pairing_offer", "pairing_confirm", "paid_ack",
-              "conversation", "alias_confirm", "google_ai_tier", "ai_slot"]
+              "conversation", "alias_confirm", "google_ai_tier", "ai_slot", "voice_budget_guard", "ai_caps_raise",
+              "google_saved_approval"]
 PAIRING_OPS = ["pairing_offer", "pairing_confirm"]  # pairing a new device from an already-paired phone (§4.3.1)
 CAPS = ["tools", "json_schema", "json_object", "tool_choice", "vision", "audio", "embeddings"]
 CREF = lambda name: {"$ref": f"#/components/schemas/{name}"}  # noqa: E731

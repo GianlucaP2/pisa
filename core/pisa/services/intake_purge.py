@@ -2,8 +2,11 @@
 
 Nightly (`purge`, run by the worker after the 03:30 prune), one rule for every source:
 - an item's text is set to NULL when its `purge_at` has passed (30 days after it was recorded at the latest):
-  its chunks' `text`, its `structured` facts, and its events' `quote` and `when_expr`. The rows stay, with
-  their ids, times, authors, labels and keys: what is left holds no content, so the audit can still count;
+  its chunks' `text`, its `structured` facts, and its events' `quote`, `when_expr` and `basis`. The rows
+  stay, with their ids, times and authors: what is left holds no content, so the audit can still count;
+- a storyline's structured data lives as long as the storyline: its `label` (the subject it opened with) and
+  its events' `keys` and `counterparty` go 30 days after it closed (done or cancelled). An event of no
+  storyline loses `keys` and `counterparty` with its item's text;
 - the mail adapter's own text (a message's `body`, `snippet`, `subject`, sender name and
   `intake_gist`) goes 30 days after it was
   fetched, and so does a task's reason's and an assertion's `quote`, except the owner's own (`source =
@@ -45,6 +48,7 @@ async def purge_text(conn: AsyncConnection, moment: datetime) -> dict[str, int]:
     """Null the text of the items past their `purge_at`, and the mail adapter's own text older than
     `ITEM_TEXT_KEPT`. Returns the rows changed per table."""
     cut = moment - rules.ITEM_TEXT_KEPT
+    matter_cut = moment - rules.MATTER_DATA_KEPT_AFTER_CLOSE
     counts = {
         "source_chunk": await _blank(
             conn,
@@ -60,11 +64,32 @@ async def purge_text(conn: AsyncConnection, moment: datetime) -> dict[str, int]:
         ),
         "item_event": await _blank(
             conn,
-            "UPDATE item_event SET quote = NULL, when_expr = NULL, basis = NULL WHERE ctid IN "
-            "(SELECT e.ctid FROM "
-            "item_event e JOIN source_item i ON i.id = e.item_id WHERE i.purge_at < %s "
+            "UPDATE item_event SET quote = NULL, when_expr = NULL, basis = NULL WHERE ctid IN (SELECT e.ctid "
+            "FROM item_event e JOIN source_item i ON i.id = e.item_id WHERE i.purge_at < %s "
             "AND (e.quote IS NOT NULL OR e.when_expr IS NOT NULL OR e.basis IS NOT NULL) LIMIT %s)",
             (moment,),
+        ),
+        # the keys and the counterparty are structured matter data: an event of a storyline keeps them while
+        # the storyline lives and loses them `MATTER_DATA_KEPT_AFTER_CLOSE` after it closed (done or
+        # cancelled, at its `updated_at`: the time the replay last wrote its state); an event of no storyline
+        # has no matter whose life could keep them, so they go with the mail's text
+        "item_event_matter": await _blank(
+            conn,
+            "UPDATE item_event SET keys = NULL, counterparty = NULL WHERE ctid IN (SELECT e.ctid "
+            "FROM item_event e JOIN source_item i ON i.id = e.item_id "
+            "LEFT JOIN storyline s ON s.id = coalesce(e.storyline_id, (SELECT se.storyline_id "
+            "FROM storyline_event se WHERE se.event_id = e.id LIMIT 1)) "
+            "WHERE (e.keys IS NOT NULL OR e.counterparty IS NOT NULL) AND CASE WHEN s.id IS NULL "
+            "THEN i.purge_at < %s ELSE s.state IN ('done', 'cancelled') AND s.updated_at < %s END LIMIT %s)",
+            (moment, matter_cut),
+        ),
+        # a storyline's label is the subject its opening item came with, kept for the storyline's life; the
+        # readers say the playbook's own word once it is cleared (`domain.cards.storyline_label`)
+        "storyline": await _blank(
+            conn,
+            "UPDATE storyline SET label = NULL WHERE ctid IN (SELECT s.ctid FROM storyline s "
+            "WHERE s.label IS NOT NULL AND s.state IN ('done', 'cancelled') AND s.updated_at < %s LIMIT %s)",
+            (matter_cut,),
         ),
         "email_messages": await _blank(
             conn,
@@ -90,6 +115,7 @@ async def purge_text(conn: AsyncConnection, moment: datetime) -> dict[str, int]:
             (cut,),
         ),
     }
+    counts["item_event"] += counts.pop("item_event_matter")  # one table, two rules: one count
     return counts
 
 

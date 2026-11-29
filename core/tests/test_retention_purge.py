@@ -181,7 +181,7 @@ def test_retention_purge(db: psycopg.Connection, app_settings: Any) -> None:
     # a second run changes nothing; a closed task's keys come back never
     assert asyncio.run(maintenance.purge_mail(app_settings, NOW)) | {} == {
         "email_messages": 0, "source_chunk": 0, "source_item": 0, "item_event": 0, "task_evidence": 0,
-        "assertion": 0, "entity_key": 0,
+        "assertion": 0, "storyline": 0, "entity_key": 0,
     }  # fmt: skip
     # 26 days later the recent close has aged out too; a thing made 2 days ago is still under 30
     asyncio.run(maintenance.purge_mail(app_settings, NOW + timedelta(days=26)))

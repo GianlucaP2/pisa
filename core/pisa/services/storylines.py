@@ -17,8 +17,9 @@ One item at a time (a mail, a chat turn: `source_item`), in this order:
 6. `settle`: what the item changed in each storyline it touched is written to `storyline_change`, one row for
    each change (codes and ids, never text): the log the morning's diff reads. The truth stays the replay.
 
-Retention: the quotes are on `item_event`, where the 30-day purge reaches them; ids and keys stay as long as
-a task needs them. Nothing here reads the clock to close anything.
+Retention: the quotes, keys and counterparty are on `item_event`, and the label on the storyline, where the
+30-day purge reaches them; a thing's keys (`entity_key`) stay as long as a task needs them. Nothing here
+reads the clock to close anything.
 """
 
 import uuid
@@ -545,9 +546,9 @@ async def _new_storyline(
     label = " ".join((item.subject or "").split())[:LABEL_MAX] or None
     row = await (
         await conn.execute(
-            "INSERT INTO storyline (kind, label, entity_id, thread_id, standing) VALUES (%s, %s, %s, %s, %s) "
-            "RETURNING id::text",
-            (playbook, label, entity_id, item.thread_id, standing),
+            "INSERT INTO storyline (kind, label, entity_id, thread_id, standing, source) "
+            "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id::text",
+            (playbook, label, entity_id, item.thread_id, standing, item.source),
         )
     ).fetchone()
     assert row is not None

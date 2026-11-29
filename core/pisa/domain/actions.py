@@ -70,6 +70,8 @@ WORDS = {
         "undo_changed": "«{title}» è cambiato nel calendario dopo la modifica di Pisa: non "
         "ho annullato niente.",
         "undo_cancelled": "Annullato: «{title}» è tornato.",
+        "undo_not_made": "Non risulta che «{title}» l'abbia creato Pisa: resta dov'è, non ho annullato "
+        "niente.",
         "changed_meanwhile": "«{title}» è cambiato nel calendario nel frattempo: non ho fatto niente.",
         "notify": "e avviso {names}",
         "undo_hint": "Se vuoi lo annullo.",
@@ -116,6 +118,7 @@ WORDS = {
         "undo_cancelled_invited": "Undone: «{title}» is back; the attendees get a new invitation.",
         "undo_changed": "«{title}» changed in the calendar after Pisa's change: nothing was undone.",
         "undo_cancelled": "Undone: «{title}» is back.",
+        "undo_not_made": "Pisa can't show it created «{title}»: it stays, nothing was undone.",
         "changed_meanwhile": "«{title}» changed in the calendar meanwhile: I didn't do anything.",
         "notify": "and notify {names}",
         "undo_hint": "Say undo to put it back.",

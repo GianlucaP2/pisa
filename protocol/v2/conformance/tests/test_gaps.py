@@ -153,7 +153,7 @@ def test_v1_unreliable_result_becomes_not_reliable():
 
 def test_talk_text_is_an_additive_client_event_of_contract_2_1():
     """Contract 2.1 adds one client event, `pisa.voice.talk.text` (the feature talk.text), and changes no frame."""
-    assert SCHEMA["x-pisa-contract"] in ("2.1", "2.2", "2.3", "2.4", "2.5", "2.6")  # 2.2 to 2.6 are additive over it
+    assert SCHEMA["x-pisa-contract"] in ("2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7")  # 2.2 to 2.7 are additive over it
     assert "pisa.voice.talk.text" in SCHEMA["x-pisa-client-events"]
     assert set(SCHEMA["$defs"]["c_pisa_voice_talk_text"]["required"]) == {"id", "text"}
     frame = {"op": "custom", "name": "pisa.voice.talk.text", "value": {"id": "5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10"}}
@@ -165,7 +165,7 @@ def test_talk_text_is_an_additive_client_event_of_contract_2_1():
 def test_app_actions_and_the_screen_map_are_additive_in_contract_2_2():
     """Contract 2.2 adds the extension pisa.app (pisa.app.open, pisa.app.changed; the client's pisa.app.result), the run's
     screen map (TurnProps.app, $defs/AppMap) and the approval kind setting_change; no frame of 2.1 changes."""
-    assert SCHEMA["x-pisa-contract"] in ("2.2", "2.3", "2.4", "2.5", "2.6") and "pisa.app" in SCHEMA["x-pisa-extensions"]  # 2.3 to 2.6 additive
+    assert SCHEMA["x-pisa-contract"] in ("2.2", "2.3", "2.4", "2.5", "2.6", "2.7") and "pisa.app" in SCHEMA["x-pisa-extensions"]  # 2.3 to 2.7 additive
     assert {"pisa.app.open", "pisa.app.changed"} <= set(SCHEMA["x-pisa-server-events"])
     assert "pisa.app.result" in SCHEMA["x-pisa-client-events"]
     kinds = SCHEMA["$defs"]["ApprovalInterrupt"]["properties"]["metadata"]["properties"]["pisa"]["properties"]["kind"]["enum"]
@@ -188,7 +188,7 @@ def test_phone_maps_and_local_notifications_are_additive_in_contract_2_3():
     """Contract 2.3 adds the extensions pisa.maps (pisa.maps.search, pisa.maps.eta; the client's pisa.maps.result) and
     pisa.notify (pisa.notify.schedule, .cancel, .regions; the client's pisa.notify.ack), each with valid and invalid
     fixtures; no frame of 2.2 changes. What the phone sends back is untrusted input: bounded and closed."""
-    assert SCHEMA["x-pisa-contract"] in ("2.3", "2.4", "2.5", "2.6")  # 2.4 to 2.6 are additive over it
+    assert SCHEMA["x-pisa-contract"] in ("2.3", "2.4", "2.5", "2.6", "2.7")  # 2.4 to 2.7 are additive over it
     assert SCHEMA["x-pisa-extensions"][-2:] == ["pisa.maps", "pisa.notify"]
     assert SCHEMA["x-pisa-server-events"][-5:] == ["pisa.maps.search", "pisa.maps.eta", "pisa.notify.schedule", "pisa.notify.cancel",
                                                    "pisa.notify.regions"]
@@ -223,7 +223,7 @@ def test_phone_maps_and_local_notifications_are_additive_in_contract_2_3():
 def test_a_presence_with_no_event_is_valid_in_contract_2_4():
     """Contract 2.4 makes pisa.presence's event optional (additive: every 2.3 presence stays valid): a route change or a
     lock with no event of its own sends state alone. Still closed: no other property, the event a closed set."""
-    assert SCHEMA["x-pisa-contract"] in ("2.4", "2.5", "2.6")
+    assert SCHEMA["x-pisa-contract"] in ("2.4", "2.5", "2.6", "2.7")
     assert SCHEMA["$defs"]["c_pisa_presence"].get("required", []) == []
 
     def presence(value):
@@ -238,7 +238,7 @@ def test_a_presence_with_no_event_is_valid_in_contract_2_4():
 def test_the_notify_frames_may_carry_an_epoch_in_contract_2_5():
     """Contract 2.5 adds an optional `epoch` to the three pisa.notify server frames (additive: every 2.3 frame stays
     valid). It is a short opaque token; a free-text one is refused."""
-    assert SCHEMA["x-pisa-contract"] in ("2.5", "2.6")  # 2.6 is additive over it
+    assert SCHEMA["x-pisa-contract"] in ("2.5", "2.6", "2.7")  # 2.6 and 2.7 are additive over it
     for name in ("schedule", "cancel", "regions"):
         node = SCHEMA["$defs"]["s_pisa_notify_" + name]
         assert "epoch" in node["properties"] and "epoch" not in node["required"]
@@ -255,7 +255,7 @@ def test_the_notify_frames_may_carry_an_epoch_in_contract_2_5():
 def test_the_discovery_may_carry_a_docs_url_in_contract_2_6():
     """Contract 2.6 adds an optional `docsUrl` to the discovery (additive: every 2.5 document stays valid): an
     https address of at most 200 characters, present only when the operator set one."""
-    assert SCHEMA["x-pisa-contract"] == "2.6"
+    assert SCHEMA["x-pisa-contract"] in ("2.6", "2.7")
     node = SCHEMA["$defs"]["ServerDiscovery"]
     assert "docsUrl" in node["properties"] and "docsUrl" not in node["required"]
     assert node["properties"]["docsUrl"]["maxLength"] == 200
@@ -264,7 +264,7 @@ def test_the_discovery_may_carry_a_docs_url_in_contract_2_6():
 def test_the_app_changed_frame_names_the_forse_lane_and_the_storylines_in_contract_2_6():
     """Contract 2.6 adds two views to `pisa.app.changed` (the Forse lane and the storylines), so the frame may
     name up to six; a 2.5 frame with the four it had stays valid, and an unknown view is still refused."""
-    assert SCHEMA["x-pisa-contract"] == "2.6"
+    assert SCHEMA["x-pisa-contract"] in ("2.6", "2.7")
     views = SCHEMA["$defs"]["s_pisa_app_changed"]["properties"]["views"]
     assert views["maxItems"] == 6 and {"forse", "storylines"} <= set(views["items"]["enum"])
     assert {"riepilogo", "plan", "tasks", "agenda"} <= set(views["items"]["enum"])

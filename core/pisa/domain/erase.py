@@ -38,6 +38,7 @@ CUES_TODAY = timedelta(days=2)  # pisa_cue_asks: today's cues
 WALK_RECAP_DAY = timedelta(days=2)  # walk_recaps: once a day
 MORNING_THOUGHT_DAY = timedelta(days=2)  # morning_thoughts: once a day
 ERRANDS_WEEK = timedelta(days=errands.REPEAT_DAYS)  # errands: a combination isn't suggested twice in this
+CREATE_RETRY = timedelta(days=1)  # google_pisa_event: a create's row outlives its approval's retries
 
 
 VOICE_SINCE: LiteralString = "coalesce((SELECT min(c.created_at) FROM voice_consents c), m.created_at) < %s"
@@ -87,6 +88,8 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
         Part("pisa_sent_mail", "m.sent_at < %s"),
         Part("outside_values", "m.noted_at < %s"),  # what Pisa read from their mail
         Part("mailed_invites", "m.seen_at < %s"),  # the UIDs of the invitations in it
+        # Google's prompts for a background read: its words, the call's arguments (a mail query, a thread id)
+        Part("google_prompts", "m.created_at < %s"),
         # what Pisa derived from it (v0.1.6: the owner model, the threads, the life graph); a row's children
         # cascade, a pointer to one (a task's `entity_id`) is cleared, and tasks stay
         Part("owner_identity", "m.first_seen_at < %s"),  # the addresses he writes from
@@ -167,6 +170,11 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
         Part("day_rehearsals", "m.rehearsed_at < %s"),  # "domani, provato"
         Part("plan_actuals", "m.scored_at < %s"),  # planned against actual
         Part("plan_bands", "m.computed_at < %s"),  # their band, made from their days
+        # Pisa's ledger of what it wrote in their Google Calendar (titles); the outside mark is also kept in
+        # `event_outside`, and an erased row only means an undo no longer deletes that event
+        Part("google_pisa_event", "m.created_at < %s", guard=CREATE_RETRY),
+        # when they saved Google's approval of a read, or the sync paused for one (no secret)
+        Part("google_saved_approvals", "coalesce(m.granted_at, m.paused_at, m.reminded_at) < %s"),
     ),
     # Pisa's memory: their days as episodes, their +1/-1, Pisa's guesses, the nights (their children cascade),
     # and Memoria (their standing instructions and their notes)

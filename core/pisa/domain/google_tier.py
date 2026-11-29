@@ -18,6 +18,7 @@ TIERS: tuple[str, ...] = ("unknown", "free", "free_eea_own_use", "paid")
 TALKER_TIERS: frozenset[str] = frozenset({"paid", "free_eea_own_use"})
 MODEL_TIERS: frozenset[str] = frozenset({"paid"})
 DEFAULT = "unknown"
+FREE_OWN_USE = "free_eea_own_use"
 # what Google may receive, by tier (`unknown` and `free` are both nothing)
 RANK: dict[str, int] = {"unknown": 0, "free": 0, "free_eea_own_use": 1, "paid": 2}
 # how a declaration was made, for the record: the phone's Face ID key, a device's own key, the operator's own
@@ -100,6 +101,11 @@ def _tier(settings: object) -> str:
 def talker_allowed(settings: object) -> bool:
     """Gemini Live may hear them: a paid key, or the operator's own-use declaration in the EEA, CH or UK."""
     return _tier(settings) in TALKER_TIERS
+
+
+def is_free_own_use(settings: object) -> bool:
+    """The tier is the operator's own-use declaration: Gemini Live costs nothing on it."""
+    return _tier(settings) == FREE_OWN_USE
 
 
 def models_allowed(settings: object) -> bool:

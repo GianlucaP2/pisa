@@ -74,6 +74,7 @@ class SettingsService:
         *,
         device_id: uuid.UUID,
         signed: Callable[[str], Awaitable[None]] | None = None,
+        guard_signed: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """The app's PATCH /v1/settings: `patch`, unless this is a demo server (App Store review mode), whose
         settings are its operator's (409 `connector_off`, nothing changed). Reading them still works."""
@@ -83,7 +84,7 @@ class SettingsService:
                 "This is a demo server (App Store review mode): its settings are set by its operator.",
                 "Use the settings this server already has",
             )
-        return await self.patch(patch, device_id=device_id, signed=signed)
+        return await self.patch(patch, device_id=device_id, signed=signed, guard_signed=guard_signed)
 
     async def patch(
         self,
@@ -91,12 +92,15 @@ class SettingsService:
         *,
         device_id: uuid.UUID | None = None,
         signed: Callable[[str], Awaitable[None]] | None = None,
+        guard_signed: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Merge-PATCH (objects merge, arrays and null replace), validated as a whole, under a row lock.
 
         A shorter `messages_retention` (irreversible: the prune deletes) needs their signature:
         `signed(value)` is the phone-key guard (op `messages_retention`, target the new value), checked under
-        the lock against the value it replaces. Lengthening it, or forever, needs none."""
+        the lock against the value it replaces. Lengthening it, or forever, needs none.
+        Any change of `conversation.budget_guard`, on to off or off to on, needs it too: `guard_signed(value)`
+        (op `voice_budget_guard`, target the new value), always, a fresh install with no key too."""
         if isinstance(patch, dict) and "google_ai_tier" in patch:
             raise PisaError(
                 "validation_failed",
@@ -131,6 +135,15 @@ class SettingsService:
                         "Confirm the change on the iPhone",
                     )
                 await signed(value)
+            guard_to = updated["conversation"]["budget_guard"]
+            if guard_to != current["conversation"]["budget_guard"]:
+                if guard_signed is None:
+                    raise PisaError(
+                        "biometric_required",
+                        "Changing how natural voice is held to your budget needs Face ID on the iPhone.",
+                        "Confirm the change on the iPhone",
+                    )
+                await guard_signed(guard_to)
             await conn.execute(
                 "UPDATE app_settings SET value = %s, updated_at = now() WHERE key = %s", (Jsonb(updated), KEY)
             )

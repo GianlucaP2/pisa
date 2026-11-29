@@ -78,7 +78,11 @@ def test_the_minute_s_steps_split_into_three_groups_each_once(client) -> None:  
     names = [s.name for s in worker_steps.STEPS if s.group in worker_steps.MINUTE_GROUPS]
     grouped = [n for g in worker_steps.MINUTE_GROUPS.values() for n in g]
     assert sorted(grouped) == sorted(names)  # every step in exactly one group, none invented
-    assert {s.name for s in worker_steps.STEPS} - set(names) == {"gmail", "calendar"}  # their own schedules
+    assert {s.name for s in worker_steps.STEPS} - set(names) == {
+        "gmail",
+        "calendar",
+        "gmail_reconcile",
+    }  # their own schedules
     assert all(worker_steps.job_named(rt(client), s.name) is not None for s in worker_steps.STEPS)
     assert set(worker_steps.MINUTE_GROUPS) == {"on_time", "plan", "initiative"}
     on_time = worker_steps.MINUTE_GROUPS["on_time"]

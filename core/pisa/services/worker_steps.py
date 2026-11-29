@@ -56,6 +56,8 @@ STEP_FEATURES: dict[str, str] = {
     "attend_floors": "reminders",
     "gmail": "google",
     "calendar": "google",
+    "gmail_reconcile": "google",
+    "google_approvals": "google",
 }
 
 
@@ -110,6 +112,11 @@ def _release_held(r: Runtime) -> Job:
 def _connectors(r: Runtime) -> Job:
     connectors = getattr(r, "connectors", None)
     return connectors.tick if connectors else _nothing
+
+
+def _google_approvals(r: Runtime) -> Job:
+    google = getattr(r, "google", None)  # a runtime without Google (a tool's, a test's) has nothing to tick
+    return google.prompts.tick if google else _nothing
 
 
 STEPS: tuple[Step, ...] = (
@@ -196,6 +203,13 @@ STEPS: tuple[Step, ...] = (
     # the Google syncs, each on its own schedule (not the minute's), on the process's runtime
     Step("gmail", SYNC, lambda r: r.sync_gmail_and_intake, timeout_s=110.0),
     Step("calendar", SYNC, lambda r: r.sync_calendar, timeout_s=280.0),
+    # once a day, only over Google's MCP server (`PISA_GOOGLE_TRANSPORT=mcp`, which has no change feed): the
+    # mail deleted or relabelled in Gmail. Not scheduled over REST (`workers.main.schedules`).
+    Step("gmail_reconcile", SYNC, lambda r: r.reconcile_gmail, timeout_s=280.0),
+    # Google's saved approvals for the background reads (over its MCP server): the reminder 7 days before one
+    # ends, and the paused state on the day it ends. Not Pisa's initiative: it tells the truth about the
+    # user's own approval (a stop doesn't make an ended one go on), like the approvals' lapse
+    Step("google_approvals", ON_TIME, _google_approvals),
 )
 BY_NAME = {s.name: s for s in STEPS}
 

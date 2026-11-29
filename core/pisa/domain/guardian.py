@@ -163,6 +163,16 @@ PATHS: dict[str, Path] = dict(
         _p("approval.request", "approval", "pisa", "nice", "services/approvals.py (Pisa's proposal)"),
         _p("approval.lapsing", "approval", "pisa", "nice", "services/approvals.py"),
         _p("approval.outcome", "info", "his_words", "nice", "services/approvals.py"),
+        # Google over MCP: a send's draft handed to Gmail, a saved approval's reminder, a paused sync
+        _p(
+            "google.draft_handoff",
+            "info",
+            "his_words",
+            "nice",
+            "services/actions.py (Google's prompt closed)",
+        ),
+        _p("google.approval_reminder", "info", "pisa", "clock", "services/google_prompts.py"),
+        _p("google.paused", "alert", "pisa", "nice", "services/google_prompts.py"),
         # answers to their own words or taps (logged, never held)
         _p("talk.last_words", "info", "his_words", "nice", "services/talk.py"),
         _p("profile.first_talk", "info", "his_words", "nice", "services/profile.py"),

@@ -12,6 +12,7 @@ answers 412 and nothing is overwritten; what Pisa creates or moves is tagged in 
 (`pisa` = 1, `pisa_action` = the approval's id), so Pisa can tell its changes from the user's.
 """
 
+import uuid
 from typing import Any
 from urllib.parse import quote
 
@@ -36,6 +37,14 @@ class GoogleCalendarWriter:
             return None
         body = response.json()
         return body if isinstance(body, dict) else None
+
+    async def made(self, calendar_id: str, event_id: str) -> bool:
+        """Pisa's create chose this id: an approval's id in hex (Google's own ids are never written so), the
+        one Google refuses to give a second event."""
+        try:
+            return uuid.UUID(hex=event_id).hex == event_id
+        except ValueError:
+            return False
 
     async def insert(self, calendar_id: str, body: dict[str, Any], send_updates: str) -> dict[str, Any]:
         return await self._api.send_json(
