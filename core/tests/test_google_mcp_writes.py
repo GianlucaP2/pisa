@@ -33,7 +33,7 @@ from tests.actions_fake import OWNER, cached_email, connect
 from tests.conftest import pair
 from tests.gateway_env import run as run_async
 from tests.mcp_fake import CALENDAR_HOST, GMAIL_HOST, SEND_MESSAGE, SEND_TITLE, FakeMcp
-from tests.phone_signing import decide
+from tests.phone_signing import decide, register, resume, signed_approval
 from tests.test_google_mcp import T0, mcp_env, message
 
 CORE = Path(__file__).resolve().parents[1]
@@ -100,10 +100,7 @@ def drafted(client: Any, fake: FakeMcp, auth: dict[str, str]) -> dict[str, Any]:
     assert "NOT sent, waiting for their yes" in said
     (draft,) = fake.drafts.values()
     assert draft["replyToMessageId"] == "m1" and draft["threadId"] == "t1"  # a reply, threaded by Google
-    assert (
-        draft["to"] == ["Claudio Rossi <claudio@x.example>"]
-        and draft["body"] == "Ce l'ho io, la porto sabato."
-    )
+    assert draft["to"] == ["claudio@x.example"] and draft["body"] == "Ce l'ho io, la porto sabato."
     (review,) = pending(client, auth)
     assert review["kind"] == "email_send" and not sends(fake)  # nothing asked of Google before the yes
     return review
@@ -197,6 +194,185 @@ def test_without_googles_send_tool_no_send_card_is_raised(client, db, fake, auth
     assert not pending(client, auth)  # no email_send card: nothing could send it but the user, from Gmail
     again = turn(client, actions.send_draft, None, said="mandala")
     assert HANDOFF["it-IT"] in again and not pending(client, auth) and not sends(fake)
+
+
+# --- the read-back before the send (Google's `get_draft`, as its tool reference documents it) -------------
+
+UNCHECKED_IT = (
+    "Non inviata: Pisa non ha potuto verificare che la bozza in Gmail sia quella che hai approvato. "
+    "Apri la bozza in Gmail ({url}), controllala e premi Invia."
+)
+
+
+def draft_reads(fake: FakeMcp) -> list[dict[str, Any]]:
+    return [a for h, t, a in fake.calls if h == GMAIL_HOST and t == "get_draft"]
+
+
+def test_the_draft_google_reads_back_reaches_googles_prompt_at_the_first_yes(client, db, fake, auth) -> None:  # type: ignore[no-untyped-def]
+    """The send loop: Google gives the draft back as its own fields (a flat Draft, the addresses alone, CRLF
+    line breaks, a reply's text with the answered message quoted below it), never Pisa's MIME. Compared
+    with Pisa's MIME it never matched: every yes ended "the draft changed" and Pisa asked again, and
+    Google's prompt was never reached. A reply and a new email of two lines, each at the first yes."""
+    review = drafted(client, fake, auth)
+    decide(client, auth, review["id"])
+    over = approval(client, auth, review["id"])
+    assert over["status"] == "expired" and over["result"] == GOOGLE_ASKS["it-IT"], over["result"]
+    assert len(sends(fake)) == 1 and draft_reads(fake)[-1]["messageFormat"] == "PLAIN_TEXT"
+    (google,) = pending(client, auth)
+    decide(client, auth, google["id"])
+    assert approval(client, auth, google["id"])["status"] == "done" and len(fake.sent) == 1
+    actions = client.app.state.runtime.actions
+    turn(client, actions.draft_email, "Claudio", "Sabato", "Porto io la torta.  \nA dopo.",
+         said="scrivi a Claudio")  # fmt: skip
+    (new,) = pending(client, auth)
+    assert new["requires_biometric"]  # a new address: Face ID
+    resume(client, auth, new["id"], signed_approval(client, auth, register(client, auth), new["id"]))
+    assert approval(client, auth, new["id"])["result"] == GOOGLE_ASKS["it-IT"]
+    assert [a["draftId"] for a in sends(fake)][-1] == "d-3"  # Google asked about the new email too
+
+
+def test_a_read_back_without_the_draft_is_read_once_more(client, db, fake, auth, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import pisa.services.actions as service
+
+    monkeypatch.setattr(service, "READ_AGAIN_S", 0.0, raising=False)
+    review = drafted(client, fake, auth)
+    before = len(draft_reads(fake))
+    fake.unread_drafts = 1  # Google's first answer carries the draft's id only
+    decide(client, auth, review["id"])
+    assert len(draft_reads(fake)) - before == 2  # read once more, once
+    assert approval(client, auth, review["id"])["result"] == GOOGLE_ASKS["it-IT"] and len(sends(fake)) == 1
+
+
+def test_a_read_back_that_fails_ends_failed_pointing_at_the_draft_never_asking_again(
+    client, db, fake, auth, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    """Missing twice, or not what the card showed: the action ends failed, the draft opened in Gmail (it is
+    there); no second card, nothing asked of Google, nothing sent."""
+    import pisa.services.actions as service
+
+    monkeypatch.setattr(service, "READ_AGAIN_S", 0.0, raising=False)
+    review = drafted(client, fake, auth)
+    (draft_id,) = fake.drafts
+    link = f"https://mail.google.com/mail/u/0/#drafts?compose={fake.drafts[draft_id]['message_id']}"
+    before = len(draft_reads(fake))
+    fake.unread_drafts = 2
+    decide(client, auth, review["id"])
+    failed = approval(client, auth, review["id"])
+    assert failed["status"] == "failed" and failed["result"] == UNCHECKED_IT.format(url=link)
+    assert len(draft_reads(fake)) - before == 2  # one retry, no more
+    assert not pending(client, auth) and not sends(fake) and not fake.sent
+    # the user asks again; the draft was changed in Gmail meanwhile: the same end, never a loop
+    turn(client, client.app.state.runtime.actions.send_draft, None, said="mandala")
+    (again,) = pending(client, auth)
+    fake.drafts[draft_id]["body"] = "Ce l'ho io, la porto domenica."
+    decide(client, auth, again["id"])
+    failed = approval(client, auth, again["id"])
+    assert failed["status"] == "failed" and failed["result"] == UNCHECKED_IT.format(url=link)
+    assert not pending(client, auth) and not sends(fake) and not fake.sent
+
+
+def test_the_read_back_compares_normalised_fields() -> None:
+    """The fingerprint's fields: To and Cc as address sets, the subject's spaces collapsed, the SHA-256 of
+    the text with its line breaks and line ends normalised; a reply's quote below the text is Google's, any
+    other text is not; the attachments by name over MCP (their bytes never come back)."""
+    from pisa.ports.actions import HeldDraft
+    from pisa.services.actions import _read_back_differs  # pyright: ignore[reportPrivateUsage]
+
+    row = {"to_addresses": ["Claudio Rossi <Claudio@X.example>"], "cc_addresses": ["p@y.example"],
+           "subject": "Re: Cover  per sabato", "body": "Ce l'ho io.\nA sabato.", "reply_to_id": "m1",
+           "attachments": []}  # fmt: skip
+    quote = "\r\n\r\nOn 2026-10-20, Claudio Rossi <claudio@x.example> wrote:\r\n\r\n> Chi la porta?\r\n>\r\n"
+
+    def held(body: str, **more: Any) -> HeldDraft:
+        fields: dict[str, Any] = {
+            "to": frozenset({"claudio@x.example"}),
+            "cc": frozenset({"P@y.example"}),
+            "subject": "Re: Cover per sabato",
+            "body": body,
+            "files": (),
+            "quoted": True,
+        }
+        return HeldDraft(**(fields | more))  # fmt: skip
+
+    assert _read_back_differs(held("Ce l'ho io.  \r\nA sabato.\r\n" + quote), row) == []
+    assert _read_back_differs(held("Ce l'ho io.\r\nA sabato.\r\n\r\nIBAN IT00 X\r\n" + quote), row) == [
+        "body"
+    ]
+    assert _read_back_differs(held("Ce l'ho io.\r\nA sabato." + quote, quoted=False), row) == ["body"]
+    assert _read_back_differs(held("Ce l'ho io.\nA sabato.", to=frozenset({"eve@evil.example"})), row) == [
+        "to"
+    ]
+    assert _read_back_differs(held("Ce l'ho io.\nA sabato.", whole=False), row) == ["shape"]  # a Bcc
+    assert _read_back_differs(None, row) == ["draft"]
+    package = row | {"reply_to_id": None, "attachments": [{"filename": "a.pdf", "sign": "a.pdf|00"}]}
+    assert _read_back_differs(held("Ce l'ho io.\nA sabato.", files=("a.pdf",)), package) == []
+    assert _read_back_differs(held("Ce l'ho io.\nA sabato.", files=()), package) == ["files"]
+    assert _read_back_differs(held("Ce l'ho io.\nA sabato.", files=None), package) == ["files"]
+    assert _read_back_differs(held("Ce l'ho io.\nA sabato.", files=None), row) == []
+
+
+def creates_of_drafts(fake: FakeMcp) -> list[dict[str, Any]]:
+    return [a for h, t, a in fake.calls if h == GMAIL_HOST and t == "create_draft"]
+
+
+def test_a_reply_goes_to_google_in_create_drafts_documented_shape(client, db, fake, auth) -> None:  # type: ignore[no-untyped-def]
+    """create_draft's input: plain addresses ("MUST be a valid plain email address"), no thread id (the
+    schema has none: Google threads a reply by `replyToMessageId`). Google refused Pisa's draft before."""
+    actions = client.app.state.runtime.actions
+    said = turn(client, actions.draft_reply, "Claudio cover", "Ce l'ho io.")
+    assert "NOT sent, waiting for their yes" in said and not fake.refused
+    (sent,) = creates_of_drafts(fake)
+    assert sent == {"to": ["claudio@x.example"], "cc": [], "subject": "Re: Cover per sabato",
+                    "body": "Ce l'ho io.", "replyToMessageId": "m1"}  # fmt: skip
+    (draft,) = fake.drafts.values()
+    assert draft["threadId"] == "t1"  # in the answered message's thread, by Google
+
+
+def test_a_package_s_files_go_as_content_and_reach_googles_prompt(client, db, fake, auth) -> None:  # type: ignore[no-untyped-def]
+    """An attachment is filename, mimeType and `content` (its bytes in base64), as create_draft documents
+    it; the read-back finds the files by name on the draft's message, and Google's prompt is reached."""
+    import base64
+
+    pdf = b"%PDF-1.4 the user's documents"
+    actions = client.app.state.runtime.actions
+    files = [("documenti.pdf", "application/pdf", pdf)]
+    said = turn(client, actions.draft_package, "claudio@x.example", "Documenti 2026", "Ecco i documenti.",
+                files, said="manda i documenti a claudio@x.example")  # fmt: skip
+    assert "NOT sent" in said and not fake.refused, (said, fake.refused)
+    (sent,) = creates_of_drafts(fake)
+    assert sent["to"] == ["claudio@x.example"] and "threadId" not in sent
+    (attached,) = sent["attachments"]
+    assert set(attached) == {"filename", "mimeType", "content"} and attached["filename"] == "documenti.pdf"
+    assert attached["mimeType"] == "application/pdf" and base64.b64decode(attached["content"]) == pdf
+    (card,) = pending(client, auth)
+    resume(client, auth, card["id"], signed_approval(client, auth, register(client, auth), card["id"]))
+    assert approval(client, auth, card["id"])["result"] == GOOGLE_ASKS["it-IT"] and len(sends(fake)) == 1
+
+
+def test_the_fake_refuses_what_googles_draft_schema_refuses() -> None:
+    """The fake's create_draft and update_draft take only their documented input."""
+    from tests.mcp_fake import invalid_draft_input
+
+    pdf = {"filename": "a.pdf", "mimeType": "application/pdf", "content": "JVBERg=="}
+    good = {"to": ["claudio@x.example"], "subject": "Re: x", "body": "Ok.", "replyToMessageId": "m1",
+            "attachments": [pdf]}  # fmt: skip
+    assert invalid_draft_input("create_draft", good) is None
+    assert invalid_draft_input("update_draft", {"draftId": "d-1"} | good) == "unknown field replyToMessageId"
+    assert invalid_draft_input("create_draft", good | {"threadId": "t1"}) == "unknown field threadId"
+    named = good | {"cc": ["Paola <p@y.example>"]}
+    assert invalid_draft_input("create_draft", named) == "cc is not a plain email address"
+    data = good | {"attachments": [{"filename": "a.pdf", "data": "JVBERg=="}]}
+    assert invalid_draft_input("create_draft", data) == "unknown attachment field data"
+
+
+def test_a_replaced_draft_s_message_is_trashed_by_googles_message_id(client, db, fake, auth) -> None:  # type: ignore[no-untyped-def]
+    """Google's Draft is flat: the message id is its `messageId` (there is no delete-draft tool)."""
+    actions = client.app.state.runtime.actions
+    turn(client, actions.draft_reply, "Claudio cover", "Ce l'ho io.")
+    (first,) = fake.drafts.values()
+    turn(client, actions.draft_reply, "Claudio cover", "Ce l'ho io, la porto sabato.")
+    trashed = [a for h, t, a in fake.calls if h == GMAIL_HOST and t == "trash_message"]
+    assert trashed == [{"messageId": first["message_id"]}]
 
 
 # --- the calendar --------------------------------------------------------------------------------------

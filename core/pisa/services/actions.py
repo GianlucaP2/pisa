@@ -20,6 +20,7 @@
 - Logs carry ids and kinds only: never titles, addresses or an email's text.
 """
 
+import asyncio
 import json
 import re
 import uuid
@@ -55,7 +56,7 @@ from pisa.domain.tasks import (
     title_key,
 )
 from pisa.logging import get_logger
-from pisa.ports.actions import CalendarWriter, DraftMail
+from pisa.ports.actions import CalendarWriter, DraftMail, HeldDraft
 from pisa.services import foreign
 from pisa.services.approvals import PROVIDER_PROMPT, ApprovalsService, HandedOn, Outcome
 from pisa.services.conversation import TurnState, current_turn, turn_device
@@ -94,6 +95,13 @@ CANT_SHOW = {  # {url}: where the draft opens in Gmail
     "en-US": "Not sent: Pisa can't show you Google's request here. The draft is in your Gmail ({url}): open "
     "it and press Send.",
 }
+UNCHECKED = {  # {url}: where the draft opens in Gmail; the read-back before the send failed (no new ask)
+    "it-IT": "Non inviata: Pisa non ha potuto verificare che la bozza in Gmail sia quella che hai approvato. "
+    "Apri la bozza in Gmail ({url}), controllala e premi Invia.",
+    "en-US": "Not sent: Pisa couldn't confirm that the draft in Gmail is the one you approved. Open the "
+    "draft in Gmail ({url}), check it and press Send.",
+}
+READ_AGAIN_S = 1.0  # a read-back that came back without the draft is read once more, after this
 GOOGLE_TITLE = {  # when Google's prompt has no title of its own
     "it-IT": "Google chiede: consenti a Pisa di inviare questa email?",
     "en-US": "Google asks: allow Pisa to send this email?",
@@ -1774,12 +1782,12 @@ class ActionsService:
         turn = current_turn.get()
         said = rules.addresses_said(turn.words) if turn is not None else set()
         lang = await self._owner.lang(self._pool)
+        owner = (await self._google.account_email() or "").lower()
         async with self._pool.connection() as conn:
-            picked = await _new_recipient(conn, to, said, lang)
+            picked = await _new_recipient(conn, to, said, lang, owner)
         if isinstance(picked, str):
             return picked
         name, address, outsider = picked
-        owner = (await self._google.account_email() or "").lower()
         raw = rules.new_raw(sender=owner, to=[(name, address)], subject=subject, body=body)
         mail = self._mail()
         try:
@@ -1824,8 +1832,9 @@ class ActionsService:
         turn = current_turn.get()
         said = rules.addresses_said(turn.words) if turn is not None else set()
         lang = await self._owner.lang(self._pool)
+        owner = (await self._google.account_email() or "").lower()
         async with self._pool.connection() as conn:
-            picked = await _new_recipient(conn, to, said, lang)
+            picked = await _new_recipient(conn, to, said, lang, owner)
         if isinstance(picked, str):
             return picked
         name, address, outsider = picked
@@ -1836,7 +1845,6 @@ class ActionsService:
                 f"Not drafted: the user never wrote to {address}. Ask them for the accountant's address in "
                 "their own words."
             )
-        owner = (await self._google.account_email() or "").lower()
         raw = rules.package_raw(sender=owner, to=[(name, address)], subject=subject, body=body, files=files)
         mail = self._mail()
         try:
@@ -2272,13 +2280,26 @@ class ActionsService:
                 raise PisaError("approval_decided", "That reply was already sent, or its draft is gone.", "")
             if row["version"] != payload["version"]:
                 raise changed
+            to, cc = rules.addresses(*row["to_addresses"]), rules.addresses(*row["cc_addresses"])
+            files = list(row.get("attachments") or [])
+            if rules.fingerprint([a for _, a in to], [a for _, a in cc], row["subject"], row["body"],
+                                 [str(a["sign"]) for a in files]) != payload["fingerprint"]:  # fmt: skip
+                raise changed  # the row is no longer what the approval showed
             try:
-                held = rules.parse_raw_with(await mail.get(row["gmail_draft_id"]))
+                held = await mail.get(row["gmail_draft_id"])
+                if held is None:  # Gmail's answer came without the draft: read it once more
+                    _log.info("email_draft_read_again", draft_id=payload["draft_id"])
+                    await asyncio.sleep(READ_AGAIN_S)
+                    held = await mail.get(row["gmail_draft_id"])
             except ConnectorError as exc:
                 raise _failed(exc) from None
-            if held is None or rules.fingerprint(*held) != payload["fingerprint"]:
-                _log.warning("email_draft_differs", draft_id=payload["draft_id"])
-                raise changed
+            if differs := _read_back_differs(held, row):
+                # what Gmail holds can't be confirmed: the action ends here, failed, pointing at the draft
+                # (it exists); never a new approval that would read it back the same way again
+                _log.warning("email_draft_differs", draft_id=payload["draft_id"], fields=differs)
+                lang = "en-US" if payload.get("lang") == "en-US" else "it-IT"
+                url = row.get("gmail_url") or DRAFTS_URL
+                raise PisaError("provider_error", UNCHECKED[lang].format(url=url), "")
             try:
                 if prompt is None:
                     sent_id = await mail.send(row["gmail_draft_id"])
@@ -2413,6 +2434,28 @@ def _fmt(person: tuple[str, str]) -> str:
     return formataddr(person)
 
 
+def _read_back_differs(held: HeldDraft | None, row: dict[str, Any]) -> list[str]:
+    """The fields in which the draft Gmail holds differs from the draft's row (what the approval showed),
+    compared by their fingerprints (`rules.read_back_fields`): [] when they match. "draft": the read-back
+    didn't carry it; "shape": a draft the read-back can't see whole."""
+    if held is None:
+        return ["draft"]
+    if not held.whole:
+        return ["shape"]
+    files = list(row.get("attachments") or [])
+    names = [str(a["sign"] if held.signed else a["filename"]) for a in files]
+    shown = rules.read_back_fields(
+        [a for _, a in rules.addresses(*row["to_addresses"])],
+        [a for _, a in rules.addresses(*row["cc_addresses"])],
+        row["subject"], row["body"], names if names or held.files is not None else None,
+    )  # fmt: skip
+    text = rules.own_text(held.body, row["body"], quoted=held.quoted and row.get("reply_to_id") is not None)
+    got = rules.read_back_fields(held.to, held.cc, held.subject, text, held.files)
+    if rules.read_back_fingerprint(got) == rules.read_back_fingerprint(shown):
+        return []
+    return [k for k in shown if got[k] != shown[k]]
+
+
 def _failed(exc: ConnectorError) -> PisaError:
     if exc.auth:
         return PisaError("connector_auth_failed", exc.message, "Reconnect Google in Settings → Connections")
@@ -2437,21 +2480,30 @@ def _unclear(exc: ConnectorError, lang: str, what: str) -> PisaError:
     return PisaError("provider_error", rules.word(lang, f"maybe_{what}"), "")
 
 
+# the recipient that is the user themselves: the connected Google account's own address (draft_email's `to`)
+ME = "me"
+
+
 async def _new_recipient(
-    conn: AsyncConnection, to: str, said: set[str], lang: str
+    conn: AsyncConnection, to: str, said: set[str], lang: str, mine: str
 ) -> tuple[str, str, bool] | str:
     """Who a new email goes to, and whether they are an outsider (Face ID).
-    Known: an address the user wrote to (their SENT mail's recipients) or said this turn. An address given
-    that is neither never gets a draft: it came from outside text. A name is matched as whole words
-    against the people they wrote to and those who wrote to them; several → ask; one they never wrote to is an
-    outsider. Never an empty or one-letter name ("io" is no Claudio)."""
+    Known: the user's own address (`mine`, the connected Google account's; `ME` names it), an address they
+    wrote to (their SENT mail's recipients) or said this turn. An address given that is none of these never
+    gets a draft: it came from outside text. A name is matched as whole words against the people they wrote to
+    and those who wrote to them; several → ask; one they never wrote to is an outsider. Never an empty or
+    one-letter name ("io" is no Claudio)."""
+    if to.strip() == ME:
+        if not mine:
+            return "Not drafted: Pisa doesn't know the user's own address (Google isn't connected)."
+        return "", mine, False
     rows = await (
         await conn.execute("SELECT to_addresses FROM email_messages WHERE 'SENT' = ANY(labels)")
     ).fetchall()
     wrote = rules.addresses(*(a for (people,) in rows for a in people or []))
     # the people they wrote to, durably (`email_correspondents` outlives the 90 days of messages)
     kept = await (await conn.execute("SELECT address FROM email_correspondents")).fetchall()
-    written = {a.lower() for _, a in wrote} | {str(a).lower() for (a,) in kept}
+    written = {a.lower() for _, a in wrote} | {str(a).lower() for (a,) in kept} | ({mine} if mine else set())
     found = rules.addresses(to)
     if found:
         name, address = found[0]

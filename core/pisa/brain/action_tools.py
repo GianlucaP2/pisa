@@ -199,7 +199,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         "non posso": a new email is this tool (a reply in a thread is draft_reply).
 
         Args:
-            to: an email address the user said, or the person's name as they said it.
+            to: an email address the user said, the person's name as they said it, or "me" (themselves).
             subject: a short subject in the user's language.
             text: the whole email, in the user's voice and language, ready to send.
         """

@@ -16,9 +16,11 @@ and the calendar's get, create, update and delete (no etag, no client-chosen id)
 background reads ask for approval too; `lost_answer` drops a tool's answer after it ran.
 """
 
+import base64
 import json
+import re
 from datetime import UTC, datetime, timedelta
-from email.utils import format_datetime
+from email.utils import format_datetime, getaddresses
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -116,6 +118,8 @@ class FakeMcp:
         self.raw_supported = True  # `get_thread` answers the RAW format; off: it answers it without the bytes
         # the write side
         self.drafts: dict[str, dict[str, Any]] = {}  # draft id -> its fields (+ "message_id")
+        self.refused: list[tuple[str, str]] = []  # (tool, why) of every call the input schema refused
+        self.unread_drafts = 0  # the next n `get_draft` answers carry the draft's id only
         self.sent: list[str] = []  # the draft ids Google sent
         self.sent_messages: dict[str, dict[str, Any]] = {}
         self.answers: list[dict[str, Any]] = []  # every answer to a prompt the fake received (its responses)
@@ -197,6 +201,9 @@ class FakeMcp:
             return httpx.Response(429, json={"error": {"message": "Daily limit exceeded"}})
         if name not in self.tools[host]:
             return self._reply(message, error={"code": -32602, "message": f"Unknown tool: {name}"})
+        if (wrong := invalid_draft_input(name, arguments)) is not None:  # Google's schema refuses it
+            self.refused.append((name, wrong))
+            return self._reply(message, error={"code": -32602, "message": f"Invalid params: {wrong}"})
         if "inputResponses" in self._params:
             self.answers.append(self._params["inputResponses"])
         asked = self._asks(name, arguments)
@@ -367,6 +374,8 @@ class FakeMcp:
         raise AssertionError(f"no message {message_id}")
 
     def tool_get_message(self, args: dict[str, Any]) -> dict[str, Any]:
+        if (draft := self.draft_message(str(args["messageId"]))) is not None:
+            return draft
         message = self._message(str(args["messageId"]))
         if args.get("messageFormat") == "RAW" and "sender" in message:
             return self.raw_of(message)
@@ -375,21 +384,107 @@ class FakeMcp:
         return {"id": message["id"], "threadId": message["threadId"], "labelIds": message["labelIds"]}
 
     def tool_create_draft(self, args: dict[str, Any]) -> dict[str, Any]:
+        """A Draft "with the id, threadId, and viewUrl fields populated"; a reply goes in the thread of the
+        message `replyToMessageId` names (Google threads it: the input has no thread id)."""
         self._ids += 1
         draft_id, message_id = f"d-{self._ids}", f"dm-{self._ids}"
-        self.drafts[draft_id] = dict(args) | {"message_id": message_id}
-        return {"id": draft_id, "message": {"id": message_id, "threadId": args.get("threadId")},
+        answered = args.get("replyToMessageId")
+        thread_id = self._message(str(answered))["threadId"] if answered else f"dt-{self._ids}"
+        self.drafts[draft_id] = dict(args) | {"message_id": message_id, "threadId": thread_id}
+        return {"id": draft_id, "threadId": thread_id,
                 "viewUrl": f"https://mail.google.com/mail/u/0/#drafts?compose={message_id}"}  # fmt: skip
 
     def tool_update_draft(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Merge: a non-empty field overwrites, an empty one keeps the draft's; attachments are replaced."""
         draft = self.drafts[str(args["draftId"])]
-        draft.update({k: v for k, v in args.items() if k != "draftId"})
-        return {"id": args["draftId"], "message": {"id": draft["message_id"]}}
+        draft.update({k: v for k, v in args.items() if k not in ("draftId", "attachments") and v})
+        draft["attachments"] = list(args.get("attachments") or [])
+        view = f"https://mail.google.com/mail/u/0/#drafts?compose={draft['message_id']}"
+        return {"id": args["draftId"], "threadId": draft["threadId"], "viewUrl": view}
 
     def tool_get_draft(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Google's `Draft`, flat, as the Gmail MCP server's tool reference documents it
+        (https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/get_draft, updated
+        2026-11-24): id, messageId, threadId, subject, toRecipients, ccRecipients, bccRecipients (the
+        addresses extracted from the headers), plaintextBody, htmlBody, snippet, date, labelIds, viewUrl,
+        raw. `messageFormat` (default PLAIN_TEXT) decides which are filled: MINIMAL no bodies, METADATA_ONLY
+        no subject, snippet or body, PLAIN_TEXT the plain text, FULL_CONTENT the HTML too, RAW the MIME
+        message (`raw`). No attachments on a draft (they are on its message: `get_message`). Google builds
+        the message from `create_draft`'s fields itself: CRLF line breaks, and a reply's text with the
+        answered message appended (create_draft's `replyToMessageId`: "the body and htmlBody will be
+        appended to the original message body"; quoted below the text, as Gmail quotes). `unread_drafts`
+        answers the next n reads with the draft's id only (a read-back that comes back empty)."""
         draft = self.drafts[str(args["draftId"])]
-        fields = {k: draft.get(k) for k in ("to", "cc", "subject", "body", "attachments") if draft.get(k)}
-        return {"id": args["draftId"], "message": {"id": draft["message_id"], **fields}}
+        if self.unread_drafts > 0:
+            self.unread_drafts -= 1
+            return {"id": args["draftId"]}
+        form = str(args.get("messageFormat") or "PLAIN_TEXT")
+        text = self.draft_text(draft)
+        found: dict[str, Any] = {
+            "id": args["draftId"], "messageId": draft["message_id"], "labelIds": ["DRAFT"],
+            "date": self.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "viewUrl": f"https://mail.google.com/mail/u/0/#drafts?compose={draft['message_id']}",
+        }  # fmt: skip
+        if draft.get("threadId"):
+            found["threadId"] = draft["threadId"]
+        if form == "RAW":
+            return found | {"raw": self.draft_raw(draft)}
+        for field, key in (("toRecipients", "to"), ("ccRecipients", "cc"), ("bccRecipients", "bcc")):
+            if addresses := [a for _, a in getaddresses(list(draft.get(key) or [])) if a]:
+                found[field] = addresses
+        if form != "METADATA_ONLY":
+            found |= {"subject": draft.get("subject") or "", "snippet": text[:100]}
+        if form in ("PLAIN_TEXT", "FULL_CONTENT", "MESSAGE_FORMAT_UNSPECIFIED"):
+            found["plaintextBody"] = text
+        if form == "FULL_CONTENT":
+            found["htmlBody"] = '<div dir="ltr">' + text.replace("\r\n", "<br>") + "</div>"
+        return found
+
+    def draft_text(self, draft: dict[str, Any]) -> str:
+        """The draft's plain text as Google holds it: CRLF, and for a reply the answered message quoted."""
+        text = str(draft.get("body") or "")
+        if draft.get("replyToMessageId"):
+            answered = self._message(str(draft["replyToMessageId"]))
+            quoted = "\n".join(f"> {line}".rstrip() for line in str(answered["plaintextBody"]).split("\n"))
+            text += f"\n\nOn {answered['date']}, {answered['sender']} wrote:\n\n{quoted}\n"
+        return text.replace("\r\n", "\n").replace("\n", "\r\n")
+
+    def draft_raw(self, draft: dict[str, Any]) -> str:
+        """The draft's MIME message as Google builds it (RAW): From, the headers, the text, the files."""
+        import base64
+        from email.message import EmailMessage
+
+        mime = EmailMessage()
+        mime["From"] = "owner@example.org"
+        for header, key in (("To", "to"), ("Cc", "cc"), ("Bcc", "bcc")):
+            if draft.get(key):
+                mime[header] = ", ".join(draft[key])
+        mime["Subject"] = str(draft.get("subject") or "")
+        mime["Date"] = format_datetime(self.now)
+        mime.set_content(self.draft_text(draft).replace("\r\n", "\n"))
+        for attachment in draft.get("attachments") or []:
+            kind = str(attachment.get("mimeType") or "application/octet-stream")
+            maintype, _, subtype = kind.partition("/")
+            data = str(attachment.get("content") or attachment.get("data") or "")
+            mime.add_attachment(base64.b64decode(data + "=" * (-len(data) % 4)), maintype=maintype,
+                                subtype=subtype, filename=attachment.get("filename"))  # fmt: skip
+        return base64.urlsafe_b64encode(mime.as_bytes()).decode()
+
+    def draft_message(self, message_id: str) -> dict[str, Any] | None:
+        """A draft's message for `get_message` (PLAIN_TEXT): its fields, and its files' metadata
+        (`AttachmentMetadata`: id, mimeType, filename, partId), never their bytes."""
+        for draft_id, draft in self.drafts.items():
+            if draft["message_id"] != message_id:
+                continue
+            fields = {k: v for k, v in self.tool_get_draft({"draftId": draft_id}).items() if k != "messageId"}
+            files = [
+                {"id": f"att-{n}", "mimeType": str(a.get("mimeType") or "application/octet-stream"),
+                 "filename": str(a.get("filename") or ""), "partId": str(n + 1)}
+                for n, a in enumerate(draft.get("attachments") or [])
+            ]  # fmt: skip
+            ids = [f["id"] for f in files]
+            return fields | {"id": message_id, "attachments": files, "attachmentIds": ids}
+        return None
 
     def tool_send_message(self, args: dict[str, Any]) -> dict[str, Any]:
         draft_id = str(args["draftId"])
@@ -469,6 +564,40 @@ class FakeMcp:
 
 class _NotFound(Exception):
     pass
+
+
+# The input schemas of the draft writes, as Google's Gmail MCP tool reference documents them (updated
+# 2026-11-24): https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/create_draft and
+# .../tools_list/update_draft. Each address "MUST be a valid plain email address (e.g.,
+# "user@example.com")"; an Attachment is filename, mimeType, content ("Required. The base64-encoded
+# content"), inline (and `id`, output only). No thread id: a reply is threaded by `replyToMessageId`.
+DRAFT_INPUT = {
+    "create_draft": {"to", "cc", "bcc", "subject", "body", "htmlBody", "replyToMessageId", "attachments",
+                     "includeSignature"},
+    "update_draft": {"draftId", "to", "cc", "bcc", "subject", "body", "htmlBody", "attachments"},
+}  # fmt: skip
+ATTACHMENT_INPUT = {"filename", "mimeType", "content", "inline"}
+PLAIN_ADDRESS = re.compile(r"[^\s@<>(),;:\"\[\]]+@[^\s@<>(),;:\"\[\]]+\.[^\s@<>(),;:\"\[\]]+")
+
+
+def invalid_draft_input(tool: str, arguments: dict[str, Any]) -> str | None:
+    """Why Google's schema refuses this draft write (None: it takes it)."""
+    if tool not in DRAFT_INPUT:
+        return None
+    if unknown := sorted(set(arguments) - DRAFT_INPUT[tool]):
+        return f"unknown field {unknown[0]}"
+    for key in ("to", "cc", "bcc"):
+        for address in arguments.get(key) or []:
+            if not isinstance(address, str) or not PLAIN_ADDRESS.fullmatch(address):
+                return f"{key} is not a plain email address"
+    for attachment in arguments.get("attachments") or []:
+        if unknown := sorted(set(attachment) - ATTACHMENT_INPUT):
+            return f"unknown attachment field {unknown[0]}"
+        try:
+            base64.b64decode(str(attachment["content"]), validate=True)
+        except (KeyError, ValueError):
+            return "attachment content is required, in base64"
+    return None
 
 
 def _overlaps(event: dict[str, Any], start: datetime, end: datetime) -> bool:

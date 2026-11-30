@@ -247,6 +247,25 @@ def test_a_new_email_is_a_draft_read_back_once_and_one_yes_sends_it(client, db, 
     assert [a["requires_biometric"] for a in pending(client, auth)] == [True]
 
 
+def test_a_mail_to_me_goes_to_the_connected_google_address(client, db, google, auth) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    """ "Mandami una mail": the recipient `me` is the connected Google account's own address, offered by the
+    resolver (no word of the user's is read for it); never an outsider, never refused as unknown."""
+    from tests.actions_fake import OWNER
+    from tests.test_approvals import pending, run
+
+    actions = client.app.state.runtime.actions
+    said = run(client, actions.draft_email, "me", "Dentista", "Ricordati il dentista giovedì.",
+               said="mandami una mail per ricordarmi il dentista")  # fmt: skip
+    assert "NOT sent, waiting for their yes" in said and "a new email" in said
+    (draft_id,) = google.drafts
+    assert google.raw(draft_id)["To"] == OWNER
+    (approval,) = pending(client, auth)
+    assert approval["kind"] == "email_send" and approval["requires_biometric"] is False
+    # their own address written out is known too: they never wrote to it and didn't say it this turn
+    again = run(client, actions.draft_email, OWNER.upper(), "Dentista", "Giovedì.", said="mandamela di nuovo")
+    assert "Not drafted" not in again and len(google.drafts) == 2
+
+
 def _sent_to(db: Any, *people: str) -> None:
     """A message the user sent (Gmail's SENT label) to `people`."""
     db.execute(

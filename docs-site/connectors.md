@@ -144,6 +144,23 @@ scheme, host and port followed by `/oauth/google/callback`, for example
    Maps), and give your OK to its monthly cap there: Google Maps costs money above its free allowance, so Pisa
    calls it only after that ([Connections](connections.md#the-paid-ok)).
 
+### Google over MCP
+
+Pisa reaches Gmail and Google Calendar through Google's MCP servers unless `PISA_GOOGLE_TRANSPORT` is `rest`
+([Configuration](configuration.md)). Google lets only a client made for an AI agent use them:
+
+1. In step 1, when you create the Web application client in Personal mode, tick **Use this client for an
+   AI-powered agent**.
+2. In the same project, also enable `gmailmcp.googleapis.com` and `calendarmcp.googleapis.com`: in the API
+   Library (<https://console.cloud.google.com/apis/library>), or with
+   `gcloud services enable gmailmcp.googleapis.com calendarmcp.googleapis.com --project=<your project>`.
+
+`rest` needs a client without that tick: keep your earlier client for it, or create a second one.
+
+When you change `PISA_GOOGLE_TRANSPORT` (`rest` to `mcp`, or back), Google's authorization no longer fits and
+Pisa shows Google as needing a new connection. Paste the Client ID and Client secret of the client that fits
+the new transport (Settings, Connections, Google), then tap Connect Google and sign in again.
+
 ### If Personal mode doesn't work
 
 Personal mode is the best fit: no verification, no user limit, no 7-day expiry, and only the account that

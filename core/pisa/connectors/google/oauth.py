@@ -24,7 +24,7 @@ from google.auth.transport import Request as GoogleRequest
 from google.auth.transport import Response as GoogleResponse
 from google.oauth2.credentials import Credentials
 
-from pisa.connectors.google.errors import ConnectorError, google_reason
+from pisa.connectors.google.errors import ConnectorError, google_reason, oauth_error
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 (an endpoint, not a secret)
@@ -166,14 +166,18 @@ async def exchange_server_auth_code(
         raise ConnectorError(f"Google's token service is unreachable ({exc.__class__.__name__}).") from None
     if response.status_code >= 400:
         reason = google_reason(response)
+        refused = oauth_error(response)  # the log's: Google's `error`, never its description
         if reason.startswith("invalid_grant"):
             raise ConnectorError(
                 "Google rejected the code: invalid_grant (codes are single-use and expire in minutes).",
                 response.status_code,
                 auth=True,
+                error_code=refused,
             )
         detail = reason or f"HTTP {response.status_code}"
-        raise ConnectorError(f"Google rejected the code: {detail}.", response.status_code, auth=True)
+        raise ConnectorError(
+            f"Google rejected the code: {detail}.", response.status_code, auth=True, error_code=refused
+        )
     body: Any = response.json()
     if not isinstance(body, dict) or not isinstance(body.get("access_token"), str):
         raise ConnectorError("Google answered the code exchange without an access token.")

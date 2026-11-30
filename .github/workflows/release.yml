@@ -79,6 +79,8 @@ jobs:
         with:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
+      - name: the tag is the version the server reports (core/pyproject.toml)
+        run: python3 scripts/ci/check_release_version.py "$TAG"
       - name: the image's name (lower case, as the registry requires)
         id: name
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.name }}" >> "$GITHUB_OUTPUT"

@@ -1,4 +1,8 @@
+import hashlib
 import importlib.metadata
+import json
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -23,6 +27,40 @@ def test_health_reports_the_package_version() -> None:
     ]["version"]
     assert reported == importlib.metadata.version("pisa-assistant") == in_pyproject
     assert app.version == reported
+
+
+REPO = Path(__file__).resolve().parents[2]
+CHECK = REPO / "scripts" / "ci" / "check_release_version.py"
+# the release workflows in this tree (the public export's kit becomes .github/workflows/release.yml)
+RELEASES = (
+    ".github/workflows/release.yml",
+    ".github/workflows/pisa-release-images.yml",
+    "scripts/pisa-export/kit/.github/workflows/release.yml",
+)
+
+
+def _check(tag: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
+        [sys.executable, str(CHECK), tag], capture_output=True, text=True, timeout=60, check=False
+    )
+
+
+def test_a_release_tag_must_be_the_version_health_reports() -> None:
+    """A tag made on a tree whose server reports another version (v0.1.8 on a 0.1.7 tree) stops the release
+    before an image is built."""
+    app = create_app(Settings(timezone="Europe/Rome", database_url="postgresql://nobody@127.0.0.1:1/none"))
+    reported = TestClient(app).get("/health").json()["version"]
+    assert _check(f"v{reported}").returncode == 0
+    wrong = _check("v0.0.1")
+    assert wrong.returncode == 1
+    assert f"the tag v0.0.1 is not the version the server reports ({reported}" in wrong.stderr
+    assert _check(reported).returncode == 1  # a release tag starts with v
+    workflows = [REPO / w for w in RELEASES if (REPO / w).is_file()]
+    assert workflows
+    for workflow in workflows:
+        text = workflow.read_text(encoding="utf-8")
+        step = text.index('python3 scripts/ci/check_release_version.py "$TAG"')
+        assert text.index("actions/checkout@") < step < text.index("docker/build-push-action@"), workflow.name
 
 
 def test_readyz_names_the_failing_check_when_database_is_down() -> None:
@@ -54,3 +92,22 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
     db.execute("INSERT INTO server_secrets (name, ciphertext, meta) VALUES ('apns', 'x', '{}')")
     assert TestClient(create_app(apple)).get("/readyz").json()["push"] == "on"
     assert TestClient(create_app(plain)).get("/readyz").json()["push"] == "off"  # no team id, no topic
+
+
+# the contract as published at 2.7 (the app's builds are made against it), with `info.version` (the package's
+# version, which moves with every release) blanked: the file differs from the published one in that field only
+PUBLISHED_CONTRACT_SHA256 = "e3b3a4a434f654d2d36fd2696a5ddf04708644014deeec50f26a9a294b4562e2"
+
+
+def _contract(doc: dict[str, object]) -> str:
+    return json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n"  # gen_openapi.py's form
+
+
+def test_the_contract_file_is_the_published_one_but_for_its_version() -> None:
+    text = (REPO / "protocol" / "openapi.json").read_text(encoding="utf-8")
+    doc = json.loads(text)
+    assert _contract(doc) == text  # in its generated form, so the digest below covers every byte
+    info = doc["info"]
+    assert isinstance(info, dict)
+    info["version"] = ""
+    assert hashlib.sha256(_contract(doc).encode()).hexdigest() == PUBLISHED_CONTRACT_SHA256

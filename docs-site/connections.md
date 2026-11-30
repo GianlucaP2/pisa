@@ -48,6 +48,16 @@ Store review mode the maps, web, Google account, push relay and server voices ([
 Nothing secret is ever in the answer: of a key, only its last four characters, as each provider's own endpoint
 already shows them.
 
+## Google over MCP
+
+Your Google account reaches Gmail and Google Calendar through Google's MCP servers unless
+`PISA_GOOGLE_TRANSPORT` is `rest`. Over MCP it needs an OAuth client created in Personal mode with **Use this
+client for an AI-powered agent** ticked, and `gmailmcp.googleapis.com` and `calendarmcp.googleapis.com` enabled
+in the client's project. `rest` needs a client without that tick.
+
+After a change of `PISA_GOOGLE_TRANSPORT`, Google's entry is `needs_reconnect`: paste the client that fits the
+new transport, then connect Google again. The steps are in [Connectors](connectors.md#google-over-mcp).
+
 ## The paid OK
 
 Google Maps and Tavily bill above a free allowance. Pisa never calls either one, not even to test its key and

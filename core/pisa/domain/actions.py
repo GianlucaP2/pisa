@@ -408,6 +408,50 @@ def fingerprint(
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def mail_text(text: str) -> str:
+    """A mail's plain text as the read-back compares it: Unicode NFC, every line break a LF, no spaces at a
+    line's end, no blank space around the whole."""
+    text = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
+    return "\n".join(line.rstrip() for line in text.split("\n")).strip()
+
+
+def own_text(held: str, approved: str, *, quoted: bool) -> str:
+    """The read-back's text to compare with the approved one. `quoted` (Google's MCP server appends the
+    answered message to a reply): the approved text, then the quote alone (one attribution line ending in
+    ":", then only lines that start with ">") is the approved text. Anything else after it is kept, so it
+    never matches."""
+    text, mine = mail_text(held), mail_text(approved)
+    if not quoted or not text.startswith(mine + "\n"):
+        return text
+    rest = [line for line in text[len(mine) :].split("\n") if line.strip()]
+    if rest and rest[0].endswith(":") and all(line.startswith(">") for line in rest[1:]):
+        return mine
+    return text
+
+
+def read_back_fields(
+    to: list[str] | set[str] | frozenset[str],
+    cc: list[str] | set[str] | frozenset[str],
+    subject: str,
+    body: str,
+    files: list[str] | tuple[str, ...] | None,
+) -> dict[str, Any]:
+    """What the read-back before a send compares, normalised: the To and Cc addresses as sets (lower case),
+    the subject with its spaces collapsed, the SHA-256 of the text (`mail_text`), and the attachments sorted
+    (their `attachment_sign`s or names; None: not read)."""
+    return {
+        "to": sorted({a.strip().lower() for a in to}),
+        "cc": sorted({a.strip().lower() for a in cc}),
+        "subject": " ".join(subject.split()),
+        "body": hashlib.sha256(mail_text(body).encode()).hexdigest(),
+        "files": None if files is None else sorted(" ".join(f.split()) for f in files),
+    }
+
+
+def read_back_fingerprint(fields: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def reply_subject(subject: str) -> str:
     return subject if subject.lower().startswith(("re:", "r:")) else f"Re: {subject}".strip()
 

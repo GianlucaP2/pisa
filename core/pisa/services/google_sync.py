@@ -91,7 +91,8 @@ async def _record_failure(
         return
     async with pool.connection() as conn:
         if isinstance(exc, ConnectorError) and exc.auth:
-            await google.mark_reconnect(conn, exc.message)  # syncing pauses until the user reconnects
+            # syncing pauses until the user reconnects
+            await google.mark_reconnect(conn, exc.message, code=exc.error_code)
         else:
             await google.record_status(conn, source, error=exc.message)
 

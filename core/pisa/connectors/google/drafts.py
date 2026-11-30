@@ -17,7 +17,8 @@ from urllib.parse import quote
 
 from pisa.connectors.google.api import GMAIL_BASE, GoogleApi
 from pisa.connectors.google.errors import ConnectorError
-from pisa.ports.actions import MessageHeaders
+from pisa.domain.actions import parse_raw_with
+from pisa.ports.actions import HeldDraft, MessageHeaders
 
 BASE = GMAIL_BASE
 _HEADERS = ("Message-ID", "References", "Subject", "From", "To", "Cc", "Reply-To")
@@ -94,12 +95,17 @@ class GmailDrafts:
         body = await self._api.json(f"{BASE}/messages/{quote(message_id, safe='')}", params)
         return "SENT" in (body.get("labelIds") or [])
 
-    async def get(self, draft_id: str) -> str:
+    async def get(self, draft_id: str) -> HeldDraft | None:
+        """The draft's RFC 5322 bytes, Pisa's own (`parse_raw_with`: any other shape is not whole)."""
         body = await self._api.json(f"{BASE}/drafts/{quote(draft_id, safe='')}", {"format": "raw"})
         raw = (body.get("message") or {}).get("raw")
         if not raw:
-            raise ConnectorError("Gmail returned the draft without its message.")
-        return str(raw)
+            return None
+        held = parse_raw_with(str(raw))
+        if held is None:
+            return HeldDraft(frozenset(), frozenset(), "", "", None, signed=True, whole=False)
+        to, cc, subject, text, signs = held
+        return HeldDraft(frozenset(to), frozenset(cc), subject, text, tuple(signs), signed=True)
 
     async def delete(self, draft_id: str) -> None:
         response = await self._api.request("DELETE", f"{BASE}/drafts/{quote(draft_id, safe='')}")

@@ -7,6 +7,23 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.9
+
+- Sending over Google's MCP servers reaches Google's own approval at your first yes. Pisa now checks the draft Gmail
+  holds by Google's own fields (the recipients, the subject and the text, without the quote Gmail adds to a reply),
+  reads it once more if it comes back empty, and otherwise stops: "Not sent: Pisa couldn't confirm that the draft in
+  Gmail is the one you approved. Open the draft in Gmail, check it and press Send." It never asks you again in a
+  loop. Drafts go to Google in the shape it documents (plain addresses, attachments as their content), so a file you
+  attach reaches the mail, and a replaced draft's message is moved to the bin.
+- Changing `PISA_GOOGLE_TRANSPORT`, or a Google client or project that the MCP servers refuse (no agent tick, the API
+  not enabled), now shows "Connect Google again" at once instead of retrying.
+- Google's failures are logged by their codes only (`error`, `reason`, `status`), never Google's sentences.
+- `/health` reports the running version (0.1.9). The contract is still 2.7: `protocol/openapi.json` changes only in
+  `info.version`. A release tag that differs from the version the server reports fails the release.
+- Chat can write a mail to you: "me" is the address of the Google account you connected.
+- Docs: "Google over MCP" in Connections and Connectors (the agent client, `gmailmcp.googleapis.com` and
+  `calendarmcp.googleapis.com`, and connecting again after a transport switch).
+
 ### 0.1.8
 
 - Turning natural voice's half-budget guard (`conversation.budget_guard`) off or back on is now signed by the phone

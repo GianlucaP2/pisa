@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 import httpx
 from psycopg import AsyncConnection, sql
+from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from pisa.connectors.google import oauth
@@ -27,10 +28,10 @@ from pisa.connectors.google.calendar_mcp import McpCalendarSource, McpCalendarWr
 from pisa.connectors.google.calendar_write import GoogleCalendarWriter
 from pisa.connectors.google.drafts import GmailDrafts
 from pisa.connectors.google.drafts_mcp import McpDrafts
-from pisa.connectors.google.errors import AttachmentWithheld, ConnectorError
+from pisa.connectors.google.errors import AttachmentWithheld, ConnectorError, log_code
 from pisa.connectors.google.gmail import GmailSource
 from pisa.connectors.google.gmail_mcp import RAW_MAX_BYTES, McpGmailSource
-from pisa.connectors.google.mcp import CALENDAR_ENDPOINT, GMAIL_ENDPOINT, McpClient
+from pisa.connectors.google.mcp import CALENDAR_ENDPOINT, GMAIL_ENDPOINT, RECONNECT, McpClient
 from pisa.connectors.google.mcp_budget import McpBudget, Product
 from pisa.domain.connectors import FAILURES_BEFORE_ERROR
 from pisa.domain.errors import PisaError
@@ -53,6 +54,9 @@ BAD_CLIENT = (
 )
 EXPIRED = "Google access expired (the app is in Testing mode): reconnect Google in Settings → Connections."
 _TOKEN_MARGIN = timedelta(seconds=60)
+# app_settings: the transport ("rest" | "mcp") the connected account's grant was made for. Each needs its own
+# OAuth client (an agent's for MCP), so a grant made for one transport is not used over the other.
+TRANSPORT_KEY = "google_connected_transport"
 _log = get_logger("pisa.google")
 
 _SCOPE_NAMES = {
@@ -258,14 +262,15 @@ class GoogleService:
             ).format(mine=mine, other=other)
             await conn.execute(query, (FAILURES_BEFORE_ERROR, FAILURES_BEFORE_ERROR, CONNECTOR))
 
-    async def mark_reconnect(self, conn: AsyncConnection, message: str) -> None:
-        """Google no longer accepts Pisa's authorization: show why, and pause syncing until a reconnect."""
+    async def mark_reconnect(self, conn: AsyncConnection, message: str, *, code: str | None = None) -> None:
+        """Google no longer accepts Pisa's authorization: show why, and pause syncing until a reconnect. The
+        log carries only `code` (Google's error code, or ours), never the message's words."""
         await conn.execute(
             "UPDATE connector_accounts SET status = 'error', message = %s, needs_reconnect = true, "
             "access_token_enc = NULL, access_expires_at = NULL WHERE connector = %s",
             (message, CONNECTOR),
         )
-        _log.warning("google_needs_reconnect", cause=message)
+        _log.warning("google_needs_reconnect", code=log_code(code))
 
     # --- credentials and connecting -----------------------------------------------------------------------
 
@@ -469,7 +474,7 @@ class GoogleService:
                 code_verifier=code_verifier,
             )
         except ConnectorError as exc:
-            _log.warning("google_code_rejected", status=exc.status)
+            _log.warning("google_code_rejected", status=exc.status, error=exc.error_code)
             if "invalid_client" in exc.message:
                 raise PisaError(
                     "connector_auth_failed",
@@ -548,6 +553,11 @@ class GoogleService:
                     now,
                 ),
             )
+            await conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE "
+                "SET value = EXCLUDED.value, updated_at = now()",
+                (TRANSPORT_KEY, Jsonb(self.transport)),
+            )  # the grant is this transport's
         _log.info("google_connected")
         if self.on_connected is not None:
             self.on_connected()
@@ -593,6 +603,9 @@ class GoogleService:
             refresh_enc, access_enc, expires_at, needs_reconnect = row
             if needs_reconnect:
                 raise ConnectorError(EXPIRED, auth=True)
+            if await self._transport_switched(conn):
+                await self.mark_reconnect(conn, RECONNECT, code="transport_switched")
+                raise ConnectorError(RECONNECT, auth=True)
             if (
                 not force_refresh
                 and access_enc is not None
@@ -626,6 +639,24 @@ class GoogleService:
                 (self._keys.seal(tokens.access_token), now + timedelta(seconds=tokens.expires_in), CONNECTOR),
             )
         return tokens.access_token
+
+    async def _transport_switched(self, conn: AsyncConnection) -> bool:
+        """The account's grant was made for the other transport (rest <-> mcp): it is not used, and no call
+        is made with it. A grant from before the transport was kept is taken as this transport's."""
+        row = await (
+            await conn.execute("SELECT value FROM app_settings WHERE key = %s", (TRANSPORT_KEY,))
+        ).fetchone()
+        if row is None:
+            await conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+                (TRANSPORT_KEY, Jsonb(self.transport)),
+            )
+            return False
+        if row[0] != self.transport:
+            kept = row[0] if row[0] in ("rest", "mcp") else "other"
+            _log.warning("google_transport_switched", connected=kept, running=self.transport)
+            return True
+        return False
 
     def api(self, service: str) -> GoogleApi:
         return GoogleApi(self._http, self.access_token, service=service)

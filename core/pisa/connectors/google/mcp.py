@@ -30,6 +30,7 @@ from pisa.connectors.google.api import TokenProvider
 from pisa.connectors.google.errors import (
     RATE_LIMIT_WAITS_S,
     ConnectorError,
+    api_error_codes,
     google_reason,
     rate_limited,
     retry_wait,
@@ -37,6 +38,7 @@ from pisa.connectors.google.errors import (
 )
 from pisa.connectors.google.mcp_budget import McpBudget
 from pisa.failures import external_failure
+from pisa.logging import get_logger
 
 GMAIL_ENDPOINT = "https://gmailmcp.googleapis.com/mcp/v1"
 CALENDAR_ENDPOINT = "https://calendarmcp.googleapis.com/mcp/v1"
@@ -56,6 +58,12 @@ READ_TOOLS: frozenset[str] = frozenset({
 })  # fmt: skip
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024  # any reply larger than this is refused before it is parsed
 TOOLS_PAGES_MAX = 10  # `tools/list` pages: a cursor that never ends stops here
+# Google's refusal of the client itself (an OAuth client not marked for an agent, the MCP API not enabled in
+# its project, a token without the scope): the user connects again, no call is retried. A 403 is one unless
+# it is a limit; a 400 is one only by these codes (any other 400 is a failed call).
+_REFUSED_STATUSES = frozenset({"PERMISSION_DENIED", "FAILED_PRECONDITION", "UNAUTHENTICATED"})
+_REFUSED_REASONS = frozenset({"SERVICE_DISABLED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "CONSUMER_INVALID"})
+_log = get_logger("pisa.google_mcp")
 
 
 @dataclass(frozen=True)
@@ -330,8 +338,14 @@ class McpClient:
             self._session = None  # the server forgot it: open one again, then the same call
             await self._ensure()
             response = await self._post(message, force=False, session=session, limit=cap)
-        if response.status_code == 403 and _agentic(google_reason(response)):
-            raise ConnectorError(RECONNECT, 403, auth=True)
+        if response.status_code in (400, 403):
+            reason, error_status = api_error_codes(response)  # Google's codes; its message is never logged
+            _log.warning(
+                "google_mcp_refused", service=self._log_name, status=response.status_code, reason=reason,
+                error_status=error_status,
+            )  # fmt: skip
+            if _client_refused(response, reason, error_status):
+                raise ConnectorError(RECONNECT, response.status_code, auth=True)
         if response.status_code >= 400:
             raise status_error(response, self._service, reason=False)
         return response
@@ -388,6 +402,15 @@ class McpClient:
             )
         result = reply.get("result")
         return result if isinstance(result, dict) else {}
+
+
+def _client_refused(response: httpx.Response, reason: str | None, error_status: str | None) -> bool:
+    """Google refused Pisa's OAuth client or its project, not this one call (see `_REFUSED_STATUSES`)."""
+    if response.status_code == 403:
+        return not rate_limited(response)
+    return (
+        error_status in _REFUSED_STATUSES or reason in _REFUSED_REASONS or _agentic(google_reason(response))
+    )
 
 
 def _agentic(text: str) -> bool:

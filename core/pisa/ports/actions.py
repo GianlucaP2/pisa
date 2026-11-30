@@ -19,6 +19,24 @@ class MessageHeaders:
     reply_to: str
 
 
+@dataclass(frozen=True)
+class HeldDraft:
+    """A draft as the provider shows it now, read back before a send: its fields as the provider gives them.
+    `files`: each attachment's `attachment_sign` when the provider gives the bytes (`signed`), else its name;
+    None when they were not read. `whole`: False for a draft the read-back can't see whole (a Bcc, an HTML
+    part...), which never matches. `quoted`: the provider appends the answered message below a reply's text
+    (Google's MCP server)."""
+
+    to: frozenset[str]
+    cc: frozenset[str]
+    subject: str
+    body: str
+    files: tuple[str, ...] | None
+    signed: bool = False
+    whole: bool = True
+    quoted: bool = False
+
+
 class CalendarWriter(Protocol):
     async def event(self, calendar_id: str, event_id: str) -> dict[str, Any] | None:
         """The event as Google has it (organizer, attendees, start, end…); None when gone."""
@@ -84,8 +102,8 @@ class DraftMail(Protocol):
         """The read-back: the provider holds this message as sent."""
         ...
 
-    async def get(self, draft_id: str) -> str:
-        """The draft as Gmail holds it now: base64url RFC 5322."""
+    async def get(self, draft_id: str) -> HeldDraft | None:
+        """The draft as Gmail holds it now; None when Gmail's answer doesn't carry the draft."""
         ...
 
     async def delete(self, draft_id: str) -> None:
