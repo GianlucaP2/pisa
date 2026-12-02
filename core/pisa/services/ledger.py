@@ -79,7 +79,7 @@ _TYPE_BY_TOOL = {
 class Undoers(Protocol):
     """The existing Undo paths the ledger runs."""
 
-    async def approval(self, approval_id: str) -> object: ...
+    async def approval(self, approval_id: str, device: uuid.UUID | None) -> object: ...
     async def done_task(self, task_id: str) -> object: ...
     async def done_event(self, event_id: str) -> object: ...
     async def bulk(self, bulk_id: str) -> object: ...
@@ -351,8 +351,9 @@ class LedgerService:
             raise _not_found()
         return lines[0]
 
-    async def undo(self, line_id: str) -> dict[str, Any]:
-        """RAIL: only the item's own Undo, only while it lasts (409 `undo_expired` otherwise)."""
+    async def undo(self, line_id: str, *, device: uuid.UUID | None) -> dict[str, Any]:
+        """RAIL: only the item's own Undo, only while it lasts (409 `undo_expired` otherwise). `device`: the
+        device that asks, for an approval's undo (SG-7)."""
         prefix, _, key = line_id.partition(":")
         try:
             uuid.UUID(key)
@@ -389,7 +390,7 @@ class LedgerService:
                 elif tool == "autonomy_level":
                     await self._autonomy.lower(ref.split(":")[0], await self._owner.lang(conn))
                 else:
-                    await self._undo.approval(ref)
+                    await self._undo.approval(ref, device)
         _log.info("ledger_undone", kind=line["kind"])
         return self._wire(await self.find(line_id))
 
@@ -489,7 +490,7 @@ class LedgerService:
             await conn.execute(
                 "SELECT (SELECT count(*) FROM approvals WHERE status = 'done' AND executed_at >= %s "
                 "AND executed_at < %s AND origin <> 'words' AND kind <> 'email_send' AND undone_at IS NULL "
-                "AND decided_auth IN ('tap', 'voice', 'biometric', 'words')), "
+                "AND decided_auth IN ('tap', 'voice', 'signed', 'words')), "
                 "(SELECT count(*) FROM tasks t WHERE t.status = 'done' AND t.updated_at >= %s "
                 "AND t.updated_at < %s AND (t.source_kind IN ('email', 'calendar') OR EXISTS ("
                 "SELECT 1 FROM pisa_decisions d WHERE d.ref = t.id::text AND d.move IN ('act', 'propose') "

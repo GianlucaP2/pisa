@@ -513,8 +513,8 @@ def test_attachments_are_never_read_and_the_pdf_names_are_still_stored(db, secre
 
     assert run(go) is None  # the server has no attachment tool: the bills' reader sees "gone"
     assert db.execute("SELECT email_id, part_id, filename, mime FROM email_attachments").fetchall() == [
-        ("m-bill", "ANGjdJ-1", "fattura-ottobre.pdf", "application/pdf")
-    ]  # the picture is not a bill
+        ("m-bill", "1", "fattura-ottobre.pdf", "application/pdf")
+    ]  # by Google's `partId` (the body is part "0"); the picture is not a bill
     assert [t for _, t, _ in fake.calls if "attach" in t] == []
 
 
@@ -736,7 +736,7 @@ def test_a_synced_mailbox_with_large_attachments_downloads_none_of_them(db, secr
     )  # internalDate: the time of day, from the fields
     assert db.execute(
         "SELECT part_id, filename, size FROM email_attachments WHERE email_id = 'm-big1'"
-    ).fetchall() == [("1", "scan1.pdf", len(BIG))]  # named by the metadata
+    ).fetchall() == [("1", "scan1.pdf", 0)]  # named by the metadata; Google's AttachmentMetadata has no size
 
 
 def test_a_reply_larger_than_the_cap_is_refused_before_it_is_parsed() -> None:
@@ -797,8 +797,8 @@ def test_the_raw_fetch_of_a_task_mail_is_capped_and_refused_above_it() -> None:
         client, http = client_for(fake)
         async with http:
             source = McpGmailSource(client, zone=ROME, raw_max_bytes=1024 * 1024)  # 1 MB
-            assert await source.fetch_attachment("m-small", "0.1") == small
-            return await source.fetch_attachment("m-big", "0.1")
+            assert await source.fetch_attachment("m-small", "1") == small  # Google's partId, as stored
+            return await source.fetch_attachment("m-big", "1")
 
     with pytest.raises(ConnectorError) as raised:
         run(go)

@@ -9,7 +9,12 @@
   one yes), `held` (from outside text, or not in the user's words: one yes). `superseded`: an email's
   approval replaced by the read-back of a newer version.
 - **Biometric**: an approval that `requires_biometric` (an email to someone outside the thread) is approved
-  only with `auth` = biometric (Face ID).
+  only with `auth` = biometric (signed).
+- **One yes, then act** (contract 2.8): the approval's digest of its action is its `latch`: a second ask
+  for the same action gets this approval's state, never a second question or a second run. An approved action
+  ends `done`, `failed` with a code (`FAILURE_CODES`), or `handed_over` (the user finishes it in the
+  provider's own app). A failure that proves nothing happened (`RETRYABLE`) may run once more on the same
+  yes (Retry) while the approval is unexpired; `outcome_unknown` is read back, never run again.
 """
 
 import hashlib
@@ -23,8 +28,15 @@ from pisa.domain.tools import TOOLS
 
 Kind = ApprovalKind
 Status = Literal["pending", "approved", "rejected", "expired", "done", "failed", "superseded"]
-Auth = Literal["tap", "voice", "biometric", "words", "autonomy:tell", "autonomy:silent"]
+Auth = Literal["tap", "voice", "signed", "words", "autonomy:tell", "autonomy:silent"]
 Origin = Literal["words", "proposal", "held"]
+EndState = Literal["done", "failed", "handed_over"]
+# why an approved action failed: `not_done` (the provider refused it: nothing happened), `auth` (Google's
+# authorization lapsed: nothing happened), `changed` (it changed after the yes: nothing happened, and the same
+# yes can't run it), `outcome_unknown` (nothing proves it didn't happen)
+FailureCode = Literal["not_done", "auth", "changed", "outcome_unknown"]
+FAILURE_CODES: tuple[FailureCode, ...] = get_args(FailureCode)
+RETRYABLE: frozenset[str] = frozenset({"not_done", "auth"})  # proven: nothing happened
 
 KINDS: tuple[Kind, ...] = get_args(Kind)
 EXPIRES_AFTER = timedelta(minutes=10)
@@ -76,9 +88,12 @@ SUPERSEDED_RESULT = "Replaced by a newer version of the email."
 WIRE_UNDO_MINUTES_MAX = 60
 
 
-def view(row: dict[str, Any], now: datetime, timezone: str) -> dict[str, Any]:
+def view(
+    row: dict[str, Any], now: datetime, timezone: str, draft: tuple[str, str | None] | None = None
+) -> dict[str, Any]:
     """The approval as the API and the app see it, times in the user's zone. A pending one past
-    its time reads `expired` even before the minute's sweep marks it."""
+    its time reads `expired` even before the minute's sweep marks it. `draft`: an email's draft, as
+    (its id, where it opens in Gmail); none for every other approval."""
     tz = ZoneInfo(timezone)
     status = row["status"]
     if status == "pending" and row["expires_at"] <= now:
@@ -103,7 +118,64 @@ def view(row: dict[str, Any], now: datetime, timezone: str) -> dict[str, Any]:
         "origin": row.get("origin", "proposal"),
         "tier": row.get("tier", 1),
         "verified": row.get("verified"),
+        "draft_ref": draft[0] if draft else None,
+        "gmail_url": draft[1] if draft else None,
+        "end_state": row.get("end_state"),
+        "failure_code": row.get("failure_code"),
+        "retry_available": retry_available(row, now),
+        "latched": latched(row),
     }
+
+
+def failure_code(code: str, unclear: bool) -> FailureCode:
+    """An executor's refusal (its `PisaError` code) as the approval's failure code; `unclear`: nothing proves
+    the call didn't happen."""
+    if unclear:
+        return "outcome_unknown"
+    if code == "connector_auth_failed":
+        return "auth"
+    if code in ("plan_changed", "approval_decided", "approval_changed"):
+        return "changed"
+    return "not_done"
+
+
+def retry_available(row: dict[str, Any], now: datetime) -> bool:
+    """One Retry, with the yes already given: a failure that proves nothing happened, not retried yet, and
+    the approval still unexpired."""
+    return (
+        row.get("end_state") == "failed"
+        and row.get("failure_code") in RETRYABLE
+        and row.get("retried_at") is None
+        and row["expires_at"] > now
+    )
+
+
+# an approval's own bookkeeping in its payload, never part of the act it asks: its id, the words and the line
+# of the turn that asked (a correction cites them), and a new event's id and tags (made from the approval's
+# id)
+LATCH_EXCLUDED = frozenset({"approval_id", "owner_words", "said", "heard"})
+
+
+def act_of(payload: dict[str, Any]) -> dict[str, Any]:
+    """The payload as the act it asks, for the latch: the same act asked again is the same, whichever approval
+    asked it."""
+    act = {k: v for k, v in payload.items() if k not in LATCH_EXCLUDED}
+    if isinstance(act.get("body"), dict):
+        act["body"] = {k: v for k, v in act["body"].items() if k not in ("id", "extendedProperties")}
+    return act
+
+
+def outward(payload: dict[str, Any]) -> bool:
+    """A calendar change Google tells other people about (`send_updates` other than "none": it emails the
+    attendees): an act to third parties, so always one card in class `send`, never run on words alone
+    (SG-6)."""
+    return str(payload.get("send_updates") or "none") != "none"
+
+
+def latched(row: dict[str, Any]) -> bool:
+    """The user's yes was given for this action: a second ask for it gets this approval, and its tools can
+    only run it (Retry) or report it."""
+    return row["status"] in ("approved", "done", "failed") or row.get("end_state") is not None
 
 
 def action_done(row: dict[str, Any], now: datetime, timezone: str) -> dict[str, Any]:
@@ -154,7 +226,8 @@ def lapsing(summary: str, lang: str) -> str:
     return _LAPSING.get(lang, _LAPSING["en-US"]).format(summary=summary.strip().rstrip("?.!")[:200])
 
 
-# --- a Face ID approval, signed by the phone's key (protocol/README.md) ------------------------------------
+# --- a signed approval, by a key the signing policy accepts (protocol/README.md)
+# ------------------------------------
 
 DIGEST_HEADER = "pisa-approval-digest/1"
 # Server bookkeeping a payload may gain after the challenge, never part of what is approved: `heard`

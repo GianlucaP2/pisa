@@ -44,7 +44,7 @@ def test_get_server_is_contract_2_s_discovery_without_auth_and_the_same_install_
     doc = first.json()
     assert discovery_problems(doc) == [] and delta_body_errors("get", "/v1/server", "200", doc) == []
     assert doc["product"] == "pisa" and doc["contract"] == {
-        "versions": ["2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7"]
+        "versions": ["2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8"]
     }
     ids = {f["id"] for f in doc["features"]}
     assert {"stop", "approvals.signed"} <= ids and "coder" not in ids

@@ -88,7 +88,7 @@ ShowPlaces = Callable[[dict[str, Any], str, str], Awaitable[str]]
 ShowSheet = Callable[[dict[str, Any], str, str], Awaitable[str]]
 """Show a `sheet` (data, focus, purpose): the device's status."""
 SaveMenu = Callable[[str, str, list[str]], Awaitable[None]]
-"""Keep a menu Pisa read this turn: (place id, page url, dishes)."""
+"""Keep a menu pisa read this turn: (place id, page url, dishes)."""
 
 
 SOURCES_MAX = 6  # links on a `sources` card
@@ -221,7 +221,7 @@ class ResearchTurn:
         if self.calls >= CEILING_CALLS or elapsed >= CEILING_SECONDS:
             self.stopped = "ceiling"
             return (
-                f"Pisa's safety ceiling for one turn is reached ({self.calls} calls, {elapsed:.0f} s). {STOP}"
+                f"pisa's safety ceiling for one turn is reached ({self.calls} calls, {elapsed:.0f} s). {STOP}"
             )
         return None
 

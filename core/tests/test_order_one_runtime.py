@@ -12,7 +12,18 @@ from tests.replay.scenarios import SCENARIOS
 from tests.test_replay import _play
 
 # ends on their "sì" to two moves; the next one plays the same day with its own two events
-_YES = next(s for s in SCENARIOS if s["id"] == "b5-16-haiku-s-va-bene-si-o-no")
+_TWO = next(s for s in SCENARIOS if s["id"] == "b5-16-haiku-s-va-bene-si-o-no")
+# one yes, then act (D-166): only the one card waiting is decided by a yes, so the scenario proposes one move
+# (the call's) and its "sì" applies it; two cards would decide neither
+_YES = {
+    **_TWO,
+    "id": "b5-16-one-card-one-yes",
+    "script": [
+        [_TWO["script"][0][0], [_TWO["script"][0][1][0]], "Sposto la call con Anna alle 16 e avviso Anna."],
+        None,
+    ],
+    "expect": {"events": [("call con anna", _TWO["now"][:10] + "T16:00")], "pending": 0},
+}
 _NEXT = next(s for s in SCENARIOS if s["id"] == "b5-q2-16-haiku-s-ti-sposto-cosi")
 
 

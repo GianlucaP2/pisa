@@ -340,7 +340,7 @@ def test_undo_removes_the_whole_option(db, secrets_key, trip_day) -> None:  # ty
         there = next(o for o in got["options"] if "Sambalaya" in o["summary"])
         await service.apply(got["options_id"], there["id"])
         made = await service.adjustments()
-        return made, await service.undo(made[-1]["id"])  # the second row of the two
+        return made, await service.undo(made[-1]["id"], device=None)  # the second row of the two
 
     made, undone = with_options(db, secrets_key, go, fake=sambalaya(), keys=("apple",))
     assert [a["action"] for a in made] == ["move", "replace_place"]

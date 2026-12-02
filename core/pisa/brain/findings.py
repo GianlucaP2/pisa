@@ -415,7 +415,7 @@ def compose(
         quotes = [f"{c['host']} {w['says']}: «{c['quote']}»" for c in r["cited_by"] if c["quote"]][:3]
         if quotes:
             blocks.append({"type": "list", "items": [_cell(q, 200) for q in quotes]})
-    data: dict[str, Any] = {"title": _cell(title, 120) or "Pisa", "blocks": blocks[:SHEET_BLOCKS]}
+    data: dict[str, Any] = {"title": _cell(title, 120) or "pisa", "blocks": blocks[:SHEET_BLOCKS]}
     if excluded:  # the sheet's field beside the findings block;
         # a phone without `findings` gets its "Esclusi" section from `visual.answers_for_phone`
         data["excluded"] = excluded_items(excluded)
@@ -528,7 +528,7 @@ def digest(found: dict[str, Any], place: str | None = None) -> str:
             f"{k} {r[k]}" for k in ("walk", "rating", "open", "price") if r.get(k)
         ]
         if r["place_id"] == found.get("pick"):
-            bits.append("Pisa's pick")
+            bits.append("pisa's pick")
         lines.append("- " + ", ".join(bits))
         for x in r.get("recognition") or []:  # the award, from the guide's own page
             lines.append(f"  recognition: {recognition_rules.chip(x)} ({x['url']})")
@@ -538,7 +538,7 @@ def digest(found: dict[str, Any], place: str | None = None) -> str:
                 f"  {c['need']}: {state}, {c['why']}" + (f" ({c['source']})" if c.get("source") else "")
             )
         if r.get("why"):
-            lines.append(f"  why Pisa picked it: {r['why']}")
+            lines.append(f"  why pisa picked it: {r['why']}")
         for c in r.get("cited_by", []):
             lines.append(
                 f"  cited by {c['host']} ({c['url']})" + (f": «{c['quote']}»" if c.get("quote") else "")

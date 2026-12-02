@@ -1,4 +1,4 @@
-"""Abilities unlocked. When earned autonomy promotes a type (Q's table: their Face ID
+"""Abilities unlocked. When earned autonomy promotes a type (Q's table: their signed yes
 or their yes to Pisa's Sunday proposal), the change is announced **once**, as a small ceremony in the next
 Sunday card, with the way back. Never by voice in the middle of a talk (no notice, no push of its own). Pure
 rules.

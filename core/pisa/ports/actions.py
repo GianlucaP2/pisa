@@ -152,9 +152,13 @@ class ActionsData(Protocol):
         proposed: list[str] | None = None,
         spoken: bool = True,
     ) -> str | None:
-        """The user's short yes or no to the approval Pisa asked in their previous turn (`asked`), or
-        their marked "no, alle 9" to a time Pisa just echoed (`acted`: what that turn changed):
-        what Pisa says, or None when the words aren't an answer."""
+        """The user's own short yes or no to the one approval waiting (`asked`: every one waiting for the
+        device; with several, none is decided), or their marked "no, alle 9" to a time Pisa just echoed
+        (`acted`: what that turn changed): what Pisa says, or None when the words aren't an answer."""
+        ...
+
+    async def pending(self, device_id: Any) -> list[str]:
+        """The approvals waiting for this device's yes now (their ids, oldest first)."""
         ...
 
     async def waiting(self, device_id: Any) -> list[dict[str, Any]]:
@@ -171,8 +175,8 @@ class ActionsData(Protocol):
         ...
 
     async def bundle(self, device_id: Any, asked: list[str], reply: str, spoken: bool = True) -> list[str]:
-        """Of the approvals a turn asked, those its reply's one question names (one yes runs
-        them)."""
+        """Of the approvals a turn made, those still waiting: their cards are the question its reply ends on
+        (stamped read out when said aloud; an email's marked heard when the reply said its whole text)."""
         ...
 
     async def undo_last_change(self) -> str:

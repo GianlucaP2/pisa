@@ -6,11 +6,11 @@ metadata:
   pisa.title: "Domani\", \"oggi\" and \"stanotte\" after midnight"
   pisa.tools: "create_event, move_event"
   pisa.pin: "night"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
 **What matters**: the day the user means, not the calendar date.
 
-**How Pisa does it**
+**How pisa does it**
 - Before 05:00 someone who hasn't slept means by "domani" the day that is starting (at 02:38 on Friday,
   "domani" = Friday), and by "oggi" the day that just ended (Thursday) — unless they name the date or weekday.
   The clock line says it each night.

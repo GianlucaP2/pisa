@@ -38,7 +38,7 @@ def add_memoria_tools(agent: Agent[None, str], memoria: MemoriaData, turn: Profi
     @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def remember_instruction(text: str) -> str:
-        """Keep a standing instruction the user gives Pisa in this message, for every later conversation
+        """Keep a standing instruction the user gives pisa in this message, for every later conversation
         ("d'ora in poi…", "ogni volta che…", "la prossima volta…", "from now on…", "always…", "never…"):
         how to answer, what to include or leave out. Not for facts about them (remember_about_me), nor a
         one-off request, nor a note (save_note). Pass their own words for it, word for word, whenever you
@@ -73,7 +73,7 @@ def add_memoria_tools(agent: Agent[None, str], memoria: MemoriaData, turn: Profi
     @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def save_note(text: str, title: str | None = None) -> str:
-        """Keep a note the user asks Pisa to write down in this message ("annota…", "prendi nota…",
+        """Keep a note the user asks pisa to write down in this message ("annota…", "prendi nota…",
         "segnati…", "note down…"): a code, a number, a name, anything to find again later. Not a task, a
         reminder, a standing instruction or a fact about them.
 
@@ -92,7 +92,7 @@ def add_memoria_tools(agent: Agent[None, str], memoria: MemoriaData, turn: Profi
 
     @tool(agent, "read", outside="notes", output=TEXT)
     async def find_note(query: str) -> str:
-        """Find the user's own notes (what they asked Pisa to note down: a code, a number, a name), for their
+        """Find the user's own notes (what they asked pisa to note down: a code, a number, a name), for their
         question ("qual è il codice del cancello?", "what was the wifi password?").
 
         Args:

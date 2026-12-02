@@ -24,8 +24,10 @@ async def patch_settings(
     signed: SignedDep,
 ) -> dict[str, Any]:
     """A shorter `messages_retention` (irreversible) is signed by the phone (`device` challenge, op
-    `messages_retention`, target the new value: `1y` or `90d`) once Pisa has a Face ID key, like a device's
-    deletion. A longer one, or `forever`, needs no signature. Any change of `conversation.budget_guard`,
+    `messages_retention`, target the new value: `1y` or `90d`; class `erase`) by a key the signing policy
+    accepts (contract 2.8; unsigned only before pisa holds any key, while the policy asks `device`), like a
+    device's deletion. A longer one, or `forever`, needs no signature. Any change of
+    `conversation.budget_guard`,
     `on` to `off` or `off` to `on`, is signed (op `voice_budget_guard`, target the new value), always, a fresh
     install too; a PATCH that leaves it as it is needs no signature."""
 

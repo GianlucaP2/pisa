@@ -102,7 +102,7 @@ def test_p1_a_host_signer_s_key_joins_the_store_only_beside_a_face_id_key(
     register(client, auth(iphone_token), "face")
     _, second_id = _host_signer(client, db, secrets_key, "CLI 2")
     stored = db.execute("SELECT key_id, kind FROM phone_keys ORDER BY key_id").fetchall()
-    assert stored == [(f"device-{second_id}", "signer"), ("face", "biometric")]
+    assert stored == [(f"device-{second_id}", "device"), ("face", "biometric")]  # 2.8: a signer's is `device`
     assert first_id != second_id
 
 
@@ -115,7 +115,7 @@ def test_p1_a_signer_key_left_alone_does_not_block_the_iphone_s_first_key(
     register(client, auth(old_token), "face-old")
     _host_signer(client, db, secrets_key, "CLI")
     db.execute("DELETE FROM phone_keys WHERE key_id = 'face-old'")
-    assert db.execute("SELECT kind FROM phone_keys").fetchall() == [("signer",)]
+    assert db.execute("SELECT kind, proof FROM phone_keys").fetchall() == [("device", "signer")]
     _, other_token, _ = pair_v2_key(db, "Tablet", "android")
     private, public = new_key()
     refused = client.post(
@@ -165,7 +165,7 @@ def test_p3_a_signer_s_device_key_signs_device_ops_but_never_an_approval_or_a_ne
         if ok:
             client.portal.call(keys.verify_approval, subject, challenge["nonce"], signature, key_id)
         else:
-            with pytest.raises(PisaError, match="Face ID"):
+            with pytest.raises(PisaError, match="signature"):
                 client.portal.call(keys.verify_approval, subject, challenge["nonce"], signature, key_id)
 
 
@@ -286,3 +286,20 @@ def test_p5_a_stored_key_that_is_not_p256_is_refused_explicitly() -> None:
     good = p256.sign(rules.session_text(device, nonce), ec.ECDSA(hashes.SHA256()))
     assert rules.verify_session(spki(p256), device, nonce, rules.b64url(good)) is True
     assert len(rules.x963(spki(p256))) == 65
+
+
+def test_a_signer_s_key_is_told_to_every_device(
+    client: Any, db: psycopg.Connection, secrets_key: str
+) -> None:
+    """Contract 2.8: a signer's device key joining the store (beside a Face ID key) is a new key: every device
+    is told, by its name and id, as for any other registration."""
+    _, iphone_token, _ = pair_v2_key(db, "iPhone", "ios")
+    register(client, auth(iphone_token), "face")
+    made = make_token(db, secrets_key, "Laptop", signer=True)
+    pin = endpoints.pins(client.app.state.runtime.settings)[0]
+    answer = send(client, Phone(made.token, pin, name="Laptop", platform="cli"))
+    assert answer.status_code == 201, answer.text
+    told = ("en-US", "Europe/Rome")
+    device_id = on_db(db, lambda c: pairing.decide(c, answer.json()["pairingId"], True, told=told))
+    texts = [t for (t,) in db.execute("SELECT text FROM notifications").fetchall()]
+    assert f"A device signing key was added for Laptop ({device_id})." in texts, texts

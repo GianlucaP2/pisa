@@ -105,8 +105,8 @@ Keep in mind that whatever Pisa sends to Gemini (below) is the content Google ma
 terms to all use in the EEA, Switzerland and the UK, unpaid quota included, and allow only paid services
 when a client is made available to users there. Pisa can't read your key's tier or where you are, so you
 declare it as the Google AI tier (`pisa setup` asks; in the app, Settings → Connections; or `PUT /v1/ai/google-tier`).
-Choosing `paid` (from a lower tier) or `free_eea_own_use` (from any tier, `paid` included) is signed on your phone
-(Face ID in the PISA app); `free` and `unknown` need no signature, and `PATCH /v1/settings` refuses the field. Pisa records which device declared the tier, and when:
+Choosing `paid` (from a lower tier) or `free_eea_own_use` (from any tier, `paid` included) is signed, by a key the server's signing policy accepts
+([Pairing](pairing.md#signed-operations): the pisa app's, or a client's own key on a server without the app); `free` and `unknown` need no signature, and `PATCH /v1/settings` refuses the field. pisa records which device declared the tier, and when:
 
 - `paid`: billing is on for your Google AI (Gemini API) key, from Google AI Studio (it shows in AI Studio →
   API keys → the key's plan). Pisa uses Google's models and Gemini Live.

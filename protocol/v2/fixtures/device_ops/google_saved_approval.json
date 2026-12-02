@@ -1,6 +1,6 @@
 {
   "description": "The google_saved_approval signed device op (contract 2.7). POST /v1/connectors/google/prompts/{id} with choice `saved` (Google keeps the approval of a background read 90 days) is signed, always (a fresh install too), and never from the watch; it is offered and accepted only for a prompt whose call is a read Pisa's sync makes. The target is `<product>:<prompt id>`: `gmail` or `calendar`, and the id GET /v1/connectors/google/prompts gives. The choices `once` and `no` need no signature.",
-  "canonicalFormat": "pisa-device\\nop=<op>\\ntarget=<target>\\nnonce=<nonce>\\nexpires_at=<iso>",
+  "canonicalFormat": "pisa-device\\nop=<op>\\ntarget=<target>\\npolicy=<version>\\nfloor=<kind>\\nnonce=<nonce>\\nexpires_at=<iso>",
   "signedRoutes": [
     {
       "method": "POST",
@@ -28,7 +28,9 @@
       },
       "nonce": "bm9uY2UtZGV2aWNlLW9w",
       "expires_at": "2026-11-29T10:05:00Z",
-      "canonical": "pisa-device\nop=google_saved_approval\ntarget=gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-29T10:05:00Z"
+      "canonical": "pisa-device\nop=google_saved_approval\ntarget=gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10\npolicy=1\nfloor=presence\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-29T10:05:00Z",
+      "policy": 1,
+      "floor": "presence"
     }
   ]
 }

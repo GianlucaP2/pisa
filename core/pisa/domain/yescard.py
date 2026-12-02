@@ -8,11 +8,12 @@
 - **The yes is bound to the hash**: stored when the card is made, recomputed from the row when the yes comes.
   A changed recipient, amount, time or text is a different hash: the yes is void and nothing runs. One yes
   runs it once (the row's status, under its lock).
-- **How long a yes holds**: 10 minutes on the phone (a tap, Face ID); by voice, 120 s from the first time Pisa
-  read the card out, and a spoken "sì" counts only within 10 s of Pisa's latest read-out (later, Pisa reads it
-  again: `voice_yes`).
+- **How long a yes holds**: 10 minutes on the phone (a tap, a signed yes); by voice, 120 s from the first
+time Pisa
+  read the card out, and a spoken "sì" counts only within 10 s of Pisa's latest read-out (later, the card on
+  the phone decides it: Pisa never asks again, `voice_yes`).
 - **Tiers**: 0 information (nothing leaves; never a card); 1 send, book, contact (one yes); 2 money or Pisa's
-  own code (Face ID, signed by the phone's Secure Enclave key, as the signed actions).
+  own code (a signed yes, by a key the signing policy accepts, as the signed actions).
 - **One renderer per surface**: `spoken` (TTS: who, what, when, how much, what can't be undone) and
   `phone_card` (the app's card).
 - **Read-back**: after acting, the provider's own state is read back; Pisa says it is done only when it
@@ -31,7 +32,7 @@ Tier = Literal[0, 1, 2]
 Verified = Literal["verified", "not_verified"]
 VoiceYes = Literal["ok", "late", "over"]
 
-PHONE_TTL = approvals.EXPIRES_AFTER  # 10 minutes: a tap or Face ID on the phone
+PHONE_TTL = approvals.EXPIRES_AFTER  # 10 minutes: a tap or a signed yes on the phone
 VOICE_TTL = timedelta(seconds=120)  # by voice: from the first time Pisa read the card out
 READ_OUT_GRACE = timedelta(seconds=10)  # a "sì" later than this after Pisa's read-out: Pisa reads it again
 # until the phone says when it finished playing a card (`approval_heard`),
@@ -77,7 +78,7 @@ class Action:
 
     @property
     def hash(self) -> str:
-        """The yes is bound to this (the digest: one binding for the voice, the tap and Face ID)."""
+        """The yes is bound to this (the digest: one binding for the voice, the tap and the signed yes)."""
         return approvals.approval_digest(self.kind, dict(self.payload), list(self.data_out))
 
     @property
@@ -170,6 +171,9 @@ _SPOKEN = {
         "ask": "Confermi?",
         "again": "Te lo rileggo:",
         "phone": "Il sì a voce vale due minuti dopo che te l'ho letto: confermalo sul telefono.",
+        "late": "Il sì a voce vale solo subito dopo la scheda: confermalo sul telefono.",
+        "unheard": "A voce mando un'email solo dopo avertela letta tutta: confermala sul telefono.",
+        "card_only": "Questa email si conferma sulla scheda nel telefono, non a voce.",
     },
     "en-US": {
         "who": "to {who}",
@@ -180,6 +184,9 @@ _SPOKEN = {
         "ask": "Shall I?",
         "again": "Here it is again:",
         "phone": "A spoken yes holds two minutes after I read it: confirm it on the phone.",
+        "late": "A spoken yes counts only right after the card: confirm it on the phone.",
+        "unheard": "By voice I send an email only after reading it to you whole: confirm it on the phone.",
+        "card_only": "This email is confirmed on the card on the phone, not by voice.",
     },
 }
 
@@ -191,6 +198,18 @@ def _words(lang: str) -> dict[str, str]:
 def on_the_phone(lang: str) -> str:
     """Past the 120 s a spoken yes holds: the phone's card (10 minutes) decides it."""
     return _words(lang)["phone"]
+
+
+def late(lang: str) -> str:
+    """A spoken yes more than 10 s after the card: the phone's card decides it; Pisa never asks again."""
+    return _words(lang)["late"]
+
+
+def unheard(lang: str, *, card_only: bool = False) -> str:
+    """A spoken yes to an email whose whole text was never read out: the phone's card decides it.
+    `card_only`: an email a spoken yes never sends (it carries outside text, or much more than the user
+    dictated): said once, the card decides it."""
+    return _words(lang)["card_only" if card_only else "unheard"]
 
 
 def _who(action: Action, payload: Mapping[str, Any]) -> str:
@@ -227,7 +246,7 @@ def phone_card(
     action: Action, summary: str, details: list[str], *, verified: str | None, lang: str
 ) -> dict[str, Any]:
     """The app's card (one renderer for the phone): the same facts as the spoken one, and the hash the yes is
-    bound to, the tier (2: Face ID) and, after acting, the read-back."""
+    bound to, the tier (2: a signed yes) and, after acting, the read-back."""
     return {
         "what": summary,
         "who": _who(action, action.payload) or None,

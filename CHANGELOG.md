@@ -7,6 +7,50 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.10
+
+Contract 2.8. **Server 0.1.10 and the pisa app build 74 go together: update both.** Approvals are signed as
+`pisa-approval/3`; `pisa-approval/2` is refused.
+
+- **The signing policy.** A signed action is accepted only from a key of the kind the server's policy asks for its
+  class: `device` (any paired device's own key), `presence` (a key that needs you present: Face ID or the passcode in
+  the pisa app) or `biometric`. A key's kind is proven (Apple's App Attest, or a vouch by a key at least as strong),
+  never declared. Sends, money, where your data goes (model servers, provider and places keys, connectors, Google's
+  connection), keys, the policy itself and deleting data have their own floor. Raising the policy applies at once;
+  lowering it waits 24 hours, every device is told, and any device at the current minimum can cancel it. Every new
+  key and every revoked device is told to every device. `GET /v1/signing/policy`; `/readyz` shows the minimum.
+  - **If your server has the pisa app with a Face ID key**, 0.1.10 sets the policy to `presence`: a computer's key
+    (`pisa client`, scripts) no longer signs account changes, deletions or approvals, and a computer's tap or yes
+    no longer approves a card (only a device holding a key the policy accepts does); it still reads and rejects. To let a computer sign again, set the minimum to `device` from the phone (Settings → Devices
+    → Signing): it is a lowering (24 hours, cancellable). Sends, money, where your data goes, keys, the policy and
+    deleting data keep their `presence` floor unless you lower them too.
+  - **A server that never had the pisa app's Face ID key** stays at `device` everywhere: your clients sign as before.
+    When a phone enrols a key that needs you present, pisa offers once to raise the minimum; it never raises it by
+    itself.
+  - Computers unused for 30 days are signed out (`PISA_DEVICE_IDLE_DAYS`). If no key can sign any more,
+    `pisa phone-keys reset --keep <iPhone id>` on the server puts the policy back to `device`.
+  - A signed approval is recorded with the kind of key that signed it. No text claims Face ID where the policy
+    decides.
+  - Every route that takes a signature documents its 403 (`biometric_required`, `signature_kind_required`) in
+    `protocol/openapi.json`: connectors and Google's connection, model servers and their keys, places keys, devices,
+    settings and erase now say so too.
+- **One yes, then act.** The approval card is the one question: pisa never asks it again in words or by voice. With
+  exactly one card waiting, your typed or spoken yes decides it; with several, each is answered on its own card. A
+  card that needs a signature opens the signing sheet at once (a word never decides it). Asking twice for the same
+  action returns the existing card. Every action ends done, failed (with one Retry when nothing was sent) or handed
+  over to Gmail, and runs at most once: when Google's answer is lost, pisa reads back and reports instead of sending
+  again. Only your own voice decides an approval, never pisa's speech heard back. A calendar change that emails the
+  attendees always waits on its card, whoever asks for it (choosing an option that names the invited included);
+  changes to your own calendar that notify no one run as before. Undoing a change that emailed the attendees (it
+  emails them again) counts only from a device holding a key the policy accepts for sends.
+- **Google over MCP, as Google documents it.** A send no longer fails before Google's approval (the draft's files are
+  read from the draft itself), a file you attach is stored and fetched again by Google's own part numbers, and senders'
+  and recipients' names arrive again. A tool failure is logged by its code (`google_mcp_tool_error`).
+- **An email approval links its draft** (`draft_ref`, `gmail_url`). Discovery lists `approvals.draft_link`,
+  `approvals.one_yes`, `signing.policy`, `tasks.proposals` and, while Google is on, `google.prompts`.
+- The A2UI catalog `core:3` (a pixel canvas) is offered to an app that asks for it; never drawn in a turn that read
+  outside text.
+
 ### 0.1.9
 
 - Sending over Google's MCP servers reaches Google's own approval at your first yes. Pisa now checks the draft Gmail

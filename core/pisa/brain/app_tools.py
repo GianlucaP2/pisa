@@ -77,9 +77,9 @@ def add_setting_tools(agent: Agent[None, str], settings: SettingChanges) -> None
         ],
         value: str | int | bool | list[str],
     ) -> str:
-        """Propose a change to one of Pisa's own settings when they ask for it ("il riepilogo alle 7:30",
+        """Propose a change to one of pisa's own settings when they ask for it ("il riepilogo alle 7:30",
         "avvisami 30 minuti prima degli eventi"): the briefing's time, length, sections or triggers, or the
-        reminders' lead times. Nothing changes now: Pisa asks once and their yes makes it, with Undo. Say the
+        reminders' lead times. Nothing changes now: pisa asks once and their yes makes it, with Undo. Say the
         change as a question; never say it is done.
 
         Args:

@@ -54,21 +54,29 @@ later).
 1. A 6-character code valid for 10 minutes comes from a device that is already paired (Settings → Keys and
    devices → Pair another device: `POST /v1/devices/pairing-code`), or from the server
    (`pisa devices pair --name "iPhone"`, the first time).
-   **Signed**: from the app, the code needs the phone's signature (below, `device` op
-   `pairing_code`, target the name) once Pisa has a Face ID key. A device paired with an app code never registers
-   Pisa's first Face ID key and is never the primary phone: only an iPhone paired with a host code is.
+   **Signed**: from the app, the code needs a signature (below, `device` op `pairing_code`, target the name) by a
+   key the signing policy accepts for `keys`. A device paired with an app code never registers pisa's first phone
+   key without a vouch and is never the primary phone: only an iPhone paired with a host code is.
 2. The app calls `POST /v1/devices/pair` with `{"code", "name", "platform"}` and gets back
    `{"device_id", "device_token"}`. The token is shown only once, and the app stores it in the iOS Keychain.
 3. The server stores only a hash of the token. Revoking a device (`DELETE /v1/devices/{id}` from the app, or
    `pisa devices revoke <device_id>` on the server) cuts it off; the app never revokes the last active device.
-   Revoking **another** device from the app needs the phone's signature (`device` op `revoke_device`, target
-   its id); a device revokes itself without one.
-4. **The user's actions are signed**: once Pisa holds a Face ID key (the phone key store), a
-   copied device token alone can't take the account over. `POST /v1/phone/challenge {action: "device", op,
-   target}` → `{nonce, canonical, expires_at, action}`, canonical = `pisa-device\nop=<op>\ntarget=<target>\n
-   nonce=<nonce>\nexpires_at=<iso>`; the phone shows it, asks Face ID and signs it; the request then carries
-   the headers `X-Pisa-Nonce`, `X-Pisa-Signature` (DER, base64) and `X-Pisa-Key-Id`. Without them, or signed for
-   another op or target, or used twice: 403 `biometric_required`. The ops and their targets:
+   Revoking **another** device from the app needs a signature (`device` op `revoke_device`, target its id) by a
+   key at least as strong as the strongest key that device holds, and at the `keys` floor (contract 2.8); a
+   device revokes itself without one. 409 `last_strong_key` when it would leave no presence-or-better key while
+   the signing policy asks more than a device key.
+4. **The user's actions are signed** (contract 2.8), so a copied device token alone can't take the account over:
+   by a key of the requesting device whose kind the signing policy accepts for the op's class (see "The signing
+   policy" below; Face ID is one way to sign, not the only one: a server at `device` accepts any paired client's
+   own key). `POST /v1/phone/challenge {action: "device", op, target}` → `{nonce, canonical, expires_at, action,
+   policy, floor}`, canonical = `pisa-device\nop=<op>\ntarget=<target>\npolicy=<version>\nfloor=<kind>\n
+   nonce=<nonce>\nexpires_at=<iso>`; the device shows it and signs it (the iPhone's key after Face ID or the
+   passcode, as its access control asks); the request then carries the headers `X-Pisa-Nonce`,
+   `X-Pisa-Signature` (DER, base64) and `X-Pisa-Key-Id`. Without them, or signed for another op or target, or
+   used twice: 403 `biometric_required`; by a key below the kind the policy asks: 403 `signature_kind_required`
+   with `required`; over a challenge issued under another policy version: 409 `policy_changed`. Only before the
+   server holds any key, and while the policy asks `device` for the op, does the token alone do it. The ops and
+   their targets:
 
    | Route | `op` | `target` |
    |---|---|---|
@@ -387,13 +395,29 @@ later).
   server's. An email's question replaced by a newer read-back reads `expired` (its `result` says it was
   replaced); a decision on it answers 409 `approval_decided`. The list is the app's
   "Changes" screen: pending first, then what was done in the last 24 h.
-- **A spoken yes or no is a normal utterance**. The device sends "sì", "ok", "vai", "no", "lascia
-  stare" as an `utterance`; when Pisa asked an approval in that device's previous turn (within its 10 minutes), Pisa
-  decides it before any model call and answers with the outcome ("Ho spostato «Cena» a oggi alle 21. Se vuoi lo
-  annullo.") or "Ok, lascio com'è.". "Sì, senza avvisarli" approves without notifying the attendees. Two
-  questions pending: "Quale? 1) …; 2) …" and nothing is approved. Face ID needed: "Serve Face ID: è sul
-  telefono." (the card is already there). The phone's reply window and `approval_response` stay as other ways
-  to give the same answer. A marked "no, alle 9" right after Pisa said a time moves it to that time instead.
+- **A spoken yes or no is a normal utterance; the card is the one question** (contract 2.8, feature
+  `approvals.one_yes`). Pisa's own words never ask for a yes: the approval's card is the question. The device sends
+  "sì", "ok", "vai", "mandala", "no", "lascia stare" as an `utterance`; when exactly one approval waits for that
+  device (within its 10 minutes) and Pisa's last reply asked nothing of its own, the server decides it before any
+  model call and answers with the outcome ("Ho spostato «Cena» a oggi alle 21. Se vuoi lo annullo.") or "Ok,
+  lascio com'è.". "Sì, senza avvisarli" approves without notifying the attendees. More than one waiting: "Ci sono 2
+  richieste in attesa: rispondi a ciascuna sulla sua scheda nel telefono." and nothing is decided. A signed yes
+  needed: "Serve un sì firmato in pisa: è sul telefono.", nothing is decided, and the live socket gets
+  `pisa.approval.state` `signature_needed` with `required` (the key's kind): the app opens the signing sheet at
+  once (a word never stands in for a signature). A spoken yes later than 10 s after the card, or past its 120 s,
+  or by voice to an email whose whole text Pisa did not read out, decides nothing and Pisa never asks again: the
+  card on the phone decides it. A yes that may be Pisa's own word heard back (its line opened with it and can
+  still echo) is never decided by code. The phone's reply window and `approval_response` stay as other ways to
+  give the same answer. A marked "no, alle 9" right after Pisa said a time moves it to that time instead.
+- **One yes, then act** (contract 2.8, `approvals.one_yes`). A second ask for the same action (its
+  `pisa-approval-digest/2`) gets the existing approval's state, never a second card; `latched` says the yes was
+  given. An approved action ends with `end_state`: `done`; `failed` with `failure_code` (`not_done`, `auth`:
+  nothing happened; `changed`: it changed after the yes; `outcome_unknown`: nothing proves it didn't happen);
+  `handed_over` (the user finishes it in the provider's app: `result` says how, "open the draft in Gmail").
+  `retry_available`: one `POST /v1/approvals/{id}/retry` runs it again with the same yes, only after a failure
+  that proves nothing happened, once, while the approval is unexpired. An `outcome_unknown` is never run again:
+  a retry or a second ask reads it back (the draft and its sent state) and returns it as it is now (`done`,
+  `handed_over`, or still `failed`).
 - **Holding phrases** (`holding-phrases.v1.json`, fixture `fixtures/valid/say_holding.json`). When
   Pisa's answer has no first sentence ~700 ms after the utterance arrived, the stream starts with a `say` carrying
   `holding: true` and `holding_id` (one of the file's ids; it/en, at most 4 words, `use` any or lookup). The app
@@ -650,8 +674,10 @@ Voice by xAI, or Gemini Live), Pisa's brain whispering to it; `economy` is today
 - **Teardown:** the server ends the session when the peer is `failed` or `closed` (the phone vanished) and after
   30 s with nobody speaking (`idle`), besides the DELETE.
 - The phone's WebSocket stays open and carries cards and approvals; what Pisa shows while it talks
-  comes on the data channel (`talk.present`), never also on the WebSocket. A spoken yes or no to Pisa's question is decided by the server's code only right after Pisa said the question
-  aloud (10 s) and when the talker took it as said to Pisa; otherwise the model reads it and asks again.
+  comes on the data channel (`talk.present`), never also on the WebSocket. A spoken yes or no to the card Pisa's
+  turn made is decided by the server's code only right after Pisa said that turn's words aloud (10 s), when the
+  talker took it as said to Pisa, and never when it may be Pisa's own word heard back (a sentence of Pisa's line
+  opened with it); otherwise the model reads it, asks nothing, and the card decides.
 - **The `NOTICE` category:** every Pisa push that has no category of its own (`CHECK_IN_*`, `DONE`, `APPROVAL*`)
   carries `NOTICE`, the app's category with a dismiss action, so a dismissal is reported.
 
@@ -682,7 +708,7 @@ schema; fixture `fixtures/valid/talk_ask_to_open.json`).
     `choice` object's option (`o1`…`o5`), or `"yes"` / `"no"` on an `item` whose `ref` is `approval:<id>`. **A tap
     is the user's own act**: an option is the user's next words ("[tap] o2: <label>"), which come back
     as the user's final `talk.transcript` (the phone's exchange), and Pisa's voice answers it; an approval's yes or no is decided by code at once (auth `tap`: never by text Pisa read), and Pisa says
-    what happened. An approval that needs Face ID is never approved by a tap: Pisa says so and the card stays on the
+    what happened. An approval that needs a signed yes is never approved by a tap: Pisa says so and the card stays on the
     phone. A tap on a choice Pisa showed before the talk (its `object_id` as `id`) is that choice's option, when
     it is still open on this device. A tap on something not shown, dismissed or replaced by a newer revision,
     already answered, or expired answers nothing, and Pisa says it is no longer open.
@@ -1012,23 +1038,27 @@ the device token, like the rest of `/v1`. Dates (`*_on`) are the user's local da
     (this turn's, or a proposal first made after it and corrected later), a start before 07:00, and anything
     while stopped stay at `ask`**; a type that moves money would be locked like `email_send` (none exists). The
     user's own words act as before. At `silent` the phone gets no `action_done` toast.
-  - **Back to `ask`** needs no Face ID (asking more is never a risk): `POST /v1/autonomy/{type}/ask` →
+  - **Back to `ask`** needs no signature (asking more is never a risk): `POST /v1/autonomy/{type}/ask` →
     `Autonomy`, or by voice ("chiedimelo di nuovo prima di spostare gli eventi").
-  - **Changing a level** takes Face ID, signed by the phone: `POST /v1/phone/challenge
-    {action: "autonomy", type, level}` → `{nonce, canonical, expires_at, action}`; the phone signs `canonical`
-    (UTF-8) with its Secure Enclave key (`.ecdsaSignatureMessageX962SHA256`, DER, base64) after Face ID; then
-    `POST /v1/autonomy/{type}` `{level, nonce, signature, key_id}` → `Autonomy`. A missing or wrong signature,
-    or a nonce used or older than 5 minutes: 403 `biometric_required`; `email_send` above `ask`: 400
+  - **Changing a level** takes a signature by a key the signing policy accepts for `saved_approval` (contract
+    2.8): `POST /v1/phone/challenge {action: "autonomy", type, level}` → `{nonce, canonical, expires_at, action,
+    policy, floor}`; the device signs `canonical` (UTF-8; on the iPhone with its Secure Enclave key,
+    `.ecdsaSignatureMessageX962SHA256`, DER, base64); then `POST /v1/autonomy/{type}` `{level, nonce, signature,
+    key_id}` → `Autonomy`. A missing or wrong signature, or a nonce used or older than 5 minutes: 403
+    `biometric_required`; a key below the policy: 403 `signature_kind_required`; `email_send` above `ask`: 400
     `validation_failed`. Or by voice: their yes to Pisa's Sunday proposal for that type and level (one yes):
     never with a "no" or a "later" in it, never after outside text in the talk, and only when it is a yes to
     stopping asking ("sì, falli pure senza chiedermelo") or Pisa's last reply put the proposal to them; the evidence
     is checked again when they say it.
-  - **The phone's key**: `POST /v1/phone/keys {key_id, public_key, label?}` (P-256, X9.63,
-    base64) → 201. A key belongs to the paired device that registered it (a revoked device's keys sign
-    nothing). The store's first key needs no signature but only an iPhone registers it (400 otherwise). Once
-    one exists a new one needs `{nonce, signature, signer_key_id}` from a `{action: "add_key", key_id,
-    public_key}` challenge, whose `canonical` names the new key's fingerprint (the first 16 hex digits of the
-    SHA-256 of its X9.63 bytes) for the phone to show. Fixture: `fixtures/rest/autonomy.json`.
+  - **The phone's key**: `POST /v1/phone/keys {key_id, public_key, label?, kind?, ...}` (P-256, X9.63,
+    base64) → 201 `{key_id, label, kind, proof, created_at}`. A key belongs to the paired device that registered
+    it and signs for that device only (a revoked device's keys sign nothing). Its kind is proven (contract 2.8,
+    "The signing policy"): `presence` or `biometric` by App Attest or by a vouch, else `device`. While no
+    presence-or-better key exists, a key needs no vouch but only a host-paired iPhone registers it (400
+    otherwise). Once one exists a new one needs `{nonce, signature, signer_key_id}` from a `{action: "add_key",
+    key_id, public_key, kind, device_id?}` challenge, whose `canonical` names the new key's fingerprint (the
+    first 16 hex digits of the SHA-256 of its X9.63 bytes), its kind and its device, for the voucher to show.
+    Fixture: `fixtures/rest/autonomy.json`.
 - **Money is a decimal string** (`"84.20"`) with its ISO currency (`EUR`, `USD`).
 - **Subscriptions seen** (money back, read-only): `subscriptions` in the Sunday summary, `{name, amount, currency,
   period: "monthly"|"yearly", last_on, count, text}`: the same sender charging a similar amount every month or year,
@@ -1053,10 +1083,10 @@ The server side came first; the app builds to it.
   "skill", skill_id}` → `{nonce, canonical, expires_at, action}`; `canonical` names the skill, what it reads
   (`reads=search_my_email(days=7, query=banca), …`) and the first 16 hex of the digest of its recipe and checks,
   so a skill changed after the challenge is never the one turned on (403, or 400 when it changed meanwhile); the
-  phone shows it and signs it after Face ID;
+  device shows it and signs it with a key the signing policy accepts (contract 2.8);
   `POST /v1/skills/{id}/enable {nonce, signature, key_id}` → `Skill` (`on`). 403 `biometric_required` without a
-  valid signature; 400 `validation_failed` when it isn't a view whose trial passed every check. Their spoken yes
-  ("sì, accendila") is the yes; the signature is the Face ID.
+  valid signature, `signature_kind_required` with a key below the policy; 400 `validation_failed` when it isn't a
+  view whose trial passed every check. Their spoken yes ("sì, accendila") is the yes; the signature confirms it.
 - `POST /v1/skills/{id}/disable` → `Skill` (`off`); `DELETE /v1/skills/{id}` → 204.
 - **Running one**: by name in a talk ("dimmi il treno", "mostrami <name>"), or on the schedule they gave ("ogni
   mattina alle 8"): a notify `kind: info` with the skill's lines (quiet hours hold it; a stop pauses it; at most
@@ -1332,11 +1362,15 @@ the list) and **the user's tap in the official app is the yes**. Pisa never send
   never twice for the same preparation); on their word ("sì, fatto") a booking goes in the calendar, a call's
   change is made as they say it. Nothing is written before their word.
 
-## A Face ID approval, signed by the phone's key
+## A signed approval (contract 1's text; contract 2.8 below)
 
-An approval with
-`requires_biometric` is approved only with the phone's Secure Enclave key (the phone key store, `.biometryCurrentSet`:
-Face ID with no passcode fallback). Ordinary approvals and every reject are unchanged (`{decision, auth}`).
+An approval with `requires_biometric` is approved only with a signature by a key the signing policy accepts for
+the approval's class (`send`, or `money` when it pays or changes pisa's own code; contract 2.8, "The signing
+policy"). Face ID is one way to sign: on a server whose policy asks `presence` or more, the iPhone's Secure Enclave
+key; on a server at `device`, any paired client's own key. Ordinary approvals and every reject keep
+`{decision, auth}`; an ordinary approve counts only from a device that holds a key the policy accepts for its
+class ("The signing policy", an unsigned yes). Contract 2 signs `pisa-approval/3` (below, "The signing policy"); this section keeps
+contract 1's text for reference.
 
 - **The challenge**: `POST /v1/phone/challenge {action: "approval", approval_id}` → `{nonce, canonical, expires_at,
   action: "approval"}`. 404 `not_found` for an unknown approval; 409 `approval_decided` / `approval_expired` for one
@@ -1392,6 +1426,75 @@ Face ID with no passcode fallback). Ordinary approvals and every reject are unch
   approval stays pending). `auth: "biometric"` alone is refused like no `auth` (403 `biometric_required`). → `Approval`
   as for any decision. The phone shows a 403 and never treats it as unpaired.
 - **Spoken approvals** never decide a `requires_biometric` approval (as before: Pisa says to approve it on the phone).
+
+## The signing policy (contract 2.8)
+
+Which kind of key each signed action needs is the server's policy, read when the signature is checked (in the
+transaction that spends the nonce). Feature `signing.policy` v1.
+
+- **Kinds**, ordered `device` < `presence` < `biometric`. `device`: a software key (a client's own device key,
+  `device-<its id>`; any key with no proof). `presence`: a Secure Enclave key that needs the user present (Face
+  ID, Touch ID or the passcode: `.userPresence`). `biometric`: one that needs Face ID or Touch ID
+  (`.biometryAny`, `.biometryCurrentSet`). **A kind is proven, never declared**:
+  - App Attest: `POST /v1/phone/challenge {action: "attest", key_id, public_key, kind}` (at most 10 an hour per
+    device, 429) → its `canonical` is the attestation's client data, `pisa-attest/1\nkey_id=…\npublic_key=<SHA-256
+    hex of the key>\nkind=<presence|biometric>\nnonce=…\nexpires_at=…`; the app passes its SHA-256 to
+    `attestKey(_:clientDataHash:)` and sends `POST /v1/phone/keys {key_id, public_key, kind, attestation,
+    attest_key_id, attest_nonce}`. The server checks Apple's chain (the App Attest root, pinned), the nonce, the
+    key identifier, the App ID (`PISA_APNS_TEAM_ID.PISA_APNS_TOPIC`), counter 0, the environment
+    (`PISA_APP_ATTEST_ENV`), the launch category and the receipt; the challenge works once, for this device.
+  - A vouch: an `add_key` challenge names the new key's fingerprint, `kind` and `device`; a key of at least that
+    kind signs it (`proof: vouch`). A vouched kind never exceeds the voucher's.
+  - The first presence-or-better key comes only with App Attest; with no proof a key is `device`.
+- **The policy**: `GET /v1/signing/policy` → `{minimum, floors, required, version, pending, strongest_enrolled,
+  suggest_raise}`. Every signed action has a class: `account` (any other account-level change: the minimum),
+  `send` (an approval that writes to someone; an autonomy level, a standing yes that includes sends), `money`
+  (one that pays or changes pisa's own code; `paid_ack`), `egress` (where the user's words and data go:
+  `model_server`, `ai_slot`, `provider_key`, `place_key`, `connector`, `connector_credential`,
+  `connector_consent`, `google_connect`, `google_credentials`), `caps_raise` (`ai_caps_raise`, `voice_budget_guard` off), `ai_tier`,
+  `saved_approval` (Google's read-only saved approval), `keys` (`add_key`, `revoke_device`, pairing offers),
+  `policy`, `erase` (`erase`, `messages_retention`, `conversation`). A class needs the higher of the minimum and
+  its floor; a floor is only ever above the minimum.
+  - A server that held a Face ID key at the update starts at `presence`, with `send`, `money`, `egress`, `keys`,
+    `policy` and `erase` at `presence`, so lowering the minimum to `device` later never lets a computer add a
+    model server or a connector and copy the user's conversations out: **a computer's own key then signs nothing** (its token still reads and runs what
+    needs no signature). A server without one starts at `device` everywhere, so nobody loses the use of their
+    own data; `suggest_raise` and a one-time notice offer to raise it once a phone holds a presence-or-better
+    key. It is never raised by the server itself. `/readyz` says the minimum (`signing`).
+- **Changing it**: `PUT /v1/signing/policy {minimum?, floors?}`, signed (device op `signing_policy`, target the
+  change as sorted `name=kind` pairs joined by `,`, e.g. `minimum=device`) by a key at the `policy` floor and at
+  what each changed value asks now. A **raise** applies at once (and drops a pending lowering); it is refused
+  above the strongest kind a key holds (400: nobody could sign). A **lowering** waits 24 hours as the one pending
+  change (409 `policy_pending` for a second); any key at the current minimum cancels it, `DELETE
+  /v1/signing/policy/pending/{id}` (device op `signing_policy_cancel`, target its id). A change that raises and
+  lowers at once: 400. Every change, every key added (the first one too) and every device revoked is a notice
+  to every device that names the device and its id.
+- **The signed texts name the policy**: `policy=<version>` and `floor=<the kind it asks>` before the nonce, in
+  `pisa-device`, `pisa-autonomy`, `pisa-skill`, `pisa-add-key` and the approval's `pisa-approval/3` (server,
+  device, approval_id, interrupt_id, decision, kind, digest, recipients_count, policy, floor, nonce, expires_at).
+  The challenge returns both beside the text, so the phone rebuilds `pisa-approval/3` itself. A signature over
+  an older version: 409 `policy_changed`. `pisa-approval/2` is no longer accepted (hard cut, app build 74).
+- **An unsigned yes** binds too: a tap on a card that needs no signature (`POST /v1/approvals/{id}/resume`, a
+  resume on `/v2/live` or `POST /v2/runs`, a tap in a talk) and a typed or spoken yes pisa decides by code
+  approve only from a device that holds a key of at least the kind the policy asks for the approval's class
+  (`send`, or `money`), read in the transaction that decides it. Below it nothing runs: 403
+  `signature_kind_required` with `required` over REST, `RUN_ERROR` `biometric_required` on the approval's
+  thread, and for a typed or spoken yes `pisa.approval.state` `signature_needed` with `required`. A reject needs
+  no key, from any device.
+- **An outward Undo** binds the same way: the Undo of a calendar change Google told the attendees about (it
+  tells them again; `POST /v1/approvals/{id}/undo`, `POST /v1/ledger/{id}/undo`, a sheet's Undo button, the
+  user's "annulla") runs only from a device that holds a key of at least the kind the policy asks for `send`,
+  read in the undo's transaction; below it, 403 `signature_kind_required` with `required`, and nothing is sent.
+  A quiet Undo (no one else told) is unchanged.
+- **Keys**: a key signs for the device that holds it only (another device's key id is refused, stored keys
+  included). Revoking another device needs a key at least as strong as its strongest key; a device always
+  revokes itself (`DELETE /v1/devices/me`, its token alone); the last presence-or-better key cannot be revoked
+  from another device while the policy asks more than `device` (409 `last_strong_key`). A computer (not a
+  phone or a watch) unseen for `PISA_DEVICE_IDLE_DAYS` (30) is signed out at its next session (401
+  `device_revoked`; it pairs again), never the device holding the only presence-or-better key. On the host,
+  `pisa phone-keys reset --keep <device id>` removes every key, revokes every other device and puts the policy
+  back to `device` everywhere (the recovery when no key can sign); every device left is told.
+- **Recorded approvals** say `signed` and the signing key's kind, never a blanket `biometric`.
 
 ## Money that comes back, promises, things that run out
 
@@ -1971,7 +2074,11 @@ These are the codes in `error.code`. The message must name the real cause; the a
 | `talker_unavailable` | the talker (Grok Voice or Gemini Live) didn't open a session | "Talk in economy" |
 | `voice_consent_missing` | an enrol session (`purpose: "enrol"`) before their consent (`POST /v1/voice/consent`) | "Ask his consent first" |
 | `voice_cohort_missing` | an enrol session before the server built its public cohort | "Run maintenance → voice-cohort" (the operator) |
-| `biometric_required` | an approval that `requires_biometric` answered `approve` without the phone's Face ID signature (`auth: biometric` alone is refused), or a signed owner action without its `device` signature, or a spoken (`auth: voice`) approve more than 120 s after Pisa first read the card out (the approval's creation when it was never read out); it stays pending | "Approve it with Face ID" / "Approve it in Pisa" |
+| `biometric_required` | an approval that `requires_biometric` answered `approve` without a valid signature (`auth: biometric` alone is refused), or a signed owner action without its `device` signature, or a spoken (`auth: voice`) approve more than 120 s after pisa first read the card out (the approval's creation when it was never read out); it stays pending | "Approve it in pisa" |
+| `signature_kind_required` | (contract 2.8) the signature holds, but its key is below the kind the signing policy asks for the action's class; `required` names the kind; nothing ran | "Sign it on a device that holds such a key" |
+| `policy_changed` | (contract 2.8) the signing policy changed after the challenge was issued; nothing ran | "Ask for a new challenge and sign again" |
+| `policy_pending` | (contract 2.8) a lowering of the signing policy already waits its 24 hours | "Cancel it, or wait until it applies" |
+| `last_strong_key` | (contract 2.8) revoking that device would leave no presence-or-better key while the policy asks more than a device key | "Add such a key on another device first, or lower the policy" |
 
 ## Pisa Learn, the papers slice (sources, cited answers)
 
@@ -2006,10 +2113,10 @@ input, because it may be a key.
 |---|---|
 | 400 | `invalid_message`, `protocol_version_unsupported`, `pairing_code_invalid`, `model_incompatible`, `validation_failed` |
 | 401 | `auth_failed` |
-| 403 | `biometric_required` (an approval that `requires_biometric` approved without the Face ID signature, or a signed owner action without its `device` signature, or a spoken approve past 120 s from the first read-out; an autonomy level or a phone key without a valid signature; a skill turned on without one) |
+| 403 | `signature_kind_required` (contract 2.8: a key below the signing policy's kind, with `required`), `biometric_required` (an approval that `requires_biometric` approved without a valid signature, or a signed owner action without its `device` signature, or a spoken approve past 120 s from the first read-out; an autonomy level or a phone key without a valid signature; a skill turned on without one) |
 | 402 | `budget_exceeded`, `places_cap_reached` (the monthly cap for maps and web research; no free provider can do it) |
 | 404 | `not_found`, `options_expired` (plan options are kept 15 minutes) |
-| 409 | `plan_changed` (the day changed since the options were made: ask again), `check_in_answered`, `model_not_configured`, `provider_key_missing` (including `POST …/test` with no key), `connector_not_configured`, `connector_not_connected`, `push_not_configured` (the server has no APNs key yet; `PUT /v1/devices/me/push` still saves the token), `location_unknown` (no device location, or the latest is older than 15 min, for `near=here` / `from=here`), `place_provider_not_configured` (no provider for that job has a key, or the job is off in Settings → Places), `last_device`, `approval_expired` (unanswered for 10 minutes, or the undo's 10 minutes are over; the act changed after the card was shown, "changed after the card": void, nothing ran), `approval_decided` (already answered or undone), `google_permission_missing` (calendar.events or gmail.compose not granted: reconnect Google), `undo_expired` (the 24 h to undo a done or attended item are over; a ledger line whose Undo is over or never existed), `talk_economy` (the conversation is in economy), `voice_consent_missing`, `voice_cohort_missing` |
+| 409 | `plan_changed` (the day changed since the options were made: ask again), `check_in_answered`, `model_not_configured`, `provider_key_missing` (including `POST …/test` with no key), `connector_not_configured`, `connector_not_connected`, `push_not_configured` (the server has no APNs key yet; `PUT /v1/devices/me/push` still saves the token), `location_unknown` (no device location, or the latest is older than 15 min, for `near=here` / `from=here`), `place_provider_not_configured` (no provider for that job has a key, or the job is off in Settings → Places), `last_device`, `approval_expired` (unanswered for 10 minutes, or the undo's 10 minutes are over; the act changed after the card was shown, "changed after the card": void, nothing ran), `approval_decided` (already answered or undone), `google_permission_missing` (calendar.events or gmail.compose not granted: reconnect Google), `undo_expired` (the 24 h to undo a done or attended item are over; a ledger line whose Undo is over or never existed), `talk_economy` (the conversation is in economy), `voice_consent_missing`, `voice_cohort_missing`, `policy_changed`, `policy_pending`, `last_strong_key` (contract 2.8, the signing policy) |
 | 429 | `rate_limited` |
 | 500 | `internal` |
 | 502 | `provider_error`, `connector_auth_failed`, `place_provider_error` (every place provider in the user's order failed; the message names the last cause), `talker_unavailable` |

@@ -32,6 +32,7 @@ from pisa.connectors.google.errors import (
     ConnectorError,
     api_error_codes,
     google_reason,
+    log_code,
     rate_limited,
     retry_wait,
     status_error,
@@ -271,6 +272,14 @@ class McpClient:
             "",
         )
         if result.get("isError"):
+            code, error_status = _tool_error_codes(structured)
+            _log.warning(  # a failure Google answers with HTTP 200: its codes only, never its text
+                "google_mcp_tool_error",
+                service=self._log_name,
+                tool=tool,
+                code=code,
+                error_status=error_status,
+            )
             if _agentic(text):
                 raise ConnectorError(RECONNECT, 403, auth=True)
             # the server's own words never reach the model: fixed text, the tool's name
@@ -410,6 +419,23 @@ def _client_refused(response: httpx.Response, reason: str | None, error_status: 
         return not rate_limited(response)
     return (
         error_status in _REFUSED_STATUSES or reason in _REFUSED_REASONS or _agentic(google_reason(response))
+    )
+
+
+def _tool_error_codes(structured: Any) -> tuple[int | None, str | None]:
+    """A tool error's own codes, when its structured result carries Google's error model (google.rpc.Status:
+    `code`, a number, and `status`, a code such as "INVALID_ARGUMENT"), under `error` or at its top. Never its
+    `message` or `details`; a `status` that is not code-shaped is "other". (None, None) when there are none:
+    the reference documents no structured error for a tool result."""
+    if not isinstance(structured, dict):
+        return None, None
+    error = structured.get("error")
+    found: dict[str, Any] = error if isinstance(error, dict) else structured
+    code = found.get("code")
+    status = found.get("status")
+    return (
+        code if isinstance(code, int) and not isinstance(code, bool) else None,
+        log_code(status) if status not in (None, "") else None,
     )
 
 

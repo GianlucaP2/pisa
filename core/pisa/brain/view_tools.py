@@ -36,14 +36,14 @@ def add_view_tools(
         names = await views.names()
         if not names:
             return ""
-        block = data_block("skill-names", ", ".join(names[:20]), what="the names of Pisa's views")
-        return f"Pisa's own views (show_view by name):\n{block.render()}"
+        block = data_block("skill-names", ", ".join(names[:20]), what="the names of pisa's views")
+        return f"pisa's own views (show_view by name):\n{block.render()}"
 
     @tool(agent, "own_write", output=RESULT)
     async def save_view(name: str, description: str, recipe: RecipeIn) -> str:
-        """Keep what you just showed (on the screen or in words) as one of Pisa's own views, ONLY when the
+        """Keep what you just showed (on the screen or in words) as one of pisa's own views, ONLY when the
         user's words this turn ask to keep it ("salvala come meteo"). A view is a recipe, never code: `reads`
-        are Pisa's own read-only tools to run again (get_current_time, get_agenda{day}, get_tasks, get_plan,
+        are pisa's own read-only tools to run again (get_current_time, get_agenda{day}, get_tasks, get_plan,
         get_weather{where, when: today, tomorrow, +2…}, map_search{query, near}, web_search{query},
         read_page{url}, search_my_email{query, days}); `blocks` are sheet blocks whose strings may hold
         placeholders {{n.path}} (read n's result, dotted: get_weather's {{0.day.max_c}}) and at most one
@@ -69,7 +69,7 @@ def add_view_tools(
 
     @tool(agent, "read", when="has_rows:views", output=TEXT)
     async def show_view(name: str, purpose: str = "", focus: Focus = "take") -> str:
-        """Show one of Pisa's own views ("mostrami meteo", "meteo"): its reads run now and the sheet is drawn
+        """Show one of pisa's own views ("mostrami meteo", "meteo"): its reads run now and the sheet is drawn
         with today's data. Say one line; the screen does the rest.
 
         Args:

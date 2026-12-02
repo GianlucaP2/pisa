@@ -26,6 +26,8 @@ from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
+    RetryPromptPart,
+    ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
 )
@@ -34,6 +36,7 @@ from pisa.brain.prefix import unthought
 from pisa.brain.untrusted import LIST_KINDS, OWN_KINDS, data_block
 from pisa.domain import results
 from pisa.domain.ai import CHARS_PER_TOKEN
+from pisa.domain.tools import SHOW_PIXELS
 
 BUDGET_TOKENS = 12_000  # FACT: the user's target for the history of one call
 # the voice path's restored history
@@ -73,20 +76,20 @@ def digest(older: list[tuple[str, str]]) -> str:
     for role, content in older:
         text = " ".join(content.split())
         text = text if len(text) <= 140 else text[:139] + "…"
-        lines.append(("the user: " if role == "user" else "Pisa: ") + text)
+        lines.append(("the user: " if role == "user" else "pisa: ") + text)
     out = "\n".join(lines)
     while len(out) > DIGEST_CHARS and "\n" in out:
         out = out.split("\n", 1)[1]
     return out[-DIGEST_CHARS:]
 
 
-EARLIER = "Earlier in this conversation (Pisa's summary):"
+EARLIER = "Earlier in this conversation (pisa's summary):"
 
 
 def summary_message(summary: str) -> ModelRequest:
-    block = data_block("history", summary, what="Pisa's summary of the earlier part of this conversation")
+    block = data_block("history", summary, what="pisa's summary of the earlier part of this conversation")
     return ModelRequest(
-        parts=[UserPromptPart(content=f"Earlier in this conversation (Pisa's summary):\n{block.render()}")]
+        parts=[UserPromptPart(content=f"Earlier in this conversation (pisa's summary):\n{block.render()}")]
     )
 
 
@@ -156,7 +159,7 @@ def _cut(message: ModelMessage, index: int, keep: int = TRIMMED_CHARS) -> ModelR
             # (the rule line names each marker once: count, don't look for it)
             tags = dict.fromkeys(_OPENED.findall(kept))
             closing = "".join(f"\n</{t}>" * (kept.count(f"<{t}>") - kept.count(f"</{t}>")) for t in tags)
-            short = kept + "\n(trimmed: Pisa read the rest earlier in this turn)" + closing
+            short = kept + "\n(trimmed: pisa read the rest earlier in this turn)" + closing
             part = ToolReturnPart(tool_name=part.tool_name, content=short, tool_call_id=part.tool_call_id)
         parts.append(part)
     return ModelRequest(parts=parts, instructions=message.instructions)
@@ -176,12 +179,31 @@ def kept(messages: list[ModelMessage], *, said: bool = False) -> list[Any] | Non
     between = list(messages[start + 1 :])
     if between and isinstance(between[-1], ModelResponse):
         between.pop()  # the reply itself: kept as Pisa's words (what was said, after the rails)
+    if any(isinstance(p, ToolCallPart) and p.tool_name == SHOW_PIXELS for m in between for p in m.parts):
+        between = _without_pixels(between)
     if not between:
         return None
     clean = [replace(m, instructions=None) if isinstance(m, ModelRequest) else m for m in between]
     if said:
         clean = [_finish_said(m) if isinstance(m, ModelRequest) else m for m in clean]
     return ModelMessagesTypeAdapter.dump_python(clean, mode="json")
+
+
+def _without_pixels(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """Keep other tool history and discard pixel arguments, replies and model reasoning."""
+    out: list[ModelMessage] = []
+    for message in messages:
+        message = unthought(message)
+        parts = [
+            p
+            for p in message.parts
+            if not (
+                isinstance(p, ToolCallPart | ToolReturnPart | RetryPromptPart) and p.tool_name == SHOW_PIXELS
+            )
+        ]
+        if parts:
+            out.append(replace(message, parts=parts))
+    return out
 
 
 def restored(raw: list[Any], *, whole: bool) -> list[ModelMessage]:
@@ -264,7 +286,7 @@ def _receipt(message: ModelRequest, index: int) -> ModelRequest:
     said = (
         own or f"{part.tool_name}: called earlier (result gone; never repeat a change: the ledger has them)"
     )
-    block = data_block("action", said, what="the receipt of what Pisa's tool did, from Pisa's own record")
+    block = data_block("action", said, what="the receipt of what pisa's tool did, from pisa's own record")
     parts[index] = ToolReturnPart(
         tool_name=part.tool_name, content=block.render(), tool_call_id=part.tool_call_id
     )

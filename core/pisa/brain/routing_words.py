@@ -107,7 +107,7 @@ HINTS = {
     "note_hunch": (
         "Their words say a habit (again, as usual): call note_hunch, guess = ONE short yes-or-no question to "
         'them ("Il sushi del venerdì è ormai una tua abitudine?"), evidence = their words; '
-        "Pisa says it for you. "
+        "pisa says it for you. "
         "Your reply is that one question and nothing else: nothing about them before it, no second question, "
         "no offer, no one named. Never say their habit as a fact."
     ),

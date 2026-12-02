@@ -1,7 +1,8 @@
 """The research's first skills (`domain.skill_starters`), offered after Pisa answered one of their
 questions, and kept on the user's yes to that offer. Keeping one is the own path (`WishService.wish`): the
 recipe is checked against the read-only allowlist, tried on their data now, and turned on only after "Lo
-accendo?", their yes and Face ID. Offered once: never again after Pisa named it in the last week, never when
+accendo?", their yes and a signed confirmation. Offered once: never again after Pisa named it in the last
+week, never when
 they keep it already."""
 
 import uuid
@@ -59,11 +60,11 @@ class StarterService:
         # their yes is this turn's own words, never joined to the question they asked before Pisa's offer
         own = live.text if live is not None else words
         if outside or not yes_rules.accepts(own):
-            return "Not kept: a skill is kept only on the user's own yes this turn to Pisa's offer.", None
+            return "Not kept: a skill is kept only on the user's own yes this turn to pisa's offer.", None
         starter = rules.named(name, self._owner.country)
         if starter is None:
             known = ", ".join(s.name for s in rules.offered(self._owner.country))
-            return f"Not kept: no offered skill called {name[:40]!r} (Pisa offers: {known}).", None
+            return f"Not kept: no offered skill called {name[:40]!r} (pisa offers: {known}).", None
         async with self._pool.connection() as conn:
             last = await (
                 await conn.execute(
@@ -74,7 +75,7 @@ class StarterService:
             ).fetchone()
         if last is None or not talk_rules.names_skill(starter.name, str(last[0]).casefold()):
             return (
-                f'Not kept: Pisa\'s last words did not offer "{starter.name}". Offer it first, naming it.',
+                f'Not kept: pisa\'s last words did not offer "{starter.name}". Offer it first, naming it.',
                 None,
             )
         device = device_id if isinstance(device_id, uuid.UUID) else None

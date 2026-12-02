@@ -415,7 +415,7 @@ def test_redraw_rewrites_the_kept_drawing_and_keeps_the_data_rule(db, secrets_ke
     ])  # fmt: skip
     t = talked.turns[1]
     assert {"my_drawing", "show_drawing"} <= t.requests[0]["tools"]  # offered at once on a kept drawing
-    assert "Pisa's last drawing of this conversation" in t.requests[0]["instructions"]
+    assert "pisa's last drawing of this conversation" in t.requests[0]["instructions"]
     assert "Drawing the answer" in t.requests[0]["instructions"]
     kept = _said(t.returns, "my_drawing")[0]
     assert (
@@ -698,7 +698,7 @@ def test_the_socket_shows_a_drawing_and_a_tap_comes_back_as_a_marked_turn(
         app.check()
     asked = fake_models.default.seen[-1]  # type: ignore[attr-defined]
     prompt = [p.content for m in asked for p in m.parts if isinstance(p, UserPromptPart)][-1]
-    assert str(prompt).startswith("Sul disegno: (their tap on Pisa's drawing)") and "drawing-label-" in str(
+    assert str(prompt).startswith("Sul disegno: (their tap on pisa's drawing)") and "drawing-label-" in str(
         prompt
     )
     stored = db.execute("SELECT content FROM messages WHERE role = 'user' ORDER BY created_at").fetchall()

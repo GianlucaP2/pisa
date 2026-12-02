@@ -128,7 +128,7 @@ def add_plan_tools(agent: Agent[None, str], data: AssistantData) -> None:
 
     @tool(agent, "read", own=True, tier="voice", lists=("read",), output=TEXT)
     async def get_plan() -> str:
-        """Today's plan: events, the tasks Pisa placed in the free time (with why), when to leave, and what
+        """Today's plan: events, the tasks pisa placed in the free time (with why), when to leave, and what
         didn't fit."""
         try:
             return _block(describe_plan(await data.plan(), tz))
@@ -138,7 +138,7 @@ def add_plan_tools(agent: Agent[None, str], data: AssistantData) -> None:
     @tool(agent, "read", own=True, tier="voice", lists=("read",), output=TEXT)
     async def what_now() -> str:
         """What the user should do now: the item in progress, the next one, or a task that fits the free
-        time ("Pisa, cosa faccio adesso?")."""
+        time ("pisa, cosa faccio adesso?")."""
         try:
             return _block(now_and_next(await data.plan(), data.now(), tz))
         except PisaError as err:

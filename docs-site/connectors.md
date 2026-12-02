@@ -40,9 +40,9 @@ credential or a consent.
 The connectors' names and settings are in English, or in Italian when `PISA_LANGUAGE=it`.
 
 API: `GET /v1/connectors`, `PATCH /v1/connectors/{id}`, `PUT /v1/connectors/{id}/credential`,
-`POST /v1/connectors/{id}/consent`; Google has its own `/v1/connectors/google` (see [API](api.md)). Once the server holds a Face ID key (the PISA
-app's), changes are signed operations: your client signs them with its own device key
-([Pairing](pairing.md#signed-operations)).
+`POST /v1/connectors/{id}/consent`; Google has its own `/v1/connectors/google` (see [API](api.md)). Changes are signed
+operations, by a key the server's signing policy accepts ([Pairing](pairing.md#signed-operations)); only before
+the server holds any key, and while the policy asks a device key, does the session token alone do them.
 
 ## Places
 
@@ -66,8 +66,8 @@ each and to its own monthly cap, in Settings → Connections ([Connections](conn
 set before v0.1.4 waits for that OK too.
 
 Keys are stored encrypted with `PISA_SECRETS_KEY`, which must be set first. From a client, storing a key is a
-signed operation once the server holds a Face ID key (op `place_key`, target `<provider>:<SHA-256 hex of the
-key>`); on a headless install, `pisa client call PUT /v1/places/providers/tavily/key --data @tavily-key.json`
+signed operation (op `place_key`, target `<provider>:<SHA-256 hex of the key>`, by a key the signing policy
+accepts); on a headless install, `pisa client call PUT /v1/places/providers/tavily/key --data @tavily-key.json`
 makes the same request. `GET /v1/places/providers` shows each provider's state, and
 `POST /v1/places/providers/{provider}/test` makes one real call to check its key (Tavily's spends one search).
 Which provider Pisa tries first for each job, the monthly cap and the costs: [Places and web

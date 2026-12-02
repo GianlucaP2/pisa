@@ -41,9 +41,11 @@ async def guardian_holding(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
 
 
 @router.post("/ledger/{line_id}/undo", response_model=s.LedgerLine)
-async def ledger_undo(line_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
-    """The line's own Undo while it lasts (409 `undo_expired` after, or when it never had one)."""
-    return await runtime.autopilot.ledger.undo(line_id)
+async def ledger_undo(line_id: str, device: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+    """The line's own Undo while it lasts (409 `undo_expired` after, or when it never had one). Contract 2.8:
+    a calendar change's undo Google tells the attendees about is a send: 403 `signature_kind_required` from a
+    device that holds no key of the kind the signing policy asks for `send`, and nothing is sent."""
+    return await runtime.autopilot.ledger.undo(line_id, device=device.id)
 
 
 # --- stop everything ----------------------------------------------------------------------------------------
@@ -129,8 +131,9 @@ async def autonomy_ask(action_type: str, _: DeviceDep, runtime: RuntimeDep, lang
 async def set_autonomy(
     action_type: str, body: s.AutonomySet, device: DeviceDep, runtime: RuntimeDep, lang: LangDep
 ) -> dict[str, Any]:
-    """Change a level: only with a signature over an `autonomy` challenge, by a Face ID key or this device's
-    own key (`device-<device id>`); 403 `biometric_required` otherwise. `email_send` stays at ask (400)."""
+    """Change a level: only with a signature over an `autonomy` challenge, by a key of this device the
+    signing policy accepts (class `saved_approval`); 403 `biometric_required` or `signature_kind_required`
+    otherwise. `email_send` stays at ask (400)."""
     return await runtime.autopilot.autonomy.set_signed(
         action_type,
         body.level,
@@ -144,9 +147,11 @@ async def set_autonomy(
 
 @router.post("/phone/challenge", response_model=s.Challenge)
 async def phone_challenge(body: s.ChallengeIn, device: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
-    """What the phone signs after Face ID: an autonomy level, or a new key (once one exists). An approval with
-    `approval_id` and `interrupt_id` gets contract 2's `pisa-approval/2` text, bound to this device
-    (CONTRACT-2 §6.2)."""
+    """What a device signs: an autonomy level, a new key's vouch (`add_key`), a skill, an owner action
+    (`device`), or an approval: with `approval_id` and `interrupt_id`, contract 2.8's `pisa-approval/3` text,
+    bound to this device (CONTRACT-2 §6.2). Every text names the signing policy's version and the kind it asks
+    (`policy`, `floor`). `attest`: App Attest's client data for a Secure Enclave key and its declared kind (at
+    most 10 an hour per device, 429)."""
     return await runtime.autopilot.keys.challenge_for(
         phone_keys.ChallengeRequest(**body.model_dump()),
         device.id,
@@ -157,8 +162,10 @@ async def phone_challenge(body: s.ChallengeIn, device: DeviceDep, runtime: Runti
 
 @router.post("/phone/keys", status_code=201, response_model=s.PhoneKey)
 async def phone_key(body: s.PhoneKeyIn, device: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
-    """Register the phone's P-256 key (shared with). The first needs nothing; later ones need a signature
-    from a registered key over an `add_key` challenge."""
+    """Register this device's P-256 key with the kind it proves (contract 2.8): `presence` or `biometric` by
+    App Attest (`attestation`) or by a vouch over an `add_key` challenge naming the key, its kind and this
+    device, by a key at least as strong; with no proof, `device`. While no presence-or-better key exists, a
+    host-paired iPhone registers without a vouch; then every new key needs one."""
     return await runtime.autopilot.keys.register(
         body.key_id,
         body.public_key,
@@ -168,6 +175,10 @@ async def phone_key(body: s.PhoneKeyIn, device: DeviceDep, runtime: RuntimeDep) 
         nonce=body.nonce,
         signature=body.signature,
         signer_key_id=body.signer_key_id,
+        kind=body.kind,
+        attestation=body.attestation,
+        attest_key_id=body.attest_key_id,
+        attest_nonce=body.attest_nonce,
     )
 
 
@@ -191,9 +202,9 @@ async def skill(skill_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[str, A
 async def enable_skill(
     skill_id: str, body: s.SkillEnable, device: DeviceDep, runtime: RuntimeDep
 ) -> dict[str, Any]:
-    """On only with a signature over a `skill` challenge, by a Face ID key or this device's own key
-    (`device-<device id>`; 403 `biometric_required` otherwise), and only a view whose trial passed every
-    check (400)."""
+    """On only with a signature over a `skill` challenge, by a key of this device the signing policy accepts
+    (403 `biometric_required` or `signature_kind_required` otherwise), and only a view whose trial passed
+    every check (400)."""
     return await runtime.autopilot.skills.enable(
         skill_id, body.nonce, body.signature, body.key_id, device_id=device.id
     )

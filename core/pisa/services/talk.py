@@ -102,7 +102,7 @@ from pisa.ports.talker import (
     TalkerError,
     TalkerSession,
 )
-from pisa.services import devices, disclosure, notifications
+from pisa.services import a2ui, devices, disclosure, notifications
 from pisa.services.plan_store import stored_current
 from pisa.services.reflex import Reflexed
 from pisa.services.voice_id import RATE as GATE_RATE
@@ -390,9 +390,16 @@ class TalkScreen:
     front."""
 
     def __init__(
-        self, link: "Link", kinds: frozenset[str], lang: str, blocks: frozenset[str] | None = None
+        self,
+        link: "Link",
+        kinds: frozenset[str],
+        lang: str,
+        blocks: frozenset[str] | None = None,
+        *,
+        pixel_matrix: bool = False,
     ) -> None:
         self._link = link
+        self.pixel_matrix = pixel_matrix
         self.kinds = kinds
         self.blocks = blocks  # the drawing blocks the phone draws (None: none)
         self._lang = lang
@@ -456,6 +463,13 @@ class TalkScreen:
     def surface(self, surface_id: str, content: dict[str, Any]) -> None:
         """A card of the talk's turn (a place, the sources), in the exchange's run on the talk's channel."""
         self._link.send({"type": "talk.surface", "surface_id": surface_id, "content": content})
+
+    async def show_pixels(self, summary: str, runs: list[dict[str, int]]) -> bool:
+        if not self.pixel_matrix:
+            return False
+        surface_id = f"pixel-matrix:{uuid.uuid4()}"
+        self.surface(surface_id, a2ui.pixel_matrix_content(surface_id, summary, runs))
+        return True
 
     def note(self, title: str, lines: list[str], kind: str = "info") -> None:
         kept = [line[:200] for line in lines if line.strip()][:6] or [title[:200]]
@@ -573,6 +587,7 @@ class TalkRun:
     # recent lines: (when, words, the words of its questions)
     _pisa_lines: list[tuple[float, list[str], list[str]]] = field(default_factory=list)
     _pisa_line: str = ""  # Pisa's line being said now (its partial words)
+    _pisa_texts: list[tuple[float, str]] = field(default_factory=list)  # Pisa's recent lines as said
     _barged_at: float = 0.0  # the user's voice last cut Pisa's line
     _barge_echo: bool = False  # that barge-in had no voice in the phone's audio (Pisa's echo)
     _barge_line: list[str] = field(default_factory=list)  # … and the words of the line it landed on
@@ -1255,6 +1270,7 @@ class TalkRun:
                             if self_rules.until(line[0], len(line[1])) >= now
                         ]
                         self._pisa_lines = [*kept, (now, form.echo_words(text), _asked_words(text))]
+                        self._pisa_texts = [*self._pisa_texts, (now, text)][-self_rules.KEPT_LINES :]
                     if self._line_for is None:  # filed when Pisa's line starts, not when it ends
                         self._line_for = self._finals + 1 if self._owner_open else self._finals
                     if final:
@@ -1879,8 +1895,14 @@ class TalkRun:
         self._trace_for[n] = trace
         for old in [k for k in self._trace_for if k <= n - SAID_KEPT]:
             del self._trace_for[old]  # bounded, as `_said_for`
-        # a spoken yes decides Pisa's question by code only within 10 s of Pisa having said it aloud
-        spoken = self._ask_spoken_at is not None and time.monotonic() - self._ask_spoken_at <= YES_WINDOW_S
+        # a spoken yes decides Pisa's question by code only within 10 s of Pisa having said it aloud, and only
+        # when it is the user's own: never a yes that may be Pisa's own word heard back (the voice gate, when
+        # on, already kept only their voice)
+        spoken = (
+            self._ask_spoken_at is not None
+            and time.monotonic() - self._ask_spoken_at <= YES_WINDOW_S
+            and (self.gate is not None or not self._said_by_pisa(words))
+        )
         hold = asyncio.create_task(self._hold_later())
         try:
             self._think_task, self._thinking_on = (
@@ -1964,6 +1986,20 @@ class TalkRun:
             self._exchange.whisper_kind = whisper.kind.value
         if not self._speaking:
             self._send_state("listening")
+
+    def _said_by_pisa(self, words: str) -> bool:
+        """Their bare yes or no opens a sentence of a line Pisa's voice said that can still come back
+        (`self.said_by_pisa`)."""
+        now = time.monotonic()
+        lines = [
+            text for at, text in self._pisa_texts if self_rules.until(at, len(form.echo_words(text))) >= now
+        ]
+        if self._pisa_line:
+            lines.append(self._pisa_line)
+        if self_rules.said_by_pisa(words, lines, bare=_bare_yes_or_no):
+            self.timeline.add("yes_said_by_pisa")
+            return True
+        return False
 
     async def _hold_later(self) -> None:
         await asyncio.sleep(HOLD_WHISPER_AFTER_S)
@@ -2442,6 +2478,7 @@ class Opening:
     line: str = ""
     ask_id: uuid.UUID | None = None
     kinds: frozenset[str] = frozenset(OBJECT_KINDS) - {"sheet", "drawing"}
+    pixel_matrix: bool = False  # the phone negotiated core:3 on its live session
     blocks: frozenset[str] | None = None  # the drawing blocks the phone draws (its WebSocket hello's)
     chosen: Callable[[str, str], Awaitable[str | None]] = lambda object_id, option: _no_words()
     # a tap on a drawing's element (its object id, the element id) → the turn's words
@@ -2686,7 +2723,9 @@ class TalkService:
                     still=lambda: voice_id.still(profile.route, profile.model_version),
                 )  # fmt: skip
                 run.timeline.add("gate", decision="on", route=opening.route, model=gated[0].model)
-            run.screen = TalkScreen(link, opening.kinds, lang, opening.blocks)
+            run.screen = TalkScreen(
+                link, opening.kinds, lang, opening.blocks, pixel_matrix=opening.pixel_matrix
+            )
             run.first_line = opening.line
             if self._reflex is not None:
                 self._shared(hooks, run, device_id, lang)

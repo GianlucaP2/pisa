@@ -633,7 +633,7 @@ _NEEDS_WORDS = frozenset({"plan", "item", "changes", "note", "choice"})
 _ACK_WORDS = {
     "shown": "Shown on the {surface}, in front.",
     "queued": "Queued: the app isn't in front (locked, or in the background); there when "
-    "the user opens Pisa.",
+    "the user opens pisa.",
     "deferred": "Waiting with an unseen dot: the user is reading or editing something on the phone.",
     "unavailable": "Not shown: no screen in use (glasses only, or no phone connected). Say it in words.",
     "unsupported": "Not shown: this app can't show a {kind}. Say it in words.",
@@ -929,7 +929,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         day: str = "today", focus: Focus = "offer", highlight: str | None = None,
         options_id: str | None = None, purpose: str = "",
     ) -> str:  # fmt: skip
-        """Show the day's plan (Pisa's own plan, as on Today) on the user's phone. Use it when a look beats a
+        """Show the day's plan (pisa's own plan, as on Today) on the user's phone. Use it when a look beats a
         sentence: several moves, a new order, travel and leave-at times, or options to compare.
 
         Args:
@@ -937,7 +937,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             day: "today", "tomorrow", a weekday or YYYY-MM-DD.
             focus: take (in front now), offer (a chip one tap away), quiet (into the history only).
             highlight: an item's id or title to point at.
-            options_id: show Pisa's latest options next to the current plan; nothing changes until
+            options_id: show pisa's latest options next to the current plan; nothing changes until
             apply_option.
         """
         p = turn()
@@ -945,7 +945,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         if when is None:
             return "Not shown: name the day as today, tomorrow, a weekday or YYYY-MM-DD."
         if options_id is not None and not re.fullmatch(r"[0-9a-fA-F-]{36}", options_id.strip()):
-            return "Not shown: options_id is the id Pisa's options gave."
+            return "Not shown: options_id is the id pisa's options gave."
         object_id = f"plan:{when.isoformat()}"
         if (refused := p.held("show_plan", "plan", object_id)) is not None:
             return refused
@@ -1077,7 +1077,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
 
     @tool(agent, "read", own=True, tier="always", shows=True, output=TEXT)
     async def show_changes(since: str | None = None, focus: Focus = "offer", purpose: str = "") -> str:
-        """Show what Pisa did or proposed (Changes): each with its why and its Undo while it lasts.
+        """Show what pisa did or proposed (Changes): each with its why and its Undo while it lasts.
 
         Args:
             purpose: what the user gets from seeing it, one line in their language.
@@ -1206,13 +1206,13 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         )  # hosts of pages read, never a mere result
         if not built:
             return (
-                "Not shown: a sheet needs at least one block Pisa can show (" + "; ".join(dropped[:3]) + ")."
+                "Not shown: a sheet needs at least one block pisa can show (" + "; ".join(dropped[:3]) + ")."
             )
         if (empty := _drawing_lost(blocks, built)) is not None:
             return f"Not shown: {empty} (" + "; ".join(dropped[:3]) + "). " + LOST_DRAWING
         lang = p.lang if p.lang in ("it-IT", "en-US") else "en-US"
         data: dict[str, Any] = {
-            "title": " ".join(title.split())[:120] or "Pisa",
+            "title": " ".join(title.split())[:120] or "pisa",
             "blocks": built,
             "lang": lang,
         }
@@ -1258,7 +1258,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             options: 2-5 options, ids "o1" to "o5".
             focus: take, offer or quiet.
             expires_min: minutes the question stays open (1-60).
-            options_id: when the options are Pisa's plan options (plan_options), their id, with the same
+            options_id: when the options are pisa's plan options (plan_options), their id, with the same
                 option ids: a tap then chooses that option.
         """
         p = turn()
@@ -1278,7 +1278,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             return refused
         linked = (options_id or "").strip()
         if linked and not re.fullmatch(r"[0-9a-fA-F-]{36}", linked):
-            return "Not shown: options_id is the id Pisa's options gave."
+            return "Not shown: options_id is the id pisa's options gave."
         listed = [{"id": i, "label": " ".join(o.label.split())[:40]} | (
             {"detail": " ".join(o.detail.split())[:80]} if o.detail and o.detail.strip() else {}
         ) for i, o in zip(ids, options, strict=True)]  # fmt: skip

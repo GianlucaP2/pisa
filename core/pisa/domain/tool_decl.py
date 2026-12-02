@@ -7,7 +7,7 @@ The one hand-written declaration is the `@tool(...)` decorator on the tool's bod
 Fields:
 - `effect`: `read` reads or shows and changes nothing; `own_write` changes something of theirs (their
   calendar, tasks, profile, drafts, Pisa's own settings) and says so; `proposal` prepares or proposes (their
-  yes, their tap or their Face ID does it); `outward` reaches someone else (an email sent, a call dialled);
+  yes, their tap or their signed yes does it); `outward` reaches someone else (an email sent, a call dialled);
   `spend` starts or lets go on work that spends (none today).
 - `own`: a read of Pisa's OWN records (their lists, Pisa's records, their profile, the screen's objects),
   never outside text. Every other read is outside text (fail closed); `outside` names the kind its text is

@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from pisa.api.app import create_app
+from pisa.api.deps import signed_routes
 from pisa.settings import Settings
 
 
@@ -94,9 +95,12 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
     assert TestClient(create_app(plain)).get("/readyz").json()["push"] == "off"  # no team id, no topic
 
 
-# the contract as published at 2.7 (the app's builds are made against it), with `info.version` (the package's
-# version, which moves with every release) blanked: the file differs from the published one in that field only
-PUBLISHED_CONTRACT_SHA256 = "e3b3a4a434f654d2d36fd2696a5ddf04708644014deeec50f26a9a294b4562e2"
+# the contract as published at 2.8 (the app's builds are made against it), with `info.version` (the
+# package's version, which moves with every release) blanked: the file differs from the published one in that
+# field only. 2.8: the signing policy, the draft link, the feature ids, core:3, one yes, then act (end_state,
+# failure_code, latched, retry_available), the signing floor of an unsigned yes and of an outward undo, and a
+# documented 403 on every route that takes a signature.
+PUBLISHED_CONTRACT_SHA256 = "1ef7af51e8efadcd91ea3b24bc9f7bd3a41ee4eaf440dc930ed6adafb5b9fade"
 
 
 def _contract(doc: dict[str, object]) -> str:
@@ -111,3 +115,19 @@ def test_the_contract_file_is_the_published_one_but_for_its_version() -> None:
     assert isinstance(info, dict)
     info["version"] = ""
     assert hashlib.sha256(_contract(doc).encode()).hexdigest() == PUBLISHED_CONTRACT_SHA256
+
+
+def test_every_route_that_takes_a_signature_documents_its_403() -> None:
+    """Contract 2.8: the signing policy can refuse any signed route's key (403 `biometric_required`,
+    `signature_kind_required`); the contract must say so for each one (the fuzzer found 17 that did not)."""
+    app = create_app(Settings(timezone="UTC", database_url="postgresql://unused@127.0.0.1:1/unused"))
+    routes = list(signed_routes(app.routes))
+    assert len(routes) >= 28
+    paths = app.openapi()["paths"]
+    missing = [
+        f"{method} {route.path}"
+        for route in routes
+        for method in sorted(route.methods or ())
+        if "403" not in paths[route.path][method.lower()]["responses"]
+    ]
+    assert missing == []

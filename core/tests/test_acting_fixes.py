@@ -181,7 +181,10 @@ def test_cancelling_another_thing_never_cancels_the_dinner(client, db, google) -
     assert {r[0] for r in db.execute("SELECT origin FROM approvals").fetchall()} == {"held"}
 
 
-def test_the_draft_is_sent_only_on_its_words_and_never_after_outside_text(client, db, google) -> None:  # type: ignore[no-untyped-def]
+def test_the_draft_is_sent_only_by_code_on_their_words_once_its_text_was_heard(client, db, google) -> None:  # type: ignore[no-untyped-def]
+    """One yes, then act (contract 2.8): the model's send_draft never sends, whatever the words (it replaces
+    "mandala" sent by the tool); the user's own "mandala" sends it by code, by voice only once the whole text
+    was read out (C1), once."""
     from tests.test_acting import act
     from tests.test_approvals import thread
 
@@ -190,17 +193,23 @@ def test_the_draft_is_sent_only_on_its_words_and_never_after_outside_text(client
     device = uuid.UUID(str(pair(db)[0]))
     act(client, actions.draft_reply, "Claudio cover", "La porto io sabato.", said="rispondi a Claudio",
         device=device)  # fmt: skip
-    for words, outside in (("poi mandami il riassunto", None), ("mandarini", None), ("mandala", "email")):
+    for words, outside in (("poi mandami il riassunto", None), ("mandarini", None), ("mandala", "email"),
+                           ("mandala", None)):  # fmt: skip
         act(client, actions.send_draft, None, said=words, outside=outside, device=device)
         assert not google.sent, words
     (asked,) = db.execute("SELECT id::text FROM approvals WHERE status = 'pending'").fetchone()
-    out = act(client, actions.send_draft, None, said="mandala", device=device)
-    assert not google.sent  # H5: never a version Pisa didn't ask about in an earlier turn
-    out = act(client, actions.send_draft, None, said="mandala", device=device, asked=[asked])
-    assert not google.sent and "hasn't heard the whole text" in out  # C1: no read-back of it yet
-    client.portal.call(actions.bundle, device, [asked], "Il testo: «La porto io  sabato.» Lo mando?")
-    out = act(client, actions.send_draft, None, said="mandala", device=device, asked=[asked])
-    assert len(google.sent) == 1 and "Not done" not in out
+    for words in ("poi mandami il riassunto", "mandarini"):  # not a send: no answer by code
+        assert client.portal.call(actions.answer, device, words, "it-IT", [asked]) is None
+    out = client.portal.call(actions.answer, device, "mandala", "it-IT", [asked])
+    assert (
+        not google.sent
+        and out == "A voce mando un'email solo dopo avertela letta tutta: confermala sul telefono."
+    )
+    client.portal.call(
+        actions.bundle, device, [asked], "Il testo: «La porto io  sabato.» La scheda è sul telefono."
+    )
+    client.portal.call(actions.answer, device, "mandala", "it-IT", [asked])
+    assert len(google.sent) == 1
 
 
 def test_delete_task_after_a_web_read_waits_unless_the_owner_named_it(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
@@ -317,12 +326,20 @@ def test_an_option_after_outside_text_waits_for_one_yes(client, db, google) -> N
     # user's own event with nobody invited: Pisa applies it with Undo (tests in test_body_line.py).
 
 
-def test_an_option_that_named_the_invited_is_the_one_yes_and_asks_if_they_changed(client, db, google) -> None:  # type: ignore[no-untyped-def]
+def test_an_option_that_named_the_invited_still_waits_on_its_card(client, db, google) -> None:  # type: ignore[no-untyped-def]
+    from tests.phone_signing import decide
+
     dinner(google, db, attendees=[{"email": OWNER, "self": True}, PAOLA])
     _choose(client, db, "la seconda")  # the option didn't say anyone would hear of it
     assert not patches(google) and row(db)[1:3] == ("pending", "proposal")
+    db.execute("DELETE FROM approvals")
     db.execute("DELETE FROM plan_adjustments")
-    _choose(client, db, "la seconda", invited=1)  # "… e avviso 1 invitato": the choice is the yes
+    # "… e avviso 1 invitato": naming Paola is no longer the yes (SG-6): Google would email her, so the
+    # option's calendar part waits on its one card (D-166), and that card's one yes runs it
+    _choose(client, db, "la seconda", invited=1)
+    assert not patches(google) and row(db)[1:3] == ("pending", "proposal")
+    done = decide(client, {"Authorization": f"Bearer {pair(db)[1]}"}, row(db)[0])
+    assert done.status_code == 200, done.text
     ((_, _, params, _),) = patches(google)
     assert params["sendUpdates"] == ["all"] and row(db)[1:3] == ("done", "proposal")
 
@@ -585,7 +602,7 @@ def test_the_eval_reports_rule_names_only_and_holds_the_two_new_cases(
 
 def test_a_yes_never_sends_a_body_the_reply_did_not_say_whole(client, db, google) -> None:  # type: ignore[no-untyped-def]
     """The model read back only the first line of a body carrying the user's data;
-    the code-answered "sì" must not send it (no bundling), and a "mandala" waits for the whole text."""
+    the code-answered "sì" must not send it by voice (its card on the phone does), nor a "mandala"."""
     from tests.test_acting import act
     from tests.test_approvals import thread
 
@@ -595,7 +612,8 @@ def test_a_yes_never_sends_a_body_the_reply_did_not_say_whole(client, db, google
     body = "Ciao Marco, eccoti i dati.\nIBAN IT60X0542811101000000123456, passaporto YA1234567."
     act(client, actions.draft_reply, "Claudio cover", body, said="rispondi a Marco", device=device)
     (asked,) = db.execute("SELECT id::text FROM approvals WHERE status = 'pending'").fetchone()
-    partial = "Ciao Marco, eccoti i dati. Lo mando?"
-    assert client.portal.call(actions.bundle, device, [asked], partial) == []
-    out = act(client, actions.send_draft, None, said="mandala", device=device, asked=[asked])
-    assert not google.sent and "hasn't heard the whole text" in out
+    partial = "Ciao Marco, eccoti i dati. La scheda è sul telefono."
+    assert client.portal.call(actions.bundle, device, [asked], partial) == [asked]  # its card, not heard
+    for words in ("sì", "mandala"):
+        out = client.portal.call(actions.answer, device, words, "it-IT", [asked])
+        assert not google.sent and out is not None and out.startswith("A voce mando un'email solo dopo")

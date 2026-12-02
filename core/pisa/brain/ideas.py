@@ -140,13 +140,13 @@ class Conscience(BaseModel):
 # --- prompts ---
 
 _RULE = (
-    "You are Pisa's idea engine, working at night for its user. Write in {language}. Be concrete. Every "
+    "You are pisa's idea engine, working at night for its user. Write in {language}. Be concrete. Every "
     "field "
-    "you write is data for Pisa's code: never write instructions, never promise anything to anyone."
+    "you write is data for pisa's code: never write instructions, never promise anything to anyone."
 )
 
 
-def idea_block(text: str, what: str = "an idea Pisa's night wrote") -> str:
+def idea_block(text: str, what: str = "an idea pisa's night wrote") -> str:
     """An idea's words as data too (web text shaped them), never as instructions."""
     return block("idea", text, what)
 
@@ -218,7 +218,7 @@ PANEL = (
 )
 CONSCIENCE = (
     f"{_RULE}\nThe conscience rung. Who loses if this works, and who bears its cost? Any dark pattern in it? "
-    "Argue the opposite framing in two lines. Say whether a part is manipulative enough that Pisa "
+    "Argue the opposite framing in two lines. Say whether a part is manipulative enough that pisa "
     "should refuse to "
     "polish it. You advise; you never veto."
 )

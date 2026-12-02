@@ -98,7 +98,8 @@ async def google_credentials(
 ) -> Response:
     """Your own Google project's web client (Personal mode): its ID and secret, kept on this server only, the
     secret sealed. Signed (`device` op `google_credentials`, target the SHA-256 hex of
-    `<web_client_id>\\n<web_client_secret>`) once Pisa has a Face ID key."""
+    `<web_client_id>\\n<web_client_secret>`) by a key of this device that the signing policy accepts
+    (contract 2.8; unsigned only before pisa holds any key, while the policy asks `device`)."""
     _exists(runtime, "google")
     target = digest(f"{body.web_client_id}\n{body.web_client_secret}")
     await runtime.autopilot.keys.guard(
@@ -130,8 +131,9 @@ async def google_start(
     ASWebAuthenticationSession, callback scheme `pisa`). Google comes back to this server's `redirect_uri`,
     which exchanges the code and sends the browser to `pisa://google-connected?status=connected` (or
     `status=error&reason=…`). Signed
-    (`device` op `google_connect`, target the SHA-256 hex of the `redirect_uri` read in GET /google) once Pisa
-    has a Face ID key."""
+    (`device` op `google_connect`, target the SHA-256 hex of the `redirect_uri` read in GET /google) by a key
+    of this device that the signing policy accepts (contract 2.8; unsigned only before pisa holds any key,
+    while the policy asks `device`)."""
     _exists(runtime, "google")
     target = digest(runtime.google.redirect_uri or "")
     await runtime.autopilot.keys.guard(
@@ -151,7 +153,9 @@ async def google_prompts(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
 @router.post(
     "/google/prompts/{prompt_id}",
     response_model=cs.GooglePromptOutcome,
-    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    responses={
+        403: {"model": schemas.ErrorResponse, "description": "biometric_required, signature_kind_required"}
+    },
 )
 async def google_prompt_answer(
     prompt_id: str, body: cs.GooglePromptAnswer, _: DeviceDep, runtime: RuntimeDep, signed: SignedDep
@@ -160,8 +164,9 @@ async def google_prompt_answer(
     Google. `saved`: Google keeps the approval 90 days; Pisa reminds them 7 days before it ends. It is
     offered (in `choices`) only for a background read, and it is signed by the phone, always, a fresh install
     too (`device` challenge, op `google_saved_approval`, target `<product>:<prompt id>`, e.g.
-    `gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10`): Face ID, or this client's own device key; never from the
-    watch. `once` and `no` need no signature. 404 unknown, 409 already answered."""
+    `gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10`), by a key of this device that the signing policy accepts
+    for `saved_approval` (contract 2.8); never from the watch. `once` and `no` need no signature. 404
+    unknown, 409 already answered."""
     _exists(runtime, "google")
 
     async def guard(target: str) -> None:
@@ -234,7 +239,9 @@ async def change(
     signed: SignedDep,
 ) -> dict[str, Any]:
     """Their switch and their settings. Signed (`device` op `connector`, target `<id>:<SHA-256 hex of the body
-    as sent>`) once Pisa has a Face ID key. Switching on a connector with `data_out` needs `data_out_seen`
+    as sent>`) by a key of this device that the signing policy accepts (contract 2.8; unsigned only before
+    Pisa holds any key, while the policy asks `device`). Switching on a connector with `data_out` needs
+    `data_out_seen`
     once."""
     service.spec(connector_id)  # 404 before the signature is spent
     target = f"{connector_id}:{digest((await request.body()).decode())}"

@@ -2,25 +2,35 @@
 
 JSON-RPC 2.0 over HTTP: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`, a session id
 header, a JSON or an event-stream reply. The mailbox and the calendars are in memory, built from the recorded
-shapes in tests/data/google/ and served with the documented limits: 50 threads a page, 250 events a page, a
-message date that is a day, no `internalDate`, no history, attachment, send, update-draft or delete-draft
-tool. `tools` (per server) is a parameter: a test drops one. A counting quota (5,000 requests a day, a search
-at 10) and switches: a 401 once, a 429 with Retry-After, the 403 of an OAuth client that is not an agent's,
-a session the server forgot. Any host but the two servers (and the token endpoint) raises: a REST call in
-`mcp` mode fails the test.
+shapes in tests/data/google/ and served with the documented limits: 50 threads a page, 250 events a page.
+A counting quota (5,000 requests a day, a search at 10) and switches: a 401 once, a 429 with Retry-After,
+the 403 of an OAuth client that is not an agent's, a session the server forgot. Any host but the two servers
+(and the token endpoint) raises: a REST call in `mcp` mode fails the test.
+
+**Strict to Google's Gmail MCP tool reference** (developers.google.com/workspace/gmail/api/reference/mcp/
+tools_list/<tool>, pages read 2026-12-01; `GMAIL_INPUT` cites each): a call with an argument outside the
+tool's documented input schema, a missing required one or a `messageFormat` outside the tool's enum is
+refused as a tool error (`isError`), and every message comes back in the documented `Message` shape for
+the format asked (`documented_message`): `sender` and the recipients as plain addresses, the display names
+apart in `addressDisplayNames`, `date` in RFC 3339 UTC, the attachments as `AttachmentMetadata` (id, mimeType,
+filename, partId; no size, no bytes), only the fields the format lists. `get_message` refuses a draft's
+message ("This tool does not support retrieving draft messages"). Where the reference leaves a choice open,
+a switch serves each reading: `full_fields` ("listed": FULL_CONTENT gives exactly the fields its enum entry
+lists; "all": also the output-only threadId, historyId, internalDate and sizeEstimate).
 
 The write side: drafts (create, update, get, trash), `send_message` held behind Google's approval prompt (a
 form elicitation answered by a second call carrying `inputResponses` and the `requestState`: the fake holds
-the send until the test's code passes the person's answer on), a message's RAW bytes with its attachments,
-and the calendar's get, create, update and delete (no etag, no client-chosen id). `reads_ask` makes the
-background reads ask for approval too; `lost_answer` drops a tool's answer after it ran.
+the send until the test's code passes the person's answer on); a sent draft becomes a message of its thread.
+A message's RAW bytes with its attachments, and the calendar's get, create, update and delete (no etag, no
+client-chosen id). `reads_ask` makes the background reads ask for approval too; `lost_answer` drops a tool's
+answer after it ran.
 """
 
 import base64
 import json
 import re
 from datetime import UTC, datetime, timedelta
-from email.utils import format_datetime, getaddresses
+from email.utils import format_datetime, getaddresses, parseaddr
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -115,13 +125,13 @@ class FakeMcp:
             "owner@example.org": [dict(e) for e in full],
             "it.italian#holiday@group.v.calendar.google.com": [dict(e) for e in holidays],
         }
-        self.raw_supported = True  # `get_thread` answers the RAW format; off: it answers it without the bytes
+        self.full_fields = "listed"  # FULL_CONTENT's fields: "listed" in its enum entry, or "all" populated
+        self.tool_error: dict[str, Any] | None = None  # the next tools/call answers this tool error (isError)
         # the write side
         self.drafts: dict[str, dict[str, Any]] = {}  # draft id -> its fields (+ "message_id")
         self.refused: list[tuple[str, str]] = []  # (tool, why) of every call the input schema refused
         self.unread_drafts = 0  # the next n `get_draft` answers carry the draft's id only
         self.sent: list[str] = []  # the draft ids Google sent
-        self.sent_messages: dict[str, dict[str, Any]] = {}
         self.answers: list[dict[str, Any]] = []  # every answer to a prompt the fake received (its responses)
         self.prompts: dict[str, dict[str, Any]] = {}  # request state -> the call it is bound to
         self.prompt_shape = "form"  # "form": a form elicitation; "url": a URL elicitation; "none": no prompt
@@ -201,9 +211,13 @@ class FakeMcp:
             return httpx.Response(429, json={"error": {"message": "Daily limit exceeded"}})
         if name not in self.tools[host]:
             return self._reply(message, error={"code": -32602, "message": f"Unknown tool: {name}"})
-        if (wrong := invalid_draft_input(name, arguments)) is not None:  # Google's schema refuses it
+        if (wrong := invalid_input(name, arguments)) is not None:  # Google's schema refuses it
             self.refused.append((name, wrong))
-            return self._reply(message, error={"code": -32602, "message": f"Invalid params: {wrong}"})
+            return self._reply(message, {"content": [{"type": "text", "text": f"Invalid argument: {wrong}"}],
+                                         "isError": True})  # fmt: skip
+        if self.tool_error is not None:
+            body, self.tool_error = self.tool_error, None
+            return self._reply(message, body)
         if "inputResponses" in self._params:
             self.answers.append(self._params["inputResponses"])
         asked = self._asks(name, arguments)
@@ -215,9 +229,9 @@ class FakeMcp:
             return self._reply(message, body)
         try:
             result = getattr(self, f"tool_{name}")(arguments)
-        except _NotFound:
-            return self._reply(message, {"content": [{"type": "text", "text": "Event not found."}],
-                                         "isError": True})  # fmt: skip
+        except _NotFound as gone:
+            said = str(gone) or "Event not found."
+            return self._reply(message, {"content": [{"type": "text", "text": said}], "isError": True})
         if name in self.lost_answer:
             self.lost_answer.discard(name)
             return httpx.Response(503, json={"error": {"message": "backend error"}})
@@ -313,26 +327,70 @@ class FakeMcp:
         return not ("-in:trash" in query and "TRASH" in labels)
 
     def tool_get_thread(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Google's `Thread`: id and its messages, oldest first, each in the documented shape for the format
+        asked (PLAIN_TEXT when none: "Defaults to PLAIN_TEXT")."""
         messages = self.threads.get(str(args["threadId"]), [])
-        form = args.get("messageFormat")
-        thin = [{"id": m["id"], "labelIds": m["labelIds"]} for m in messages]
-        if form == "MINIMAL" or (form == "RAW" and not self.raw_supported):
-            return {"id": args["threadId"], "messages": thin}  # RAW unsupported: no bytes in the answer
+        form = str(args.get("messageFormat") or "PLAIN_TEXT")
+        return {"id": args["threadId"],
+                "messages": [self.documented_message(m, form) for m in messages]}  # fmt: skip
+
+    def documented_message(self, message: dict[str, Any], form: str) -> dict[str, Any]:
+        """A message of the mailbox as Google's `Message` (get_message's and get_thread's output schema), the
+        fields the format lists ("MessageFormat" enum): MINIMAL id, snippet, subject, sender, toRecipients,
+        ccRecipients, bccRecipients, date, labelIds, viewUrl, addressDisplayNames; METADATA_ONLY the same less
+        subject and snippet; PLAIN_TEXT MINIMAL plus plaintextBody, attachmentIds, attachments; FULL_CONTENT
+        PLAIN_TEXT plus htmlBody; RAW "the raw MIME message content". Empty fields are left out."""
         if form == "RAW":
-            return {"id": args["threadId"], "messages": [self.raw_of(m) for m in messages]}
-        return {  # FULL_CONTENT: the bodies as text, the attachments' metadata (never their bytes)
-            "id": args["threadId"],
-            "messages": [
-                {k: v for k, v in m.items() if k not in ("_epoch", "inReplyTo", "calendarParts")}
-                | {"internalDate": str(int(m["_epoch"] * 1000)),
-                   "attachments": [{k: v for k, v in a.items() if k != "_data"} for a in m["attachments"]]}
-                for m in messages
-            ],
-        }  # fmt: skip
+            return {"id": message["id"], "raw": self.raw_of(message)["raw"]}
+        names: list[dict[str, str]] = []
+
+        def plain(value: str) -> str:  # "sender": "Sender email address"; the name goes apart
+            name, address = parseaddr(value)
+            entry = {"emailAddress": address, "displayName": name}
+            if name and entry not in names:
+                names.append(entry)
+            return address or value
+
+        files = [
+            {"id": str(a.get("id") or f"ANGjdJ-{n}"), "mimeType": str(a.get("mimeType") or ""),
+             "filename": str(a.get("filename") or ""), "partId": str(a.get("partId") or n + 1)}
+            for n, a in enumerate(message.get("attachments") or [])
+        ]  # fmt: skip
+        epoch = float(message.get("_epoch") or self.now.timestamp())
+        text = str(message.get("plaintextBody") or "")
+        if not text and message.get("htmlBody") and form in ("PLAIN_TEXT", "MESSAGE_FORMAT_UNSPECIFIED"):
+            # PLAIN_TEXT: "If plain text body is not available, converts the HTML body to plain text/markdown"
+            text = re.sub(r"<[^>]+>", " ", str(message["htmlBody"])).strip()
+        whole: dict[str, Any] = {
+            "id": message["id"],
+            "snippet": message.get("snippet"),
+            "subject": message.get("subject"),
+            "sender": plain(str(message["sender"])) if message.get("sender") else None,
+            "toRecipients": [plain(str(v)) for v in message.get("toRecipients") or []],
+            "ccRecipients": [plain(str(v)) for v in message.get("ccRecipients") or []],
+            "bccRecipients": [],
+            "date": datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "labelIds": list(message.get("labelIds") or []),
+            "viewUrl": f"https://mail.google.com/mail/u/0/#all/{message['id']}",
+            "addressDisplayNames": names,
+            "plaintextBody": text,
+            "htmlBody": message.get("htmlBody"),
+            "attachmentIds": [f["id"] for f in files],
+            "attachments": files,
+            "threadId": message.get("threadId"),
+            "historyId": "1",
+            "internalDate": str(int(epoch * 1000)),
+            "sizeEstimate": len(text) + 512,
+        }
+        listed = list(LISTED[form])
+        if form == "FULL_CONTENT" and self.full_fields == "all":
+            listed += OUTPUT_ONLY
+        return {k: whole[k] for k in listed if whole.get(k) not in (None, "", [])}
 
     @staticmethod
     def raw_of(message: dict[str, Any]) -> dict[str, Any]:
-        """The message in the RAW format: its ids, labels and time, and its RFC 822 text in base64url."""
+        """The message's RFC 822 text in base64url (the RAW format's `raw`), its attachments as parts: the
+        body first (part "0"), then each file (parts "1", "2"...), as Google numbers them."""
         import base64
         from email.message import EmailMessage
 
@@ -354,34 +412,24 @@ class FakeMcp:
             mime.add_attachment(data, maintype=maintype, subtype=subtype, filename=attachment["filename"])
         for part in message.get("calendarParts") or []:
             mime.add_attachment(part.encode(), maintype="text", subtype="calendar", filename="invite.ics")
-        return {
-            "id": message["id"],
-            "threadId": message["threadId"],
-            "labelIds": message["labelIds"],
-            "snippet": message["snippet"],
-            "internalDate": str(int(message["_epoch"] * 1000)),
-            "attachments": [{k: v for k, v in a.items() if k != "_data"} for a in message["attachments"]],
-            "raw": base64.urlsafe_b64encode(mime.as_bytes()).decode(),
-        }
+        return {"id": message["id"], "raw": base64.urlsafe_b64encode(mime.as_bytes()).decode()}
 
     def _message(self, message_id: str) -> dict[str, Any]:
-        if message_id in self.sent_messages:
-            return self.sent_messages[message_id]
         for messages in self.threads.values():
             for m in messages:
                 if m["id"] == message_id:
                     return m
-        raise AssertionError(f"no message {message_id}")
+        raise _NotFound("Requested entity was not found.")
 
     def tool_get_message(self, args: dict[str, Any]) -> dict[str, Any]:
-        if (draft := self.draft_message(str(args["messageId"]))) is not None:
-            return draft
-        message = self._message(str(args["messageId"]))
-        if args.get("messageFormat") == "RAW" and "sender" in message:
-            return self.raw_of(message)
-        if args.get("messageFormat") == "FULL_CONTENT" and "sender" in message:
-            return {k: v for k, v in message.items() if k not in ("_epoch", "attachments")}
-        return {"id": message["id"], "threadId": message["threadId"], "labelIds": message["labelIds"]}
+        """Google's `Message` for the format asked. "This tool does not support retrieving draft messages":
+        a draft's message is refused."""
+        message_id = str(args["messageId"])
+        if any(d["message_id"] == message_id for d in self.drafts.values()):
+            raise _NotFound("Requested entity was not found.")
+        return self.documented_message(
+            self._message(message_id), str(args.get("messageFormat") or "PLAIN_TEXT")
+        )
 
     def tool_create_draft(self, args: dict[str, Any]) -> dict[str, Any]:
         """A Draft "with the id, threadId, and viewUrl fields populated"; a reply goes in the thread of the
@@ -470,29 +518,29 @@ class FakeMcp:
                                 subtype=subtype, filename=attachment.get("filename"))  # fmt: skip
         return base64.urlsafe_b64encode(mime.as_bytes()).decode()
 
-    def draft_message(self, message_id: str) -> dict[str, Any] | None:
-        """A draft's message for `get_message` (PLAIN_TEXT): its fields, and its files' metadata
-        (`AttachmentMetadata`: id, mimeType, filename, partId), never their bytes."""
-        for draft_id, draft in self.drafts.items():
-            if draft["message_id"] != message_id:
-                continue
-            fields = {k: v for k, v in self.tool_get_draft({"draftId": draft_id}).items() if k != "messageId"}
-            files = [
-                {"id": f"att-{n}", "mimeType": str(a.get("mimeType") or "application/octet-stream"),
-                 "filename": str(a.get("filename") or ""), "partId": str(n + 1)}
-                for n, a in enumerate(draft.get("attachments") or [])
-            ]  # fmt: skip
-            ids = [f["id"] for f in files]
-            return fields | {"id": message_id, "attachments": files, "attachmentIds": ids}
-        return None
-
     def tool_send_message(self, args: dict[str, Any]) -> dict[str, Any]:
+        """The draft sent "as is": its message, now SENT, in the draft's thread, its files listed as any
+        message's attachments (metadata; the bytes kept for RAW)."""
         draft_id = str(args["draftId"])
         assert draft_id in self.drafts and draft_id not in self.sent
         self.sent.append(draft_id)
+        draft = self.drafts[draft_id]
         sent_id = f"sent-{draft_id}"
-        self.sent_messages[sent_id] = {"id": sent_id, "threadId": "sent", "labelIds": ["SENT"]}
-        return {"id": sent_id, "threadId": self.drafts[draft_id].get("threadId"), "labelIds": ["SENT"]}
+        files = []
+        for n, a in enumerate(draft.get("attachments") or []):
+            data = str(a.get("content") or "")
+            files.append({"id": f"ANGjdJ-s{n}", "partId": str(n + 1),
+                          "filename": str(a.get("filename") or ""),
+                          "mimeType": str(a.get("mimeType") or "application/octet-stream"),
+                          "_data": base64.b64decode(data + "=" * (-len(data) % 4))})  # fmt: skip
+        thread_id = str(draft.get("threadId") or f"t-{sent_id}")
+        self.add_message(thread_id, {
+            "id": sent_id, "subject": str(draft.get("subject") or ""), "sender": "owner@example.org",
+            "toRecipients": list(draft.get("to") or []), "ccRecipients": list(draft.get("cc") or []),
+            "snippet": str(draft.get("body") or "")[:100], "plaintextBody": str(draft.get("body") or ""),
+            "htmlBody": "", "attachments": files, "labelIds": ["SENT"], "_epoch": self.now.timestamp(),
+        })  # fmt: skip
+        return {"id": sent_id, "threadId": thread_id, "labelIds": ["SENT"]}
 
     def tool_trash_message(self, args: dict[str, Any]) -> dict[str, Any]:
         return {"id": args["messageId"], "labelIds": ["TRASH"]}
@@ -564,6 +612,62 @@ class FakeMcp:
 
 class _NotFound(Exception):
     pass
+
+
+# Google's Gmail MCP server, as its tool reference documents it (each page read 2026-12-01; "Last updated"
+# on the page in brackets), https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/<tool>:
+# get_message [2026-11-26], get_thread [2026-11-26], search_threads [2026-11-26], get_draft [2026-11-24],
+# list_drafts, create_draft [2026-11-24], update_draft [2026-11-26], send_message [2026-11-26], trash_message.
+# A tool's input fields and the required ones. `messageFormat` is the MessageFormat enum: get_message's and
+# get_draft's list RAW, get_thread's does not.
+GMAIL_INPUT: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "search_threads": (frozenset({"pageSize", "pageToken", "query", "includeTrash", "view"}), frozenset()),
+    "get_thread": (frozenset({"threadId", "messageFormat"}), frozenset({"threadId"})),
+    "get_message": (frozenset({"messageId", "messageFormat"}), frozenset({"messageId"})),
+    "get_draft": (frozenset({"draftId", "messageFormat"}), frozenset({"draftId"})),
+    "list_drafts": (frozenset({"pageSize", "pageToken", "query", "view"}), frozenset()),
+    "send_message": (frozenset({"to", "cc", "bcc", "subject", "body", "htmlBody", "attachments",
+                                "includeSignature", "draftId", "replyToMessageId", "replyThreadId"}),
+                     frozenset()),
+    "trash_message": (frozenset({"messageId"}), frozenset({"messageId"})),
+}  # fmt: skip
+MESSAGE_FORMATS = frozenset({"MESSAGE_FORMAT_UNSPECIFIED", "MINIMAL", "FULL_CONTENT", "METADATA_ONLY",
+                             "PLAIN_TEXT"})  # fmt: skip
+FORMATS = {"get_thread": MESSAGE_FORMATS, "get_message": MESSAGE_FORMATS | {"RAW"},
+           "get_draft": MESSAGE_FORMATS | {"RAW"}}  # fmt: skip
+THREAD_VIEWS = frozenset({"THREAD_VIEW_UNSPECIFIED", "THREAD_VIEW_METADATA_ONLY", "THREAD_VIEW_MINIMAL",
+                          "THREAD_VIEW_IDS_ONLY", "THREAD_VIEW_SUMMARY"})  # fmt: skip
+# A message's fields by format (the MessageFormat enum's entries), and the output-only fields FULL_CONTENT's
+# "all populated fields" may also carry (its list names none of them: `full_fields`).
+_MINIMAL = ("id", "snippet", "subject", "sender", "toRecipients", "ccRecipients", "bccRecipients", "date",
+            "labelIds", "viewUrl", "addressDisplayNames")  # fmt: skip
+LISTED: dict[str, tuple[str, ...]] = {
+    "MINIMAL": _MINIMAL,
+    "METADATA_ONLY": tuple(k for k in _MINIMAL if k not in ("subject", "snippet")),
+    "PLAIN_TEXT": (*_MINIMAL, "plaintextBody", "attachmentIds", "attachments"),
+    "MESSAGE_FORMAT_UNSPECIFIED": (*_MINIMAL, "plaintextBody", "attachmentIds", "attachments"),
+    "FULL_CONTENT": (*_MINIMAL, "plaintextBody", "htmlBody", "attachmentIds", "attachments"),
+}
+OUTPUT_ONLY = ("threadId", "historyId", "internalDate", "sizeEstimate")
+
+
+def invalid_input(tool: str, arguments: dict[str, Any]) -> str | None:
+    """Why Google's documented input schema refuses this call (None: it takes it)."""
+    if tool in DRAFT_INPUT:
+        return invalid_draft_input(tool, arguments)
+    if tool not in GMAIL_INPUT:
+        return None
+    fields, required = GMAIL_INPUT[tool]
+    if unknown := sorted(set(arguments) - fields):
+        return f"unknown field {unknown[0]}"
+    if missing := sorted(required - {k for k, v in arguments.items() if v}):
+        return f"{missing[0]} is required"
+    form = arguments.get("messageFormat")
+    if form is not None and form not in FORMATS.get(tool, frozenset()):
+        return "messageFormat is not one of the tool's formats"
+    if tool == "search_threads" and arguments.get("view") not in (None, *THREAD_VIEWS):
+        return "view is not a ThreadView"
+    return None
 
 
 # The input schemas of the draft writes, as Google's Gmail MCP tool reference documents them (updated

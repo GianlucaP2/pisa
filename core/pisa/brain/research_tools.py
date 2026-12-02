@@ -144,7 +144,7 @@ class Point(BaseModel):
 class Finding(BaseModel):
     place_id: str = Field(description="the id from map_search or place_details")
     why: Annotated[str, StringConstraints(min_length=1, max_length=200)] = Field(
-        description="why Pisa picks it for them now: where they are, the hour, their taste, their day"
+        description="why pisa picks it for them now: where they are, the hour, their taste, their day"
     )
     pros: list[Point] = Field(default_factory=list, max_length=answer.POINTS_MAX)
     cons: list[Point] = Field(default_factory=list, max_length=answer.POINTS_MAX)
@@ -182,7 +182,7 @@ def add_research_tools(
             open_now: only places open now (some providers can't filter: then their hours decide).
             provider: "apple" or "google" for that map only; omit for the user's order. Google has the
                 ratings and attributes.
-            saying: optional: a few words Pisa says if this takes long, in the user's language ("Leggo
+            saying: optional: a few words pisa says if this takes long, in the user's language ("Leggo
                 le recensioni del secondo"); what you are doing, never a result.
         """
         research.doing(saying)
@@ -282,7 +282,7 @@ def add_research_tools(
         Args:
             place: a place id from map_search, or its name.
             reviews: also the reviews and the attributes (a dearer call); false for the facts only.
-            saying: optional: a few words Pisa says if this takes long, in the user's language ("Leggo
+            saying: optional: a few words pisa says if this takes long, in the user's language ("Leggo
                 le recensioni del secondo"); what you are doing, never a result.
         """
         research.doing(saying)
@@ -335,7 +335,7 @@ def add_research_tools(
         research.facts.add(("open", place.strip(), at.isoformat()))
         research.opening[(str(place_id), at.isoformat())] = state  # a check made, kept
         if not state["known"]:
-            text = f"{state['name']}: its hours are unknown, so Pisa can't tell whether it is open {when}."
+            text = f"{state['name']}: its hours are unknown, so pisa can't tell whether it is open {when}."
         else:
             change = state.get("next_change")
             after = f" until {change:%a %H:%M}" if state["open"] and change else ""
@@ -363,7 +363,7 @@ def add_research_tools(
             recent_days: only pages from the last N days (events, news, openings).
             language: the language of the pages you want, as a code ("it", "nl", "en"): pages from that
                 country rank higher. Write the query in that language too.
-            saying: optional: a few words Pisa says if this takes long, in the user's language ("Leggo
+            saying: optional: a few words pisa says if this takes long, in the user's language ("Leggo
                 le recensioni del secondo"); what you are doing, never a result.
         """
         research.doing(saying)
@@ -406,7 +406,7 @@ def add_research_tools(
 
         Args:
             url: the page's full address.
-            saying: optional: a few words Pisa says if this takes long, in the user's language ("Leggo
+            saying: optional: a few words pisa says if this takes long, in the user's language ("Leggo
                 le recensioni del secondo"); what you are doing, never a result.
         """
         research.doing(saying)
@@ -448,9 +448,9 @@ def add_research_tools(
         focus: Literal["take", "offer", "quiet"] = "take",
     ) -> str:
         """Show the complete answer of a pick or a comparison on the phone: a table of every candidate worth
-        seeing (up to 10, best first) and the top 3 with their photos. Pisa fills each place's facts itself
+        seeing (up to 10, best first) and the top 3 with their photos. pisa fills each place's facts itself
         from this turn's results (walk time, rating and reviews, open now, price, the guides that cite it);
-        you give why each fits them now and its pros and cons, each with its source. Pisa then says your
+        you give why each fits them now and its pros and cons, each with its source. pisa then says your
         `lead` aloud; write nothing after it.
 
         Args:
@@ -459,7 +459,7 @@ def add_research_tools(
             criteria: what matters for this answer, from their words and situation (1-6 short phrases).
             pick: the id of the place you would choose for them now.
             places: the candidates, best first (ids from map_search / place_details).
-            lead: what Pisa says aloud, in their language: two sentences, at most 30 words: what you found,
+            lead: what pisa says aloud, in their language: two sentences, at most 30 words: what you found,
             your
                 pick and the one reason that is theirs, and that the rest is on the phone.
             focus: take (in front now), offer (a chip one tap away), quiet (into the history only).
@@ -468,8 +468,8 @@ def add_research_tools(
 
     @tool(agent, "read", when="kept:findings", output=TEXT)
     async def my_findings(place: str | None = None) -> str:
-        """What Pisa found in this conversation's last research (the candidates, their facts, the guides and
-        quotes, the pros and cons, why Pisa picked each, the sources): for their deeper questions ("why this
+        """What pisa found in this conversation's last research (the candidates, their facts, the guides and
+        quotes, the pros and cons, why pisa picked each, the sources): for their deeper questions ("why this
         one and not the other?", "which guides cite it?", "the second one?"). Read it before searching again.
 
         Args:
@@ -480,7 +480,7 @@ def add_research_tools(
             return "No findings are kept in this conversation: research it."
         text = answer.digest(found, place)
         return block(
-            "findings", text, "what Pisa's research found earlier in this conversation: outside text"
+            "findings", text, "what pisa's research found earlier in this conversation: outside text"
         )
 
     @tool(agent, "read", tier="always", shows=True, output=TEXT)
@@ -816,7 +816,7 @@ async def _findings(
     }.get(status, "The table isn't on a screen the user sees: say the best two or three places")
     if status in TERMINAL:  # Pisa says the lead itself, the model adds nothing
         research.lead = spoken_lead(research, lead, rows)
-        then = f"Pisa says aloud: «{research.lead}» Write nothing more: the screen has the rest."
+        then = f"pisa says aloud: «{research.lead}» Write nothing more: the screen has the rest."
     else:
         then = "Now say the best two or three places, in a few sentences."
     return " ".join([f"{said}: {len(rows)} places, {rows[0]['name']} first.", card, *notes, then]).strip()
@@ -927,7 +927,7 @@ async def _show(
     research.shown = research.shown or status in TERMINAL
     said = {
         "shown": "The card is on the user's phone.",
-        "queued": "The card waits on the phone: it is there when the user opens Pisa.",
+        "queued": "The card waits on the phone: it is there when the user opens pisa.",
         "deferred": "The card waits on the phone with an unseen dot.",
     }.get(status, "The card isn't on a screen the user sees: say the places.")
     return " ".join([f"Shown: {', '.join(p['name'] for p in shown)}.", said, *notes])

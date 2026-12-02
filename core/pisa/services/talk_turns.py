@@ -13,8 +13,8 @@ from typing import Any
 
 from pisa.brain.research_turn import WORKING
 from pisa.domain import approvals as approval_rules
+from pisa.domain import protocol_versions, wrist
 from pisa.domain import talk as form
-from pisa.domain import wrist
 from pisa.domain.errors import PisaError
 from pisa.domain.whisper import Kind
 from pisa.logging import get_logger
@@ -52,9 +52,11 @@ class TalkTurns:
         live = self.live()
         kinds = live.screen.kinds if live is not None else frozenset()
         blocks = getattr(live.screen, "blocks", None) if live is not None else None
+        pixel_matrix = live is not None and protocol_versions.A2UI_CATALOG_V3_ID in live.negotiated.catalogs
         return Opening(route=route, line=line, ask_id=ask_id if line else None, chosen=self.chosen,
                        asked=self.asked, decide=self.decide, blocks=blocks, in_card=self.in_card,
-                       spoken=self.spoken, **({"kinds": kinds} if kinds else {}))  # fmt: skip
+                       spoken=self.spoken, pixel_matrix=pixel_matrix,
+                       **({"kinds": kinds} if kinds else {}))  # fmt: skip
 
     def in_card(self, turn_id: str | None, text: str, lang: str) -> bool:
         """The answer to the last words of a talk whose peer was lost, into the talk's own turn (`turn_id`,
@@ -147,6 +149,7 @@ def turn_senders(live: Any, run: TalkRun | None) -> dict[str, Any]:
         senders = live.turn_senders(None)
     if run is not None and run.screen is not None:
         senders["device"] = run.screen
+        senders["pixels"] = run.screen.show_pixels if run.screen.pixel_matrix else None
         run.screen.turn()
     return senders
 
@@ -205,7 +208,7 @@ async def tap_decision(
     runtime: Runtime, device_id: uuid.UUID, approval_id: str, yes: bool, lang: str
 ) -> tuple[str, bool]:
     """A tap on a shown approval decides it by code (auth tap): only this device's, still waiting,
-    never by anything Pisa read. A Face ID one stays on the phone. (Pisa's line, whether it was done); ("",
+    never by anything Pisa read. A signed one stays on the phone. (Pisa's line, whether it was done); ("",
     False) when it is no longer open."""
     try:
         pending = await runtime.approvals.pending_for(device_id, [approval_id])
@@ -215,11 +218,13 @@ async def tap_decision(
         return "", False
     lang = str(pending[0]["lang"] or lang)
     try:
-        view = await runtime.approvals.decide(approval_id, "approve" if yes else "reject", "tap", talk=True)
+        view = await runtime.approvals.decide(
+            approval_id, "approve" if yes else "reject", "tap", talk=True, device=device_id
+        )
     except PisaError as err:
         if err.code == "biometric_required" and err.action == "Unlock the phone":  # locked
             return err.message, False
-        if err.code == "biometric_required":
+        if err.code in ("biometric_required", "signature_kind_required"):  # SG-5: or this device's keys
             return form.TAP_FACE_ID.get(lang, form.TAP_FACE_ID["en-US"]), False
         _log.info("tap_decision_refused", cause=type(err).__name__, code=err.code)  # no line: it isn't open
         return "", False

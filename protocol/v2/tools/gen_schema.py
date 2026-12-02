@@ -51,8 +51,12 @@ EV["pisa.directions"] = obj({"directionsId": UUID, "name": s(200), "lat": {"type
 EV["pisa.call"] = obj({"callId": UUID, "name": s(200), "phone": {"type": "string", "pattern": "^\\+[1-9][0-9]{5,14}$"}}, ["callId", "name", "phone"], "Place a phone call after the user's tap (Ring 0 confirms).")
 EV["pisa.compose"] = obj({"composeId": UUID, "app": {"type": "string", "enum": ["messages", "whatsapp"]}, "recipient": obj({"name": s(200), "phone": {"type": "string", "pattern": "^\\+[1-9][0-9]{5,14}$"}}, ["name"]), "text": s(3000)}, ["composeId", "app", "recipient", "text"], "Open a prepared message; the user sends it.")
 EV["pisa.action_done"] = obj({"approvalId": UUID, "kind": s(40), "summary": s(500), "result": s(500), "undoUntil": TS}, ["approvalId", "kind", "summary", "result"], "An approved act ran.")
-EV["pisa.approval.state"] = obj({"approvalId": UUID, "interruptId": s(80), "state": {"type": "string", "enum": ["approved", "rejected", "expired", "replaced", "done", "failed"]}, "by": {"type": "string", "enum": ["voice", "tap", "biometric", "watch", "notification", "server"]}}, ["approvalId", "interruptId", "state"],
-    "An approval's interrupt was closed somewhere else (voice, another device, expiry): the app drops the held interrupt and must not resume it.")
+# contract 2.8 (approvals.one_yes): an approved action's end (`handed_over` beside done and failed; a failure's
+# `failureCode` and whether its one Retry is offered) and a yes that needs a signature now (`signature_needed`,
+# with the kind of key it needs: the app opens the signing sheet at once)
+EV["pisa.approval.state"] = obj({"approvalId": UUID, "interruptId": s(80), "state": {"type": "string", "enum": ["approved", "rejected", "expired", "replaced", "done", "failed", "handed_over", "signature_needed"]}, "by": {"type": "string", "enum": ["voice", "tap", "biometric", "watch", "notification", "server"]},
+    "failureCode": {"type": "string", "enum": ["not_done", "auth", "changed", "outcome_unknown"]}, "retry": {"type": "boolean"}, "required": {"type": "string", "enum": ["device", "presence", "biometric"]}}, ["approvalId", "interruptId", "state"],
+    "An approval's interrupt was closed somewhere else (voice, another device, expiry): the app drops the held interrupt and must not resume it. Contract 2.8: how its action ended (done; failed, with failureCode and retry: the one Retry, POST /v1/approvals/{id}/retry; handed_over: the user finishes it in the provider's own app), or a yes said to pisa that needs a signature now (signature_needed, required: the key's kind): the app opens the signing sheet at once.")
 PROC = obj({"slot": s(40), "provider": obj({"id": s(60), "name": s(80), "kind": {"type": "string", "enum": ["cloud", "self_hosted", "on_server"]}, "region": s(40)}, ["id", "name", "kind"]),
     "model": s(120), "dataCategories": {"type": "array", "items": {"type": "string", "enum": ["conversation", "mail", "calendar", "places", "location", "people", "health", "finance", "documents", "voice"]}},
     "features": {"type": "array", "items": s(60)}}, ["slot", "provider", "model", "dataCategories"])
@@ -346,7 +350,8 @@ D["ApprovalInterrupt"] = obj({"id": s(80), "reason": {"const": "pisa.approval"},
     "responseSchema": {"type": "object"},
     "metadata": obj({"pisa": obj({"approvalId": UUID, "kind": {"type": "string", "enum": ["calendar_create", "calendar_move", "calendar_cancel", "email_send", "setting_change"]}, "risk": {"const": "R2"},
         "requiresBiometric": {"type": "boolean"}, "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "recipientsCount": {"type": "integer", "minimum": 0},
-        "undoMinutes": {"type": ["integer", "null"]}, "detailsRef": {"type": "string", "pattern": "^approval:[0-9a-f-]{36}$"}, "server": {"$ref": "#/$defs/ServerId"}},
+        "undoMinutes": {"type": ["integer", "null"]}, "detailsRef": {"type": "string", "pattern": "^approval:[0-9a-f-]{36}$"}, "server": {"$ref": "#/$defs/ServerId"},
+        "draftRef": {"type": "string", "minLength": 1, "maxLength": 80}, "gmailUrl": {"type": "string", "format": "uri", "maxLength": 2000}},
         ["approvalId", "kind", "risk", "requiresBiometric", "digest", "server"])}, ["pisa"])},
     ["id", "reason", "message", "expiresAt", "responseSchema", "metadata"],
     "The AG-UI Interrupt PISA raises for an approval. message is server-templated (never outside text); the content to approve is fetched by detailsRef over REST and shown as quoted data.")
@@ -457,7 +462,7 @@ D["EnrolClientFrame"] = {"type": "object", "required": ["op", "name", "value"], 
 schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.7", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
+  "x-pisa-contract": "2.8", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
   "x-pisa-server-events": list(EV), "x-pisa-client-events": list(CEV),
   "x-pisa-enrol-server-events": list(ENROL), "x-pisa-enrol-client-events": list(CENROL), "x-pisa-extensions": EXT_NAMES,
   "$defs": D}

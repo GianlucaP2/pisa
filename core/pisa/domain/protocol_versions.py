@@ -7,11 +7,16 @@ welcome, the talk data channel and the AG-UI and A2UI frames all read them here.
 # notices routes; 2.7 the task-proposals routes, `conversation.budget_guard` and the signed ops
 # `voice_budget_guard` (any change of it is signed) and `ai_caps_raise` (a raised AI cap is signed), Google's
 # own approval prompts for the background reads (`GET /v1/connectors/google/prompts`, `POST
-# /v1/connectors/google/prompts/{id}`) and a draft's `gmail_url`; each additive, bar the signatures). A
+# /v1/connectors/google/prompts/{id}`) and a draft's `gmail_url`; 2.8 the `draft_ref` and `gmail_url` of an
+# email approval (and `draftRef`, `gmailUrl` in its interrupt's metadata), and the features
+# `approvals.draft_link`, `tasks.proposals` and `google.prompts`; and one yes, then act
+# (`approvals.one_yes`): an approval's `end_state`, `failure_code`, `retry_available` and `latched`,
+# `POST /v1/approvals/{id}/retry`, and the `pisa.approval.state` states `handed_over` and
+# `signature_needed` with `failureCode`, `retry` and `required`; each additive, bar the signatures). A
 # 2.3 client is served 2.3 whichever of its extensions this server grants: the welcome's `extensions` and the
 # discovery's features say which
 # (`maps.phone` with `pisa.maps`, `notify.local` with `pisa.notify`)
-CONTRACT = "2.7"
+CONTRACT = "2.8"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -21,12 +26,18 @@ CONTRACTS = (
     "2.5",
     "2.6",
     "2.7",
+    "2.8",
 )  # every minor of it this server speaks: an app that lists any of them is served
 AGUI = "1.0"  # AG-UI, the run events
 A2UI = "1.0"  # A2UI, the surfaces
 A2UI_CATALOG_ID = "urn:pisa:a2ui:catalog:core:1"  # the A2UI catalog Pisa composes its surfaces in
 # core:2 = core:1 + WeatherSummary: only the weather surface is composed in it, for an app that listed it
 A2UI_CATALOG_V2_ID = "urn:pisa:a2ui:catalog:core:2"
-A2UI_CATALOG_IDS = [A2UI_CATALOG_ID, A2UI_CATALOG_V2_ID]  # every catalog Pisa composes in, in its order
+A2UI_CATALOG_V3_ID = "urn:pisa:a2ui:catalog:core:3"  # core:2 + PixelMatrix
+A2UI_CATALOG_IDS = [
+    A2UI_CATALOG_ID,
+    A2UI_CATALOG_V2_ID,
+    A2UI_CATALOG_V3_ID,
+]  # every catalog Pisa composes in, in its order
 MCP_APPS = "2026-01-26"  # MCP Apps
 SUBPROTOCOL = "pisa.v2"  # contract 2's WebSocket subprotocol (`/v2/live` and the talk data channel)

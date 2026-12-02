@@ -18,16 +18,18 @@ from tests.owner import owner_at
 from tests.phone_signing import sign
 
 TARGET = "synthetic-target"
+TARGETS = {"signing_policy": "minimum=device"}  # a policy change's target is a change the policy knows (2.8)
 
 
 async def _guard(db: psycopg.Connection, op: Any, device_id: str, key: Any) -> None:
     """`device_id`'s own key signs `op` over its challenge."""
     async with await open_pool(dsn(db), max_size=2) as pool:
         keys = PhoneKeys(pool, owner=owner_at(), clock=lambda: datetime.now(UTC))
-        made = await keys.challenge("device", device_subject(op, TARGET))
+        target = TARGETS.get(op, TARGET)
+        made = await keys.challenge("device", device_subject(op, target))
         await keys.guard(
             op,
-            TARGET,
+            target,
             made["nonce"],
             sign(key, made["canonical"]),
             f"device-{device_id}",  # the key id a client signs with its own device key
@@ -39,7 +41,7 @@ async def _guard(db: psycopg.Connection, op: Any, device_id: str, key: Any) -> N
 async def _guard_unsigned(db: psycopg.Connection, op: Any, device_id: str) -> None:
     async with await open_pool(dsn(db), max_size=2) as pool:
         keys = PhoneKeys(pool, owner=owner_at(), clock=lambda: datetime.now(UTC))
-        await keys.guard(op, TARGET, None, None, None, device_id=uuid.UUID(device_id))
+        await keys.guard(op, TARGETS.get(op, TARGET), None, None, None, device_id=uuid.UUID(device_id))
 
 
 def _refused(run: Any) -> bool:

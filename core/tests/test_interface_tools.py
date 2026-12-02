@@ -135,8 +135,8 @@ def test_the_latest_question_is_the_turns_last_line(client, db, fake_models, sec
 
     fake_models.default = model
     socket_turns(client, db, secrets_key, cast(Any, model), "cosa faccio stasera?", "aspetta")
-    assert "Pisa's latest question" not in seen[0]
-    tail = seen[1][seen[1].rindex("Pisa's latest question") :]  # the last thing in the instructions
+    assert "pisa's latest question" not in seen[0]
+    tail = seen[1][seen[1].rindex("pisa's latest question") :]  # the last thing in the instructions
     assert "Sposto «Cena» a oggi alle 21?" in tail
     assert tail.rstrip().rsplit("\n", 1)[1].startswith("</day-context-")
 
@@ -277,7 +277,7 @@ def test_the_trim_cuts_the_huge_page_first_and_keeps_pisa_s_own_lists_and_small_
     kept = trim(messages)
     assert tokens(kept) <= BUDGET_TOKENS
     out = {(p.tool_call_id): str(p.content) for m in kept for p in m.parts if isinstance(p, ToolReturnPart)}
-    assert "trimmed: Pisa read the rest" in out["c10"]  # the huge page
+    assert "trimmed: pisa read the rest" in out["c10"]  # the huge page
     assert "trimmed" not in out["c00"]  # the older, smaller page stays whole: it wasn't what weighed
     assert "trimmed" not in out["c11"] and "trimmed" not in out["c12"]  # Pisa's list, a small result
     assert "trimmed" not in out["c20"]  # the latest round
@@ -487,7 +487,14 @@ def test_the_presentation_tools_are_always_loaded_in_one_order() -> None:
     assert [n for n in names if n in order] == order and "show_places" in names
     # The sheet is deferred; show_findings (research_tools), on research words;
     # show_drawing (drawing_tools), on drawing words
-    assert {*order, "show_places", "show_sheet", "show_findings", "show_drawing"} == PRESENTATION
+    assert {
+        *order,
+        "show_places",
+        "show_sheet",
+        "show_findings",
+        "show_drawing",
+        "show_pixels",
+    } == PRESENTATION
     assert "ask_to_look" not in names  # Batch D
 
 

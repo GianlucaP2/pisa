@@ -203,7 +203,7 @@ def test_the_turn_s_skills_are_after_the_cached_prefix(client, db, fake_models, 
     seen = model.instructions[0]
     assert seen.startswith(system_prompt(lang="it-IT"))  # the cached prefix stays byte-identical
     assert (
-        "How Pisa usually does this" in seen and "Create events" in seen[len(system_prompt(lang="it-IT")) :]
+        "How pisa usually does this" in seen and "Create events" in seen[len(system_prompt(lang="it-IT")) :]
     )
 
 

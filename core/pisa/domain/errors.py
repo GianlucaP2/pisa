@@ -63,6 +63,15 @@ RestOnlyErrorCode = Literal[
     "notice_delivered",
     # contract 2.6: `POST /v1/forse/{id}/answer` for an item answered already (`action` and `at` say how)
     "forse_decided",
+    # contract 2.8: the key that signed is below the kind the signing policy asks (`required` names it)
+    "signature_kind_required",
+    # contract 2.8: the signing policy changed after the challenge was issued: ask for a new one
+    "policy_changed",
+    # contract 2.8: a lowering of the signing policy already waits its 24 hours (one at a time)
+    "policy_pending",
+    # contract 2.8: revoking this device would remove the last key at or above `presence` while the minimum
+    # asks more than a device key
+    "last_strong_key",
 ]
 ErrorCode = ProtocolErrorCode | RestOnlyErrorCode
 
@@ -117,11 +126,15 @@ _HTTP_STATUS: dict[str, int] = {
     "secrets_key_missing": 409,
     "notice_delivered": 409,
     "forse_decided": 409,
+    "signature_kind_required": 403,
+    "policy_changed": 409,
+    "policy_pending": 409,
+    "last_strong_key": 409,
 }
 
 # Contract 2's approval resume (`POST /v1/approvals/{id}/resume`, protocol/v2/openapi-v2-delta.json) answers a
 # refusal made before anything ran with the table's status, except two: an expired approval is gone (410)
-# and a missing Face ID is unauthorised (401). Other codes keep their own status there.
+# and a missing signature is unauthorised (401). Other codes keep their own status there.
 RESUME_REFUSAL_STATUS: dict[str, int] = {
     code: _HTTP_STATUS[code] for code in ("not_found", "approval_decided", "approval_changed")
 } | {"approval_expired": 410, "biometric_required": 401}

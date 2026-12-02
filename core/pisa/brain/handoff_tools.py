@@ -63,10 +63,10 @@ def _block(text: str, *, provider: bool = False) -> str:
     """Pisa's own result (`action`), or one carrying the map's facts (`place`: outside text)."""
     if provider:
         block = data_block(
-            "place", text, what="what Pisa prepared, with the map's facts (a name, a number, a site)"
+            "place", text, what="what pisa prepared, with the map's facts (a name, a number, a site)"
         )
     else:
-        block = data_block("action", text, what="what Pisa prepared")
+        block = data_block("action", text, what="what pisa prepared")
     return block.render()
 
 
@@ -138,7 +138,7 @@ def add_handoff_tools(
         if number is None:
             return None, f"{_plain(phone, 32)!r} is not a phone number."
         if rules.premium(number):
-            return None, "Not prepared: that is a premium-rate number; Pisa never puts one on a button."
+            return None, "Not prepared: that is a premium-rate number; pisa never puts one on a button."
         if rules.phone_in(turn.words, number, owner.region()):
             return number, None
         # their short yes in a LATER message than Pisa's read-back, never this turn's own words
@@ -201,7 +201,7 @@ def add_handoff_tools(
             buttons = sorted(buttons, key=lambda b: ranked.index(RUNG_OF[b["kind"]]))
         for b in buttons:  # RAIL: the last check, whatever built it
             if b.get("url") is not None and not rules.safe_url(b["url"], site=site, phone=b.get("phone")):
-                return f"Not prepared: a link Pisa built isn't one Pisa may open ({b['kind']})."
+                return f"Not prepared: a link pisa built isn't one pisa may open ({b['kind']})."
         facts = [*facts, *outside_facts(lang())]  # the source on their sheet
         blocks: list[dict[str, Any]] = [
             {"type": "fact", "label": _plain(k, 40), "value": _plain(v, 120)} for k, v in facts if v
@@ -272,14 +272,14 @@ def add_handoff_tools(
         platform: Literal["thefork", "opentable"] | None = None,
     ) -> str:
         """Prepare a table booking the user makes themselves ("prenotami un tavolo da Gabrielli venerdì alle
-        21 per 2"): the place's booking page and its phone with what to say, as buttons on their phone. Pisa
+        21 per 2"): the place's booking page and its phone with what to say, as buttons on their phone. pisa
         never books.
 
         Args:
             place: the restaurant, as the user said it (or its id from map_search).
             start: when, as a local date and time "2026-11-06T21:00" (work out the day from the current time).
             people: how many.
-            name: the name to book under, when the user gave one or Pisa knows it.
+            name: the name to book under, when the user gave one or pisa knows it.
             platform: thefork or opentable for the booking page when the place has no website; default by
                 country (thefork in Italy).
         """
@@ -349,7 +349,7 @@ def add_handoff_tools(
             ("Quando" if italian() else "When", f"{when}, {people}"),
             ("Dove" if italian() else "Where", str(address or "")),
         ]
-        words = f"The script for the call: «{script}»." if phone else "Pisa has no phone number for it."
+        words = f"The script for the call: «{script}»." if phone else "pisa has no phone number for it."
         return await show(
             "prepare_table",
             "booking",
@@ -370,7 +370,7 @@ def add_handoff_tools(
     ) -> str:
         """Prepare a ride the user requests themselves ("chiamami un Uber per l'aeroporto"): the app opens
         with the pickup (where they are) and the drop-off filled in; they tap Request. A taxi: the city's
-        radio taxi to call with what to say. Pisa never requests it.
+        radio taxi to call with what to say. pisa never requests it.
 
         Args:
             destination: where to, as the user said it (a place, an address).
@@ -378,12 +378,12 @@ def add_handoff_tools(
             name: the name for a taxi, when known.
         """
         if places is None:
-            return "Not prepared: Pisa has no map to find the destination."
+            return "Not prepared: pisa has no map to find the destination."
         here = await places.where()
         pickup = (float(here["lat"]), float(here["lon"])) if here and here.get("lat") is not None else None
         card = await place_card(destination)
         if card is None or card.get("lat") is None:
-            return "Not prepared: Pisa couldn't find the destination on the map; ask them where exactly."
+            return "Not prepared: pisa couldn't find the destination on the map; ask them where exactly."
         target = _plain(card.get("name") or destination, 120)
         dropoff = (float(card["lat"]), float(card["lon"]))
         address = here.get("address") if here else None
@@ -447,7 +447,7 @@ def add_handoff_tools(
                 )
             words = f"The script for the taxi: «{script}»."
         always = (
-            " Pisa doesn't know where they are now: the app asks for the pickup." if pickup is None else ""
+            " pisa doesn't know where they are now: the app asks for the pickup." if pickup is None else ""
         )
         facts = [
             ("Da" if italian() else "From", str(address or ("posizione attuale" if italian() else "here"))),
@@ -477,15 +477,15 @@ def add_handoff_tools(
         confirmed: bool = False,
     ) -> str:
         """Prepare a message the user sends themselves ("scrivi a Marco su WhatsApp che arrivo alle 9"):
-        WhatsApp or iMessage opens with the words written; they pick or checks the contact and taps Send. Pisa
+        WhatsApp or iMessage opens with the words written; they pick or checks the contact and taps Send. pisa
         never sends.
 
         Args:
             to: the person, as the user said it.
             text: the whole message, in the user's voice and language.
             app: whatsapp or imessage.
-            phone: the number, only when the user said it, or after they confirmed one Pisa read back.
-            confirmed: true only after Pisa read a number back and the user said yes in a later message.
+            phone: the number, only when the user said it, or after they confirmed one pisa read back.
+            confirmed: true only after pisa read a number back and the user said yes in a later message.
         """
         body = rules.clean(text).strip()
         # the text they dictated this turn is the message, word for word (a model wrote
@@ -537,15 +537,15 @@ def add_handoff_tools(
     ) -> str:
         """Prepare a call the user places themselves ("chiama il dentista per spostare l'appuntamento"): the
         number, and what to say in at most 3 lines; with `slots`, the free times from their calendar that
-        work. Pisa never
-        calls. Afterwards Pisa asks once how it went; a change they then say is made with their words.
+        work. pisa never
+        calls. Afterwards pisa asks once how it went; a change they then say is made with their words.
 
         Args:
             who: the place or person, as the user said it.
             script: 1-3 short lines: who they are and what to ask.
-            phone: the number, only when the user said it or confirmed one Pisa read back; else Pisa looks the
+            phone: the number, only when the user said it or confirmed one pisa read back; else pisa looks the
                 place up on the map.
-            confirmed: true only after Pisa read a number back and the user said yes in a later message.
+            confirmed: true only after pisa read a number back and the user said yes in a later message.
             slots: add the free times that work (for moving an appointment).
         """
         lines = [_plain(s, 200) for s in script if str(s).strip()][:3]
@@ -561,7 +561,7 @@ def add_handoff_tools(
             card = await place_card(who, near_here=True)  # around them, never anywhere
             number = map_phone(card)
             if number is None:
-                return "Not prepared: Pisa has no number for them. Ask the user for it."
+                return "Not prepared: pisa has no number for them. Ask the user for it."
             target = _plain(card.get("name") or who, 120) if card else target
             note = (
                 f"Il numero è quello di {target} sulla mappa: controlla che sia giusto."
@@ -637,8 +637,8 @@ def add_handoff_tools(
         with_tasks: bool = True,
     ) -> str:
         """Prepare a delivery or a shopping order the user places themselves ("fammi la spesa su Esselunga"):
-        the store's page, and the list Pisa wrote (their words, plus the things to buy in their tasks) to
-        paste. Pisa never
+        the store's page, and the list pisa wrote (their words, plus the things to buy in their tasks) to
+        paste. pisa never
         orders or pays.
 
         Args:
@@ -703,8 +703,8 @@ def add_handoff_tools(
     @tool(agent, "own_write", output=RESULT)
     @purposeful(None)
     async def handoff_result(prepared: str, worked: bool, owner_said: str) -> str:
-        """The user's word on something Pisa prepared, after Pisa asked how it went ("sì, fatto", "no, era
-        pieno"): Pisa keeps it; a booking that worked goes in their calendar. Only on their words this turn,
+        """The user's word on something pisa prepared, after pisa asked how it went ("sì, fatto", "no, era
+        pieno"): pisa keeps it; a booking that worked goes in their calendar. Only on their words this turn,
         never on a guess.
 
         Args:
@@ -725,7 +725,7 @@ def add_handoff_tools(
         # a booking worked only after they opened it or Pisa asked; a bare "sì" only to Pisa's own
         # follow-up
         if worked and open_one["purpose"] == "booking" and not (open_one["opened"] or open_one["asked"]):
-            return "Not kept: they haven't opened the booking Pisa prepared; ask them how it went."
+            return "Not kept: they haven't opened the booking pisa prepared; ask them how it went."
         if is_short_yes(turn.words) and not open_one["asked"]:
             return "Not kept: a bare yes may answer something else; ask them how it went."
         prep = await handoffs.settle(key, heard)
@@ -758,7 +758,7 @@ def add_handoff_tools(
                 grounded_by=owner_said,
             )
         except PisaError as err:
-            return f"Not in the calendar: Pisa kept that it worked, but the entry failed: {err.message}"
+            return f"Not in the calendar: pisa kept that it worked, but the entry failed: {err.message}"
         return _block(f"Kept: booked. {done}")
 
     @agent.instructions(name="handoffs")  # kept as first said (a new tag on every call)
@@ -774,13 +774,13 @@ def add_handoff_tools(
         for p in preps:
             d = p.get("details") or {}
             when = f" {d['at'][:16].replace('T', ' ')}" if d.get("at") else ""
-            state = "Pisa asked how it went" if p["asked"] else "opened" if p["opened"] else "not opened yet"
+            state = "pisa asked how it went" if p["asked"] else "opened" if p["opened"] else "not opened yet"
             lines.append(f"- [h:{p['id']}] {p['purpose']} «{_plain(p['target'], 80)}»{when} ({state})")
         listed = data_block(
-            "action", "\n".join(lines), what="Pisa's preparations (the names as the user said them)"
+            "action", "\n".join(lines), what="pisa's preparations (the names as the user said them)"
         )
         return (
-            "What Pisa prepared for the user to do themselves, without their word on how it went yet:\n"
+            "What pisa prepared for the user to do themselves, without their word on how it went yet:\n"
             f"{listed.render()}\n"
             "When they say how it went, call handoff_result with their words; nothing is written before."
         )

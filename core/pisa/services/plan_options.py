@@ -91,7 +91,7 @@ class PlanOptionsService:
         owner: Owner,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         write_through: Callable[..., Awaitable[tuple[str | None, str | None]]] | None = None,
-        undo_through: Callable[[str], Awaitable[str | None]] | None = None,
+        undo_through: Callable[[str, uuid.UUID | None], Awaitable[str | None]] | None = None,
     ) -> None:
         self._pool = pool
         self._planner = planner
@@ -100,7 +100,7 @@ class PlanOptionsService:
         self._clock = clock
         # an option the user chose moves the real Google event too
         # (event id, start, end, how the user chose: "tap" or "voice") → the approval's id or None; and its
-        # undo with the plan's → what Pisa says, or None.
+        # undo with the plan's (approval id, the device that asks) → what Pisa says, or None.
         # (event id, start, end, "tap" | "voice", invited=the count the option named, option_id=…) → (the
         # approval's id or None, what to tell the user about the calendar or None).
         self.write_through = write_through
@@ -194,7 +194,7 @@ class PlanOptionsService:
 
     async def _invited(self, changes: list[Change]) -> dict[str, int]:
         """How many people each moved event invites (the synced count): an option that moves one says so,
-        "e avviso 2 invitati", so choosing it is the one yes (choice 1)."""
+        "e avviso 2 invitati", and its card names them (SG-6: choosing it is not their yes)."""
         ids = sorted({c.event_id for c in changes if c.action == "move" and c.event_id})
         if not ids:
             return {}
@@ -689,8 +689,9 @@ class PlanOptionsService:
             out.append(item)
         return out
 
-    async def undo(self, adjustment_id: str) -> list[str]:
-        """Undo an adjustment with the other changes of its option; the actions removed, in order."""
+    async def undo(self, adjustment_id: str, *, device: uuid.UUID | None) -> list[str]:
+        """Undo an adjustment with the other changes of its option; the actions removed, in order. `device`:
+        the device that asks, for the Google side's undo (SG-7)."""
         try:
             key = uuid.UUID(adjustment_id)
         except ValueError:
@@ -712,7 +713,7 @@ class PlanOptionsService:
             )
         undone = [action for _, action, _, _ in sorted(rows, key=lambda r: r[2])]
         for approval in {r[3] for r in rows if r[3] is not None}:  # the Google event goes back too
-            if self.undo_through is not None and (said := await self.undo_through(str(approval))):
+            if self.undo_through is not None and (said := await self.undo_through(str(approval), device)):
                 undone.append(f"({said})")
         if rows[0][0] == await self._planner.today():
             await self._planner.plan(reason="adjustment undone")
@@ -1090,7 +1091,8 @@ def _moved_invited(changes: list[Change], invited: dict[str, int]) -> int:
 
 
 def _with_invited(summary: str, n: int, lang: str) -> str:
-    """ "Sposta la cena alle 21" → "… e avviso 2 invitati": choosing it is the one yes (as amended)."""
+    """ "Sposta la cena alle 21" → "… e avviso 2 invitati": the option says who hears of it (SG-6: its card
+    is the yes)."""
     if not n:
         return summary
     one, many = INVITED.get(lang, INVITED["en-US"])

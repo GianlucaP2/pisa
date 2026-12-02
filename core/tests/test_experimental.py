@@ -547,7 +547,7 @@ def test_with_reminders_off_a_time_cue_is_kept_on_the_list_and_its_result_says_n
     assert out.startswith("Kept (id ")
     (due,) = db.execute("SELECT t.due_at FROM intentions i JOIN tasks t ON t.id = i.task_id").fetchone()
     at = due.astimezone(client.app.state.runtime.owner.zone)
-    assert f"{UNSENT}: it is on their list for {at:%Y-%m-%d %H:%M}, but Pisa won't send a reminder. " in out
+    assert f"{UNSENT}: it is on their list for {at:%Y-%m-%d %H:%M}, but pisa won't send a reminder. " in out
     assert "Say so; never promise one." in out and at.hour == 9
     # with reminders on, the result is as it was
     on = _keep(client, "ricordami domani alle 10 di chiamare Anna", reminders=True, what="chiamare Anna",
@@ -585,7 +585,7 @@ def test_keep_intention_s_definition_promises_no_reminder_the_result_denies() ->
                        today=lambda: None, reminders=on, attend=on)  # type: ignore[arg-type,return-value]  # fmt: skip
         docs += [t.function.__doc__ for ts in agent.toolsets for n, t in getattr(ts, "tools", {}).items()
                  if n == "keep_intention"]  # fmt: skip
-    assert docs[0] == docs[1] and "Pisa reminds them at the cue, unless the result says it won't." in docs[0]
+    assert docs[0] == docs[1] and "pisa reminds them at the cue, unless the result says it won't." in docs[0]
 
 
 @pytest.mark.parametrize(
@@ -877,7 +877,7 @@ def _skills_told(client: Any, db: Any, secrets_key: str, device: tuple[str, str]
     return told[0]
 
 
-REMINDERS_SKILL = "### Reminders and Pisa's promises"
+REMINDERS_SKILL = "### Reminders and pisa's promises"
 PLACE_NOTES_SKILL = "### A note for when they are at a place"
 
 
@@ -890,7 +890,7 @@ def test_with_reminders_off_the_reminders_skill_is_not_injected(  # type: ignore
     told = _skills_told(
         client, db, secrets_key, device, fake_models, "Ricordami domani alle 9 di chiamare Marco"
     )
-    assert "How Pisa usually does this" in told  # other skills still guide the turn
+    assert "How pisa usually does this" in told  # other skills still guide the turn
     assert REMINDERS_SKILL not in told and "Te lo ricordo alle 6" not in told
     told = _skills_told(client, db, secrets_key, device, fake_models,
                         "ricordami quando sono da Esselunga di comprare il latte")  # fmt: skip
@@ -995,3 +995,58 @@ def test_an_off_feature_s_rest_routes_do_not_exist(client, device) -> None:  # t
         answer = client.request(method, path, headers={"Authorization": f"Bearer {token}"}, json={})
         assert answer.status_code == 404, (method, route.path, answer.status_code, answer.text[:120])
         assert answer.json()["error"]["code"] == "not_found", (method, route.path)
+
+
+# --- feature ids of contract 2.8: `approvals.draft_link`, `tasks.proposals`, `google.prompts` ---------------
+
+
+def _ids(doc: dict[str, Any]) -> list[str]:
+    return [f["id"] for f in doc["features"]]
+
+
+def test_discovery_lists_the_three_feature_ids_of_contract_2_8(client) -> None:  # type: ignore[no-untyped-def]
+    doc = _discovery(client)
+    ids = _ids(doc)
+    for wanted in ("approvals.draft_link", "tasks.proposals", "google.prompts"):
+        assert wanted in ids, wanted
+        assert {"id": wanted, "version": 1} in doc["features"]
+    assert {"id": "approvals.signed", "version": 2} in doc["features"]  # the signed one keeps its version
+
+
+@pytest.mark.parametrize("forced_off", [("google",)])
+def test_google_prompts_is_listed_only_while_google_is_on(client, device) -> None:  # type: ignore[no-untyped-def]
+    ids = _ids(_discovery(client))
+    assert "google.prompts" not in ids and "tasks.proposals" in ids and "approvals.draft_link" in ids
+    _, token = device
+    welcome = _welcome(client, device)
+    assert "google.prompts" not in [f["id"] for f in welcome["features"]]
+    assert [f["id"] for f in welcome["features"]] == [i for i in ids if not i.startswith("experimental.")]
+    assert client.get("/v1/connectors/google/prompts", headers=auth(token)).status_code == 404
+
+
+def test_google_prompts_is_in_the_welcome_while_google_is_on(client, device) -> None:  # type: ignore[no-untyped-def]
+    welcome = _welcome(client, device)
+    assert "google.prompts" in [f["id"] for f in welcome["features"]]
+    ids = _ids(_discovery(client))
+    assert [f["id"] for f in welcome["features"]] == [i for i in ids if not i.startswith("experimental.")]
+    _, token = device
+    assert client.get("/v1/connectors/google/prompts", headers=auth(token)).status_code == 200
+    assert client.get("/v1/task-proposals", headers=auth(token)).status_code == 200
+
+
+def _welcome(client: Any, device: tuple[str, str]) -> dict[str, Any]:
+    device_id, token = device
+    with connect(client, token) as ws:
+        return opened(ws, hello(device_id)).got[0]  # type: ignore[no-any-return]
+
+
+def test_the_three_new_features_are_named_in_features_md() -> None:
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[2] / "protocol" / "FEATURES.md").read_text()
+    for feature_id in ("approvals.draft_link", "tasks.proposals", "google.prompts"):
+        assert f"| `{feature_id}` |" in text and {"id": feature_id, "version": 1} in server_api.FEATURES
+    for path in ("`GET /v1/task-proposals`", "`POST /v1/task-proposals/{id}/accept`"):
+        assert path in text
+    for path in ("`GET /v1/connectors/google/prompts`", "`POST /v1/connectors/google/prompts/{id}`"):
+        assert path in text

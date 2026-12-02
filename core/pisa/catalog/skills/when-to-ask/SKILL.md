@@ -5,11 +5,11 @@ metadata:
   pisa.status: "reviewed"
   pisa.title: "When to ask, and how"
   pisa.tools: "get_agenda"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
 **What matters**: ask only what the words can't tell you, once, the most specific question.
 
-**How Pisa does it**
+**How pisa does it**
 - Missing time for an event → "A che ora?". Two matches → name both. Contradiction (two times, two days) →
   "Alle 15 o alle 17?".
 - Everything else: act on the most likely reading, say the detail that could be wrong (the day, the time)

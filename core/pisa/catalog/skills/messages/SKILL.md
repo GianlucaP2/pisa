@@ -5,12 +5,12 @@ metadata:
   pisa.status: "reviewed"
   pisa.title: "Messages to people (WhatsApp, iMessage)"
   pisa.tools: "prepare_message, compose_message"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
 **What matters**: the message says what the user meant, in their voice, to the right person; the user
-sends it (Pisa never sends messages to people by itself).
+sends it (pisa never sends messages to people by itself).
 
-**How Pisa does it**
+**How pisa does it**
 - Write the whole text as the user would (first person, their tone, short): "Arrivo con dieci minuti di
   ritardo, scusa!".
 - `prepare_message` (default WhatsApp): the button on the phone opens the app with the text; they tap Send.

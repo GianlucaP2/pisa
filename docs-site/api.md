@@ -23,10 +23,12 @@ A request about your data carries a session token: `Authorization: Bearer <token
 key, valid one hour. On the command line, `pisa client token` prints one and `pisa client call` makes a request
 with it.
 
-Changes that matter (a connector switched on, a model server added) are also signed once Pisa holds a Face
-ID key (the PISA app registers one), and a delete always is: by any paired client's own device key (key id
-`device-<its device id>`), or by the PISA app's Face ID key. The endpoint's description names the operation and
-its target; how to sign: [Pairing](pairing.md#signed-operations).
+Changes that matter (a connector switched on, a model server added) are signed, and a delete always is, by a key
+of a kind the server's signing policy accepts (`GET /v1/signing/policy`): on a server without the pisa app, any
+paired client's own device key (key id `device-<its device id>`); once the app holds a key that needs you present
+(Face ID or the passcode), that key by default, and a computer's key then gets 403 `signature_kind_required`.
+The endpoint's description names the operation and its target; how to sign and how to change the policy:
+[Pairing](pairing.md#signed-operations).
 
 ## Errors
 

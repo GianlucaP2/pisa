@@ -93,7 +93,7 @@ def test_tier_two_is_approved_only_with_face_id(client, db, google, auth) -> Non
     tap = decide(client, auth, card["id"])
     assert tap.status_code == 401 and tap.json()["error"]["code"] == "biometric_required"
     assert "money" in tap.json()["error"]["message"] and not google.writes
-    with pytest.raises(Exception, match="Face ID"):  # never on words alone either
+    with pytest.raises(Exception, match="signed yes"):  # never on words alone either
         run_on(
             client,
             None,
@@ -148,7 +148,10 @@ def test_the_yes_holds_ten_seconds_after_the_read_out_and_two_minutes_by_voice()
     assert yescard.PHONE_TTL == timedelta(minutes=10) and yescard.VOICE_TTL == timedelta(seconds=120)
 
 
-def test_a_late_si_is_refused_and_pisa_reads_the_card_again(client, db, google, clock) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+def test_a_late_si_is_refused_and_the_card_decides_never_a_second_question(client, db, google, clock) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    """One yes, then act (contract 2.8): a spoken "sì" more than 10 s after the card runs nothing and Pisa
+    never reads the card out again as a new question: the card on the phone decides it. (It replaces the read
+    again of contract 2.7.)"""
     dinner(
         google,
         db,
@@ -162,7 +165,7 @@ def test_a_late_si_is_refused_and_pisa_reads_the_card_again(client, db, google, 
     actions = runtime.actions
     run_on(client, device, actions.move_event, "la cena", "oggi alle 21", None)
     ((card_id,),) = db.execute("SELECT id::text FROM approvals").fetchall()
-    reply = "Sposto «Cena» a oggi alle 21 e avviso Paola?"
+    reply = "Sposto «Cena» a oggi alle 21 e avviso Paola: la scheda è sul telefono."
     assert run_on(client, device, actions.bundle, uuid.UUID(device), [card_id], reply) == [card_id]
     # The read-out ends once the reply has been said aloud, at 14 characters a second
     ended = clock.now + yescard.spoken_for(reply)
@@ -175,11 +178,9 @@ def test_a_late_si_is_refused_and_pisa_reads_the_card_again(client, db, google, 
         return await actions.answer(uuid.UUID(device), "sì", "it-IT", [card_id], [], [card_id])
 
     said = client.portal.call(answer)
-    assert said is not None and said.startswith("Te lo rileggo: Sposto «Cena»")
-    assert "avviso Paola" in said and "si può annullare per 24 ore" in said and said.endswith("Confermi?")
+    assert said == yescard.late("it-IT") and "?" not in said
     assert not google.writes and db.execute("SELECT status FROM approvals").fetchone() == ("pending",)
-    assert turn.approvals == [card_id]  # their next yes answers the same card, by code
-    clock.now += timedelta(seconds=3)
+    clock.now = ended + timedelta(seconds=3)  # within its 10 s: the yes runs it
     done = client.portal.call(answer)
     assert done is not None and "spostato" in done and google.writes
     assert db.execute("SELECT status, verified FROM approvals").fetchone() == ("done", "verified")
@@ -550,29 +551,30 @@ def test_a_fresh_question_renews_the_two_minutes(client, db, google, clock) -> N
     assert said is not None and "spostato" in said and google.writes
 
 
-def test_late_and_over_cards_are_read_again_never_half_decided(client, db, google, clock) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+def test_two_cards_waiting_are_never_decided_by_one_yes(client, db, google, clock) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    """One yes, then act (contract 2.8): with two cards waiting, a "sì" decides neither (each is answered on
+    its own card), whatever their windows; never a read again. (It replaces the late and over read again.)"""
     dinner(google, db)
     device, _ = pair(db)
     runtime = client.app.state.runtime
     run_on(client, device, runtime.actions.move_event, "la cena", "oggi alle 21", None)
     run_on(client, device, runtime.actions.create_event, "Dentista", "domani alle 10", None, 45, None, None)
     over, late = (r[0] for r in db.execute("SELECT id::text FROM approvals ORDER BY created_at, kind DESC"))
-    db.execute("UPDATE approvals SET voice_until = %s, read_out_at = %s WHERE id = %s",
-               (clock.now - timedelta(seconds=1), clock.now - timedelta(seconds=5), over))  # fmt: skip
-    db.execute("UPDATE approvals SET voice_until = %s, read_out_at = %s WHERE id = %s",
-               (clock.now + timedelta(seconds=60), clock.now - timedelta(seconds=20), late))  # fmt: skip
 
     async def answer() -> str | None:
         current_turn.set(TurnState(uuid.uuid4(), "sì"))
         return await runtime.actions.answer(uuid.UUID(device), "sì", "it-IT", [over, late], [], [over, late])
 
     said = client.portal.call(answer)
-    assert said is not None and said.startswith(yescard.on_the_phone("it-IT")) and "Te lo rileggo:" in said
-    assert "spoken yes" not in said and not google.writes  # never English, never half run
+    assert said == "Ci sono 2 richieste in attesa: rispondi a ciascuna sulla sua scheda nel telefono."
+    assert not google.writes
     assert {r[0] for r in db.execute("SELECT status FROM approvals")} == {"pending"}
 
 
-def test_send_draft_s_late_yes_reads_the_card_again(client, db, google, auth, clock) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+def test_send_draft_never_sends_and_never_asks_again(client, db, google, auth, clock) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    """One yes, then act (contract 2.8): the model's send_draft never sends, whatever the user said ("sì
+    mandala" past the card's window included); it reports the card, which is the one question, and tells the
+    model to ask nothing. (It replaces the read again.)"""
     from tests.test_approvals import feedback
 
     thread(google, db)
@@ -591,7 +593,8 @@ def test_send_draft_s_late_yes_reads_the_card_again(client, db, google, auth, cl
         return await actions.send_draft(None)
 
     said = client.portal.call(send)
-    assert feedback(said).startswith("Te lo rileggo:") and google.sent == []
+    assert feedback(said) == "Invio la risposta a Claudio, Paola?" and "never ask it yourself" in said
+    assert google.sent == [] and "Te lo rileggo" not in said
 
 
 def test_the_read_back_runs_after_the_status_is_saved(client, db, google, auth) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
@@ -704,23 +707,20 @@ def test_the_spoken_length_counts_to_the_question_and_is_capped() -> None:
     assert yescard.spoken_for("parola " * 2000) == yescard.SPOKEN_MAX
 
 
-def test_send_draft_s_yes_is_timed_from_his_words(client, db, google, auth, clock) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
-    """Review: the send's timing test passed whether the yes was timed from his words or from now. His "sì"
-    heard 5 s after the read-out, the tool running 30 s after it: the yes is on time, and the mail goes."""
+def test_the_yes_by_code_is_timed_from_now_at_the_turn_s_start(client, db, google, auth, clock) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
+    """His "sì mandala", heard 5 s after the read-out: code decides it at the turn's start, before any model
+    call (the model's send_draft sends nothing any more), so the yes is on time and the mail goes, once."""
     thread(google, db)
     device, _ = pair(db)
     actions = client.app.state.runtime.actions
     run_on(client, device, actions.draft_reply, "Claudio cover", "Ciao, la porto io.")
     ((card_id,),) = db.execute("SELECT id::text FROM approvals").fetchall()
     db.execute("UPDATE approvals SET payload = payload || '{\"heard\": true}'::jsonb, read_out_at = %s",
-               (clock.now - timedelta(seconds=30),))  # fmt: skip
+               (clock.now - timedelta(seconds=5),))  # fmt: skip
 
-    async def send() -> str:
-        turn = TurnState(uuid.uuid4(), "sì mandala", heard_at=clock.now - timedelta(seconds=25))
-        turn.asked_before = frozenset({card_id})
-        turn.device = uuid.UUID(device)
-        current_turn.set(turn)
-        return await actions.send_draft(None)
+    async def answer() -> str | None:
+        current_turn.set(TurnState(uuid.uuid4(), "sì mandala"))
+        return await actions.answer(uuid.UUID(device), "sì mandala", "it-IT", [card_id])
 
-    client.portal.call(send)
-    assert google.sent != []
+    client.portal.call(answer)
+    assert len(google.sent) == 1

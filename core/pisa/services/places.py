@@ -231,7 +231,7 @@ class PlacesService:
         if latest is None:
             raise PisaError(
                 "location_unknown",
-                "Pisa doesn't know where you are: no device has sent a location yet.",
+                "pisa doesn't know where you are: no device has sent a location yet.",
                 "Open the Pisa app with location access on",
             )
         coord, at = latest
@@ -240,7 +240,7 @@ class PlacesService:
             minutes = int(age.total_seconds() // 60)
             raise PisaError(
                 "location_unknown",
-                f"Pisa doesn't know where you are now: the last location is {minutes} minutes old (the "
+                f"pisa doesn't know where you are now: the last location is {minutes} minutes old (the "
                 f"limit is 15).",
                 "Open the Pisa app with location access on",
             )

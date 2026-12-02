@@ -221,8 +221,8 @@ class GooglePrompts:
             if signed is None:
                 raise PisaError(
                     "biometric_required",
-                    "Saving Google's approval needs Face ID on the iPhone.",
-                    "Confirm it on the iPhone",
+                    "Saving Google's approval needs a signed confirmation.",
+                    "Confirm it in pisa",
                 )
             await signed(f"{product}:{key}")
         async with self._pool.connection() as conn:

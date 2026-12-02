@@ -33,7 +33,7 @@ class Report:
 
 async def primary_phone(conn: AsyncConnection) -> uuid.UUID | None:
     """The user's primary phone, the most recently paired iPhone still paired: paired
-    with a code made on the host (the platform is the device's own claim) and, once Pisa has Face ID keys, the
+    with a code made on the host (the platform is the device's own claim) and, once Pisa has phone keys, the
     newest such iPhone that registered one."""
     row = await (
         await conn.execute(

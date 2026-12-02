@@ -119,7 +119,7 @@ async def add_adjustment(body: schemas.ManualAdjustment, _: DeviceDep, runtime: 
 
 
 @router.delete("/plan/adjustments/{adjustment_id}", status_code=204)
-async def undo_adjustment(adjustment_id: str, _: DeviceDep, runtime: RuntimeDep) -> Response:
+async def undo_adjustment(adjustment_id: str, device: DeviceDep, runtime: RuntimeDep) -> Response:
     """Undo an adjustment, with the other changes of the same option (`option_ref`), and re-plan."""
-    await runtime.plan_options.undo(adjustment_id)
+    await runtime.plan_options.undo(adjustment_id, device=device.id)
     return Response(status_code=204)

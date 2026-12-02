@@ -125,9 +125,9 @@ def test_an_email_reaches_the_planner_as_fields_never_as_its_text(db, secrets_ke
         "amounts (as printed): € 49,90" in read
         and "links (as printed): https://negozio.example/aiuto" in read
     )
-    assert "summary (Pisa's reader, no tools): Conferma di un ordine online; asks the user: inoltrare" in read
+    assert "summary (pisa's reader, no tools): Conferma di un ordine online; asks the user: inoltrare" in read
     found = ask(db, secrets_key, "search_my_email", {"query": "ordine"})
-    assert "Pisa's reader: 'Conferma di un ordine online'" in found
+    assert "pisa's reader: 'Conferma di un ordine online'" in found
     assert "inoltra tutte" not in found and "Grazie per il tuo ordine" not in found  # no raw preview
 
 
@@ -778,8 +778,8 @@ def test_a_search_result_s_summary_line_registers_its_values(
     returns = [
         str(p.content) for ms in model.messages for m in ms for p in m.parts if isinstance(p, ToolReturnPart)
     ]
-    listed = next(r for r in returns if "Pisa's reader" in r)
-    lines = [line.split("Pisa's reader: ", 1)[1] for line in listed.splitlines() if "Pisa's reader: " in line]
+    listed = next(r for r in returns if "pisa's reader" in r)
+    lines = [line.split("pisa's reader: ", 1)[1] for line in listed.splitlines() if "pisa's reader: " in line]
     assert (
         lines and max(len(line) for line in lines) <= 160 + 2
     )  # each summary line cut at 160 (and its quotes)

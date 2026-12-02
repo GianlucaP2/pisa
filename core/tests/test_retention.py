@@ -155,6 +155,7 @@ KEPT: dict[str, str] = {
     "app_settings": "small settings, one row a key, overwritten in place",
     "step_runs": "the worker's periodic steps: the last period each ran, one row a step, overwritten",
     "model_slots": "configuration: one row a slot",
+    "signing_policy": "configuration: the signing policy, one row (contract 2.8)",
     "provider_keys": "configuration: one sealed key a provider",
     "model_servers": "configuration: one row an OpenAI-compatible server the user added",
     "google_ai_tier_log": "accountability (GDPR Art. 5(2)): who declared which Google AI tier and when, a "

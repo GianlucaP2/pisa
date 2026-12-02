@@ -1,39 +1,39 @@
-"""The signing: the phone's P-256 keys and one-use challenges it signs
-after Face ID. A challenge names exactly what the signature allows (`subject`); the phone shows `canonical`,
-asks Face ID and signs it with its Secure Enclave key (`.ecdsaSignatureMessageX962SHA256`, DER, base64). A
-nonce works once and for 5 minutes.
+"""The signing: the keys that sign the user's account-level actions, and the one-use challenges they sign.
+A challenge names exactly what the signature allows (`subject`); the device shows `canonical` and signs it
+(ECDSA P-256, SHA-256, DER, base64). A nonce works once and for 5 minutes.
 
-The first key needs nothing but an iPhone paired with a host code; once one exists, a new
-key needs a signature from a registered key over an `add_key` challenge naming it.
+**Kinds (contract 2.8, `domain.signing`).** Every key has a proven kind, `device` < `presence` <
+`biometric`:
+- a client's own device key (the P-256 key it registered at pairing, `devices.device_key`, key id
+  `device-<its device id>`, never stored here) is `device`;
+- a stored key (`/v1/phone/keys`) is `presence` or `biometric` only with a proof: an App Attest attestation of
+  the PISA app over the key and its declared kind (`attest`), or a vouch (`add_key`) signed by a key of at
+  least that kind, naming the kind, the device and the key (`vouch:<key id>`); with no proof it is `device`.
 
-The user's account-level actions need the same signature, so one
-copied device token can't take over: `device` (`op` and `target`: a pairing offer, revoking another device, a
-provider key, connecting or disconnecting Google), and the `approval` (a `requires_biometric` approval).
-Until the store holds a first key (a fresh install, before the iPhone registers its key) the token alone still
-does them.
+**The policy (`services.signing_policy`).** Every signed action has a class (`signing.class_of`), and the
+policy asks a kind for each class. The check runs when the signature is verified, on the policy read in the
+transaction that spends the nonce: a key below the class's kind is refused (403 `signature_kind_required`
+with `required`), and so is a signature over a challenge issued under another policy version (409
+`policy_changed`). Every signed text carries `policy=<version>` and `floor=<the kind it asks>`. Some actions
+ask more than their class: revoking a device (a key at least as strong as the device's strongest key), adding
+a key (at least the new key's kind), changing the policy (at least what each changed value asks now).
 
-Any client signs with its own device key: the P-256 key it registered at pairing
-(`devices.device_key`), named `device-<its device id>`. It is not stored here: it is the key the device
-already proves at every session. The same proof as a Face ID key's (a single-use challenge, its 5 minutes,
-the exact text, the device not revoked), and it signs:
-- for the device that sends the request only: a device op, an approval's `pisa-approval/2` text issued to that
-  device, an autonomy level, a skill;
-- `add_key` for another device's new key, never for its own device (a device key does not make itself a Face
-  ID key).
-A device that registered a Face ID key signs with that key: its device key signs nothing here (the app's
-approvals stay Face ID's, CONTRACT-2 §6).
+**Who signs for whom.** A key signs for the device that holds it (the device sending the request) only:
+another device's key id is refused, stored keys included (SG-2). The exception is `add_key`: a key of another
+device vouches for a new key (a device's own device key never vouches for its own device). A device that holds
+a presence-or-better key signs with that key: its device key signs nothing. A key vouched for by a device key
+never vouches itself. Revoking a device deletes the keys it vouched for, down the chain, and a key whose
+voucher
+is revoked signs nothing. A watch (the requesting device's platform, whatever the key) never approves, sets an
+autonomy level, turns on a skill, vouches for or gets a key, and signs no device op (it only rejects).
 
-A key a device key vouched for is stored as kind `device`, never `biometric`, with a device key's limits, and
-records its voucher (`vouched_by`): revoking the voucher deletes it, and while the voucher is revoked it signs
-nothing. It never vouches itself, and both rules follow the chain: revoking a device deletes the
-keys its vouchees' devices vouched for, and so on down. A watch (the requesting device's platform,
-whatever the key) never approves, sets an autonomy level, turns on a skill, vouches for or gets a key, and
-signs no device op, `pairing_offer` included, signed or not and even before the first Face ID key (a
-watch only rejects; erasing, revoking and the rest are done from a phone, and a lost watch is revoked there).
+**The first keys.** While no presence-or-better key exists, a key is registered without a vouch, only by an
+iPhone paired with a code made on the host; it is `presence` or `biometric` only with App Attest. Once one
+exists, every new key needs a vouch. Until the store holds any key (a fresh install), an account-level action
+whose class asks only `device` needs no signature at all; one that asks more is refused unsigned.
 
-App Store review mode's devices (`devices.review`: paired with `pisa pair --review`'s code, or offered by such
-a device) register no key, first or later, and vouch for none (403 `biometric_required`): nothing they do
-outlives `pisa pair --review --revoke`.
+App Store review mode's devices (`devices.review`) register no key, first or later, and vouch for none (403
+`biometric_required`): nothing they do outlives `pisa pair --review --revoke`.
 """
 
 import base64
@@ -50,18 +50,20 @@ from typing import Any, Literal
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
+from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from pisa.domain import approval_sign
+from pisa.domain import app_attest, approval_sign, signing
 from pisa.domain import autonomy as autonomy_rules
 from pisa.domain import pairing as pairing_rules
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
 from pisa.logging import get_logger
 from pisa.services import pairing as pairing_service
+from pisa.services import signing_policy
 
-Action = Literal["autonomy", "add_key", "skill", "approval", "device"]
+Action = Literal["autonomy", "add_key", "skill", "approval", "device", "attest"]
 DeviceOp = Literal[
     "revoke_device",
     "provider_key",
@@ -85,15 +87,14 @@ DeviceOp = Literal[
     "ai_caps_raise",  # a daily or monthly AI cap raised, target `<daily>:<monthly>` in euros, two decimals
     "google_saved_approval",  # Google's approval of a background read saved 90 days, `<product>:<prompt id>`
     "ai_slot",  # a feature slot's model set (contract 2.6), target `<slot id>:<SHA-256 hex of the body>`
+    "signing_policy",  # the signing policy changed (2.8), target the change (`minimum=device`)
+    "signing_policy_cancel",  # the pending lowering cancelled (2.8), target its id
 ]
 # a `device` signature travels in headers (the routes keep their bodies; DELETE has none)
 NONCE_HEADER, SIGNATURE_HEADER, KEY_ID_HEADER = "x-pisa-nonce", "x-pisa-signature", "x-pisa-key-id"
 CHALLENGE_TTL = timedelta(minutes=5)
-# a key's kind: `biometric`, the phone's Face ID key (every action); `signer`, a device key granted on the
-# server (`pisa pair --signer`), which signs device ops only; `device`, a client's own device key
-# (`devices.device_key`, never in the store, named `device-<its device id>`) or a key a device key vouched for
-BIOMETRIC, SIGNER = "biometric", "signer"
-DEVICE = "device"
+DEVICE: signing.Kind = "device"
+ATTEST_PER_HOUR = 10  # attest challenges per device per hour (App Attest's rate limit on our side)
 _log = get_logger("pisa.phone_keys")
 
 
@@ -104,9 +105,9 @@ def _invalid(message: str) -> PisaError:
 def _refused() -> PisaError:
     return PisaError(
         "biometric_required",
-        "This needs a signature: Face ID in Pisa, or this client's own device key (key id "
-        "device-<its device id>) over the challenge.",
-        "Sign the challenge with Face ID, or with this device's key",
+        "This needs a signature over the challenge, by a key of this device that the signing policy accepts "
+        "(GET /v1/signing/policy).",
+        "Sign the challenge with this device's key",
     )
 
 
@@ -123,41 +124,46 @@ def _key_device(key_id: str) -> uuid.UUID | None:
 @dataclass(frozen=True)
 class _Key:
     """A key that may sign: its X9.63 point, its kind, its device and that device's platform; for a device's
-    own key (`own`, `device-<id>`), whether that device holds a Face ID key."""
+    own key (`own`, `device-<id>`), whether that device holds a presence-or-better key (`strong`)."""
 
     public: bytes
     kind: str
     device: uuid.UUID | None = None
     platform: str | None = None
-    face_id: bool = False
+    strong: bool = False
     own: bool = False
+
+
+@dataclass(frozen=True)
+class Verified:
+    """A signature that checked out: the signing key's kind and the policy version it was signed under."""
+
+    kind: signing.Kind
+    version: int
 
 
 # what a watch may never sign, whatever the key (a watch only rejects)
 # a skill too: a skill can enable acts, so it is no reject; and every device op
-WATCH_REFUSED: frozenset[str] = frozenset({"approval", "autonomy", "add_key", "skill", "device"})
+WATCH_REFUSED: frozenset[str] = frozenset({"approval", "autonomy", "add_key", "skill", "device", "attest"})
 
 
 def _refusal(key: _Key, action: Action, requester: uuid.UUID | None, platform: str | None) -> str | None:
     """Why this key may not sign this action for the device sending the request (`requester`, on
-    `platform`), or None (the rules in the module's docstring)."""
+    `platform`), or None (the rules in the module's docstring). The policy's kinds are checked apart."""
     if platform == "watchos" and action in WATCH_REFUSED:
         return "a watch only rejects"
-    if key.kind == SIGNER:  # a server-made signer's device key signs device ops only
-        return None if action == "device" else "a signer key for a Face ID action"
-    if key.kind != DEVICE:
-        return None  # a Face ID key
-    # a device key: a device's own, or one a device key vouched for
-    if key.own and key.face_id:
-        return "this device signs with its Face ID key"
+    if key.own and key.strong:
+        return "this device signs with its presence-or-better key"
     if action == "add_key":
-        if not key.own:  # a key a device key vouched for never vouches (no chain of vouches)
-            return "a vouched key vouches for no key"
         if key.platform == "watchos":
             return "a watch vouches for no key"
-        return "a device key adds no key for its own device" if key.device == requester else None
-    if requester is None or key.device != requester:
-        return "a device key signs for its own device only"
+        if key.kind == DEVICE and not key.own:  # a key a device key vouched for never vouches
+            return "a vouched device key vouches for no key"
+        if key.kind == DEVICE and key.device == requester:
+            return "a device key adds no key for its own device"
+        return None
+    if requester is None or key.device != requester:  # SG-2: every key, stored ones too
+        return "a key signs for its own device only"
     if action == "approval" and key.platform == "watchos":
         return "a watch only rejects an approval"
     return None
@@ -177,21 +183,31 @@ def public_key(raw: bytes) -> ec.EllipticCurvePublicKey:
         raise _invalid("public_key must be a P-256 key in X9.63 form.") from None
 
 
-def canonical(action: Action, subject: dict[str, str], nonce: str, expires_at: str) -> str:
+def canonical(
+    action: Action, subject: dict[str, str], nonce: str, expires_at: str, version: int, floor: str
+) -> str:
+    """The text a key signs: what the action allows, then the policy's version and the kind it asks, then the
+    nonce and the time (an `attest` challenge is App Attest's client data instead)."""
+    policy = "\n".join(signing.canonical_lines(version, floor))  # type: ignore[arg-type]
     if action == "autonomy":
-        return autonomy_rules.canonical(subject["type"], subject["level"], nonce, expires_at)
-    if action == "skill":
-        what = (
-            f"id={subject['skill_id']}\nname={subject['name']}\nreads={subject['reads']}\n"
+        head = autonomy_rules.canonical_head(subject["type"], subject["level"])
+    elif action == "skill":
+        head = (
+            f"pisa-skill\nid={subject['skill_id']}\nname={subject['name']}\nreads={subject['reads']}\n"
             f"digest={subject['digest'][:16]}"
         )
-        return f"pisa-skill\n{what}\nnonce={nonce}\nexpires_at={expires_at}"
-    if action == "device":
-        what = f"op={subject['op']}\ntarget={subject['target']}"
-        return f"pisa-device\n{what}\nnonce={nonce}\nexpires_at={expires_at}"
-    # the new key's fingerprint is in what the phone signs (the key itself, not only its name)
-    what = f"key_id={subject['key_id']}\nfingerprint={fingerprint(subject['public_key'])}"
-    return f"pisa-add-key\n{what}\nnonce={nonce}\nexpires_at={expires_at}"
+    elif action == "device":
+        head = f"pisa-device\nop={subject['op']}\ntarget={subject['target']}"
+    elif action == "attest":
+        return app_attest.client_data(
+            subject["key_id"], key_hash(subject["public_key"]), subject["kind"], nonce, expires_at
+        )
+    else:  # the new key's fingerprint, kind and device are in what the voucher signs (the key itself)
+        head = (
+            f"pisa-add-key\nkey_id={subject['key_id']}\nfingerprint={fingerprint(subject['public_key'])}\n"
+            f"kind={subject['kind']}\ndevice={subject['device']}"
+        )
+    return f"{head}\n{policy}\nnonce={nonce}\nexpires_at={expires_at}"
 
 
 def digest(text: str) -> str:
@@ -208,14 +224,20 @@ def device_subject(op: DeviceOp, target: str) -> dict[str, str]:
 
 def fingerprint(public_key_b64: str) -> str:
     """The first 16 hex digits of the key's SHA-256 (what the phone shows beside "add this key")."""
-    return hashlib.sha256(_decode(public_key_b64, "public_key")).hexdigest()[:16]
+    return key_hash(public_key_b64)[:16]
+
+
+def key_hash(public_key_b64: str) -> str:
+    """The SHA-256 hex of the key's X9.63 point."""
+    return hashlib.sha256(_decode(public_key_b64, "public_key")).hexdigest()
 
 
 @dataclass(frozen=True)
 class ChallengeRequest:
-    """What the phone asks to sign (`POST /v1/phone/challenge`), as parsed: the action and the fields it
+    """What the device asks to sign (`POST /v1/phone/challenge`), as parsed: the action and the fields it
     needs (`skill`: skill_id; `approval`: approval_id and interrupt_id; `device`: op and target; `autonomy`:
-    type and level; `add_key`: key_id and public_key)."""
+    type and level; `add_key`: key_id, public_key, kind and the new key's device (by default the asking
+    one); `attest`: key_id, public_key and kind, presence or biometric)."""
 
     action: Action
     approval_id: str | None = None
@@ -227,17 +249,41 @@ class ChallengeRequest:
     level: str | None = None
     key_id: str | None = None
     public_key: str | None = None
+    kind: signing.Kind | None = None
+    device_id: uuid.UUID | None = None
 
 
 def _missing(message: str, action: str = "Check the request") -> PisaError:
     return PisaError("validation_failed", message, action)
 
 
+def attest_config(settings: Any) -> app_attest.AttestConfig | None:
+    """App Attest's App ID from the APNs team and topic (the app's bundle id); None when either is unset."""
+    team, topic = getattr(settings, "apns_team_id", None), getattr(settings, "apns_topic", None)
+    if not team or not topic:
+        return None
+    return app_attest.AttestConfig(
+        f"{team}.{topic}", development=getattr(settings, "app_attest_env", "production") == "development"
+    )
+
+
 class PhoneKeys:
-    def __init__(self, pool: AsyncConnectionPool, *, owner: Owner, clock: Callable[[], datetime]) -> None:
+    def __init__(
+        self,
+        pool: AsyncConnectionPool,
+        *,
+        owner: Owner,
+        clock: Callable[[], datetime],
+        attest: app_attest.AttestConfig | None = None,
+    ) -> None:
+        """`attest`: the App ID and environment attestations are checked against; None (no
+        PISA_APNS_TEAM_ID and PISA_APNS_TOPIC): no key can be attested, so every key is `device`."""
         self._pool = pool
         self._owner = owner
         self._clock = clock
+        self._attest = attest
+
+    # --- challenges -------------------------------------------------------------------------------------
 
     async def challenge_for(
         self,
@@ -247,10 +293,10 @@ class PhoneKeys:
         skill: Callable[[str], Awaitable[dict[str, Any]]],
         approval_subject: Callable[[str, str, uuid.UUID], Awaitable[dict[str, str]]],
     ) -> dict[str, Any]:
-        """The challenge for what the phone asks to sign (after Face ID): an autonomy level, a new key (once
-        one exists), a skill turned on (`skill`: its challenge), an owner action of this device's, or an
-        approval (`approval_subject`: contract 2's `pisa-approval/2`, bound to `device_id`, CONTRACT-2
-        §6.2). 400 `validation_failed` when the action's fields are missing."""
+        """The challenge for what the device asks to sign: an autonomy level, a new key, App Attest's client
+        data for a key, a skill turned on (`skill`: its challenge), an owner action, or an approval
+        (`approval_subject`: contract 2.8's `pisa-approval/3`, bound to `device_id`, CONTRACT-2 §6.2). 400
+        `validation_failed` when the action's fields are missing."""
         if request.action == "skill":
             if request.skill_id is None:
                 raise _missing("A skill challenge needs skill_id.")
@@ -261,78 +307,146 @@ class PhoneKeys:
             if request.interrupt_id is None:
                 raise _missing("An approval challenge needs interrupt_id.")
             subject = await approval_subject(request.approval_id, request.interrupt_id, device_id)
-            return await self.challenge_approval(subject)
+            return await self.challenge_approval(subject, device_id)
         if request.action == "device":  # an owner action
             if request.op is None or request.target is None:
                 raise _missing("A device challenge needs op and target.")
-            return await self.challenge("device", device_subject(request.op, request.target))
+            return await self.challenge("device", device_subject(request.op, request.target), device_id)
         if request.action == "autonomy":
             if request.type is None or request.level is None:
                 raise _missing("An autonomy challenge needs type and level.")
-            subject = {"type": request.type, "level": request.level}
-        else:
-            if request.key_id is None or request.public_key is None:
-                raise _missing("An add_key challenge needs key_id and public_key.", "Check it")
-            subject = {"key_id": request.key_id, "public_key": request.public_key}
-        return await self.challenge(request.action, subject)
+            return await self.challenge("autonomy", {"type": request.type, "level": request.level}, device_id)
+        if request.key_id is None or request.public_key is None:
+            raise _missing(f"An {request.action} challenge needs key_id and public_key.", "Check it")
+        if request.action == "attest":
+            if request.kind not in app_attest.ATTESTABLE:
+                raise _missing("An attest challenge needs kind: presence or biometric.")
+            await self._attest_budget(device_id)
+            subject = {"key_id": request.key_id, "public_key": request.public_key, "kind": request.kind}
+            return await self.challenge("attest", subject, device_id)
+        subject = {
+            "key_id": request.key_id,
+            "public_key": request.public_key,
+            "kind": request.kind or DEVICE,
+            "device": str(request.device_id or device_id).lower(),
+        }
+        return await self.challenge("add_key", subject, device_id)
 
-    async def challenge(self, action: Action, subject: dict[str, str]) -> dict[str, Any]:
+    async def _attest_budget(self, device_id: uuid.UUID) -> None:
+        since = self._clock() - timedelta(hours=1)
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT count(*) FROM phone_challenges WHERE action = 'attest' AND device_id = %s "
+                    "AND created_at > %s",
+                    (device_id, since),
+                )
+            ).fetchone()
+        if row is not None and row[0] >= ATTEST_PER_HOUR:
+            _log.info("attest_refused", why="rate")
+            raise PisaError(
+                "rate_limited",
+                f"{ATTEST_PER_HOUR} key attestations were asked from this device in the last hour.",
+                "Wait an hour and try again",
+            )
+
+    async def challenge(
+        self, action: Action, subject: dict[str, str], device_id: uuid.UUID | None = None
+    ) -> dict[str, Any]:
+        """A challenge over `subject` under the policy in force: its text names the version and the kind the
+        action asks now."""
+        _check_subject(action, subject)
         now = self._clock()
         nonce = secrets.token_urlsafe(24)
         expires = now + CHALLENGE_TTL
         expires_text = expires.astimezone(self._owner.zone).isoformat()
-        text = canonical(action, subject, nonce, expires_text)
-        async with self._pool.connection() as conn:
-            await conn.execute(
-                "DELETE FROM phone_challenges WHERE expires_at < %s", (now - timedelta(days=1),)
-            )
-            await conn.execute(
-                "INSERT INTO phone_challenges (nonce, action, canonical, subject, created_at, expires_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s)",
-                (nonce, action, text, Jsonb(subject), now, expires),
-            )
-        return {"nonce": nonce, "canonical": text, "expires_at": expires_text, "action": action}
+        async with self._pool.connection() as conn, conn.transaction():
+            policy = await signing_policy.current(conn, now)
+            floor = await self._needs(conn, policy, action, subject)
+            text = canonical(action, subject, nonce, expires_text, policy.version, floor)
+            await _store(conn, now, nonce, action, text, subject, expires, policy.version, floor, device_id)
+        return {
+            "nonce": nonce, "canonical": text, "expires_at": expires_text, "action": action,
+            "policy": policy.version, "floor": floor,
+        }  # fmt: skip
 
-    async def challenge_approval(self, subject: dict[str, str]) -> dict[str, Any]:
-        """Contract 2's approval challenge (CONTRACT-2 §6.1 step 4): the `pisa-approval/2` text over
+    async def challenge_approval(
+        self, subject: dict[str, str], device_id: uuid.UUID | None = None
+    ) -> dict[str, Any]:
+        """Contract 2.8's approval challenge (CONTRACT-2 §6.1 step 4): the `pisa-approval/3` text over
         `subject` (`ApprovalsService.challenge_subject`: server, device, approval, interrupt, kind, digest,
-        recipients count), a fresh nonce and its 5 minutes, written in UTC. The phone rebuilds the same text
-        itself and signs it only when it is byte-identical."""
+        recipients count, and its class, `send` or `money`), the policy's version and the kind it asks, a
+        fresh
+        nonce and its 5 minutes, written in UTC. The phone rebuilds the same text itself and signs it only
+        when
+        it is byte-identical."""
         now = self._clock()
         nonce = secrets.token_urlsafe(24)
         expires = now + CHALLENGE_TTL
         expires_text = expires.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         stored = subject | {"expires_at": expires_text}
-        text = _approval_text(stored, nonce)
-        async with self._pool.connection() as conn:
-            await conn.execute(
-                "DELETE FROM phone_challenges WHERE expires_at < %s", (now - timedelta(days=1),)
+        async with self._pool.connection() as conn, conn.transaction():
+            policy = await signing_policy.current(conn, now)
+            floor = await self._needs(conn, policy, "approval", subject)
+            text = _approval_text(stored, nonce, policy.version, floor)
+            await _store(
+                conn, now, nonce, "approval", text, stored, expires, policy.version, floor, device_id
             )
-            await conn.execute(
-                "INSERT INTO phone_challenges (nonce, action, canonical, subject, created_at, expires_at) "
-                "VALUES (%s, 'approval', %s, %s, %s, %s)",
-                (nonce, text, Jsonb(stored), now, expires),
-            )
-        return {"nonce": nonce, "canonical": text, "expires_at": expires_text, "action": "approval"}
+        return {
+            "nonce": nonce, "canonical": text, "expires_at": expires_text, "action": "approval",
+            "policy": policy.version, "floor": floor,
+        }  # fmt: skip
+
+    async def _needs(
+        self, conn: AsyncConnection, policy: signing.Policy, action: Action, subject: dict[str, str]
+    ) -> signing.Kind:
+        """The kind this action asks under `policy`: its class's, and more for revoking a device (its
+        strongest key), adding a key (the new key's kind) and changing the policy (each changed value)."""
+        if action == "attest":
+            return DEVICE  # no key signs an attestation: App Attest proves it
+        money = subject.get("class") == "money"
+        try:
+            cls = signing.class_of(action, subject.get("op"), subject.get("target"), money=money)
+        except KeyError:
+            raise PisaError(
+                "internal", "This signed action has no class in the signing policy.", ""
+            ) from None
+        needs = [policy.required(cls)]
+        if action == "add_key":
+            needs.append(subject["kind"])
+        elif action == "device" and subject["op"] == "revoke_device":
+            target = _uuid(subject["target"])
+            if target is not None:
+                needs.append(await signing_policy.device_kind(conn, target))
+        elif action == "device" and subject["op"] == "signing_policy":
+            try:
+                needs.append(signing.signer_needs(policy, signing.parse_change_text(subject["target"])))
+            except ValueError:
+                raise _invalid("The signing policy change is not one the policy knows.") from None
+        return signing.strongest(needs)
+
+    # --- verification -----------------------------------------------------------------------------------
 
     async def verify_approval(
         self, expected: dict[str, str], nonce: str, signature: str, key_id: str
-    ) -> None:
-        """RAIL (CONTRACT-2 §6.4 checks 5 and 6): a contract 2 approval challenge with this nonce, unused, in
-        time, issued to this device for this approval, interrupt, kind, digest and count (`expected`, from the
-        row as it is now), and the signature over the canonical text rebuilt by the server, by a Face ID key
-        or by a device key of the device in `expected` (its own `device-<id>`, or a key vouched by a device
-        key; never a server-made signer's key). A watch approves with no key at all. The nonce is spent at the
-        first try, either way. 403 `biometric_required` otherwise."""
+    ) -> signing.Kind:
+        """RAIL (CONTRACT-2 §6.4 checks 5 and 6): a contract 2.8 approval challenge with this nonce, unused,
+        in
+        time, issued to this device for this approval, interrupt, kind, digest, count and class (`expected`,
+        from the row as it is now), and the signature over the canonical text the server rebuilds, by a key
+        of the device in `expected` that the policy accepts for the approval's class, under the version the
+        challenge names. The nonce is spent at the first try, either way. 403 `biometric_required`, 403
+        `signature_kind_required` or 409 `policy_changed` otherwise. Returns the signing key's kind."""
         requester = _uuid(expected.get("device"))
-        found, key, platform = await self._spend(nonce, key_id, requester)
-        if found is None or key is None:
+        spent = await self._spend(nonce, key_id, requester, "approval", expected)
+        if spent.row is None or spent.key is None:
             _log.info("phone_signature_refused", why="no challenge or key")
             raise _refused()
-        if why := _refusal(key, "approval", requester, platform):
+        key = spent.key
+        if why := _refusal(key, "approval", requester, spent.platform):
             _log.info("phone_signature_refused", why=why)
             raise _refused()
-        found_action, text, subject, expires_at = found
+        found_action, text, subject, expires_at, version, floor = spent.row
         if (
             found_action != "approval"
             or "interrupt_id" not in subject
@@ -342,8 +456,8 @@ class PhoneKeys:
             _log.info("phone_signature_refused", why="another challenge, device or content, or late")
             raise _refused()
         try:
-            rebuilt = _approval_text(subject, nonce)
-        except (KeyError, ValueError):
+            rebuilt = _approval_text(subject, nonce, int(version), str(floor))
+        except (KeyError, ValueError, TypeError):
             raise _refused() from None
         try:
             if rebuilt != text:
@@ -354,25 +468,132 @@ class PhoneKeys:
         except (InvalidSignature, PisaError):
             _log.info("phone_signature_refused", why="signature")
             raise _refused() from None
+        return _policy_check(spent, key, "approval").kind
+
+    async def guard(
+        self,
+        op: DeviceOp,
+        target: str,
+        nonce: str | None,
+        signature: str | None,
+        key_id: str | None,
+        *,
+        always: bool = False,
+        device_id: uuid.UUID | None = None,
+    ) -> str | None:
+        """RAIL: an owner action needs a signature over a `device` challenge naming it, by a key of the device
+        sending the request (`device_id`) that the policy accepts for the op's class. A store with no key at
+        all (a fresh install) lets an unsigned op through only when its class asks `device` and it is not
+        `always` (their deletion by family, the voice guard, the Google tier). A watch signs no device op, and
+        is refused one even unsigned. Returns the signing key's kind, or None when no signature was needed."""
+        verified = await self.guard_verified(
+            op, target, nonce, signature, key_id, always=always, device_id=device_id
+        )
+        return None if verified is None else verified.kind
+
+    async def guard_verified(
+        self,
+        op: DeviceOp,
+        target: str,
+        nonce: str | None,
+        signature: str | None,
+        key_id: str | None,
+        *,
+        always: bool = False,
+        device_id: uuid.UUID | None = None,
+    ) -> Verified | None:
+        """`guard`, returning the kind and the policy version the signature was checked under."""
+        if device_id is not None and await self._platform(device_id) == "watchos":
+            _log.info("phone_signature_refused", why="a watch only rejects", op=op)
+            raise _refused()
+        if not always and not (nonce and signature and key_id) and await self._unsigned_ok(op, target):
+            return None  # a fresh install: no key yet, and the policy asks nothing more than a device
+        if not (nonce and signature and key_id):
+            _log.info("phone_signature_refused", why="unsigned owner action", op=op)
+            raise _refused()
+        return await self.verify_signed(
+            "device", device_subject(op, target), nonce, signature, key_id, device_id=device_id
+        )
+
+    async def _unsigned_ok(self, op: DeviceOp, target: str) -> bool:
+        async with self._pool.connection() as conn:
+            if await (await conn.execute("SELECT 1 FROM phone_keys LIMIT 1")).fetchone() is not None:
+                return False
+            policy = await signing_policy.current(conn, self._clock())
+            subject = device_subject(op, target)
+            return await self._needs(conn, policy, "device", subject) == DEVICE
+
+    async def verify(
+        self,
+        action: Action,
+        subject: dict[str, str],
+        nonce: str,
+        signature: str,
+        key_id: str,
+        device_id: uuid.UUID | None = None,
+    ) -> str:
+        """`verify_signed`, returning the signing key's kind."""
+        return (await self.verify_signed(action, subject, nonce, signature, key_id, device_id=device_id)).kind
+
+    async def verify_signed(
+        self,
+        action: Action,
+        subject: dict[str, str],
+        nonce: str,
+        signature: str,
+        key_id: str,
+        *,
+        device_id: uuid.UUID | None = None,
+    ) -> Verified:
+        """RAIL: the signature of a key that may sign this action over its own challenge, unused and in time,
+        and that the policy accepts (read in the transaction that spends the nonce); the nonce is spent
+        either way. `device_id`: the device sending the request (whose keys may sign; for `add_key`, the
+        device
+        the new key is for, whose own device key may not vouch). 403 `biometric_required`, 403
+        `signature_kind_required` (with `required`) or 409 `policy_changed` otherwise."""
+        now = self._clock()
+        spent = await self._spend(nonce, key_id, device_id, action, subject)
+        if spent.row is None or spent.key is None:
+            _log.info("phone_signature_refused", why="no challenge or key")
+            raise _refused()
+        key = spent.key
+        if why := _refusal(key, action, device_id, spent.platform):
+            _log.info("phone_signature_refused", why=why, action=action)
+            raise _refused()
+        found_action, text, found_subject, expires_at, _, _ = spent.row
+        if found_action != action or found_subject != subject or expires_at < now:
+            _log.info("phone_signature_refused", why="another challenge or late")
+            raise _refused()
+        try:
+            public_key(key.public).verify(
+                _decode(signature, "signature"), text.encode(), ec.ECDSA(hashes.SHA256())
+            )
+        except (InvalidSignature, PisaError):
+            _log.info("phone_signature_refused", why="signature")
+            raise _refused() from None
+        return _policy_check(spent, key, action)
 
     async def _spend(
-        self, nonce: str, key_id: str, requester: uuid.UUID | None, *, vouch: bool = False
-    ) -> tuple[Any, _Key | None, str | None]:
-        """Spend the nonce (its challenge, or None), find the key (None for an unknown one) and the platform
-        of the device sending the request (`requester`). A key of a revoked device, or one vouched for by a
-        device since revoked, is refused by name. `device-<id>` is the device key of the requester, or with
-        `vouch` (an `add_key`) of any paired device; any other key id is the store's."""
+        self, nonce: str, key_id: str, requester: uuid.UUID | None, action: Action, subject: dict[str, str]
+    ) -> "_Spent":
+        """In one transaction: spend the nonce (its challenge, or None), read the policy in force `FOR SHARE`
+        (a change waits for this check) and the kind the action asks under it, find the key (None for an
+        unknown one) and the platform of the device sending the request (`requester`). A key of a revoked
+        device, or one vouched for by a device since revoked, is refused by name. `device-<id>` is the device
+        key of the requester, or for an `add_key` of any paired device; any other key id is the store's."""
         now = self._clock()
         owner = _key_device(key_id)
-        mine = owner is not None and (owner == requester or vouch)
+        mine = owner is not None and (owner == requester or action == "add_key")
         async with self._pool.connection() as conn, conn.transaction():
             row = await (
                 await conn.execute(
                     "UPDATE phone_challenges SET used_at = %s WHERE nonce = %s AND used_at IS NULL "
-                    "RETURNING action, canonical, subject, expires_at",
+                    "RETURNING action, canonical, subject, expires_at, policy_version, floor",
                     (now, nonce),
                 )
             ).fetchone()
+            policy = await signing_policy.current(conn, now, "share")
+            needs = await self._needs(conn, policy, action, subject)
             asking = None
             if requester is not None:
                 asking = await (
@@ -383,9 +604,9 @@ class PhoneKeys:
                 found = await (
                     await conn.execute(  # the key the device proves at every session (pairing)
                         "SELECT d.device_key, d.revoked_at IS NOT NULL, d.platform, EXISTS (SELECT 1 "
-                        "FROM phone_keys k WHERE k.device_id = d.id AND k.kind = %s) FROM devices d "
-                        "WHERE d.id = %s",
-                        (BIOMETRIC, owner),
+                        "FROM phone_keys k WHERE k.device_id = d.id AND k.kind IN ('presence', 'biometric')) "
+                        "FROM devices d WHERE d.id = %s",
+                        (owner,),
                     )
                 ).fetchone()
                 revoked = found is not None and bool(found[1])
@@ -394,6 +615,9 @@ class PhoneKeys:
                     if found is None or found[0] is None or revoked
                     else _Key(_point(bytes(found[0])), DEVICE, owner, found[2], bool(found[3]), own=True)
                 )
+            elif owner is not None:  # another device's device key, or its signer row: never the requester's
+                _log.info("phone_signature_refused", why="another device's key id")
+                key, revoked = None, False
             else:
                 stored = await (
                     await conn.execute(  # a key of a revoked device, or vouched by one, signs nothing
@@ -431,7 +655,7 @@ class PhoneKeys:
                 "Reset the keys on the server: pisa phone-keys reset --keep <the iPhone's device id> "
                 "(see pisa devices list), then try again",
             )
-        return row, key, asking[0] if asking else None
+        return _Spent(row, key, asking[0] if asking else None, policy, needs)
 
     async def _platform(self, device_id: uuid.UUID) -> str | None:
         async with self._pool.connection() as conn:
@@ -444,68 +668,7 @@ class PhoneKeys:
         async with self._pool.connection() as conn:
             return await (await conn.execute("SELECT 1 FROM phone_keys LIMIT 1")).fetchone() is not None
 
-    async def guard(
-        self,
-        op: DeviceOp,
-        target: str,
-        nonce: str | None,
-        signature: str | None,
-        key_id: str | None,
-        *,
-        always: bool = False,
-        device_id: uuid.UUID | None = None,
-    ) -> str | None:
-        """RAIL: an owner action needs a signature over a `device` challenge naming it, once the store holds
-        a key: a Face ID key's, a server-made signer's, or a device key of the device sending the request
-        (`device_id`). 403 `biometric_required` otherwise. `always` (their deletion by family): signed even on
-        a fresh install (no Face ID key yet: the device's own key signs it). A watch signs no device op, and
-        is refused one even unsigned on a fresh install. Returns the signing key's kind, or None when a fresh
-        install needed no signature."""
-        if device_id is not None and await self._platform(device_id) == "watchos":
-            _log.info("phone_signature_refused", why="a watch only rejects", op=op)
-            raise _refused()
-        if not always and not await self.any_key():
-            return None  # a fresh install: no key yet (only a host-paired iPhone registers the first)
-        if not (nonce and signature and key_id):
-            _log.info("phone_signature_refused", why="unsigned owner action", op=op)
-            raise _refused()
-        return await self.verify(
-            "device", device_subject(op, target), nonce, signature, key_id, device_id=device_id
-        )
-
-    async def verify(
-        self,
-        action: Action,
-        subject: dict[str, str],
-        nonce: str,
-        signature: str,
-        key_id: str,
-        device_id: uuid.UUID | None = None,
-    ) -> str:
-        """RAIL: the signature of a key that may sign this action over its own challenge, unused and in time;
-        the nonce is spent either way. `device_id`: the device sending the request (whose device keys may
-        sign; for `add_key`, the device the new key is for, whose own keys may not vouch). Returns the signing
-        key's kind. 403 `biometric_required` otherwise."""
-        now = self._clock()
-        row, key, platform = await self._spend(nonce, key_id, device_id, vouch=action == "add_key")
-        if row is None or key is None:
-            _log.info("phone_signature_refused", why="no challenge or key")
-            raise _refused()
-        if why := _refusal(key, action, device_id, platform):
-            _log.info("phone_signature_refused", why=why, action=action)
-            raise _refused()
-        found_action, text, found_subject, expires_at = row
-        if found_action != action or found_subject != subject or expires_at < now:
-            _log.info("phone_signature_refused", why="another challenge or late")
-            raise _refused()
-        try:
-            public_key(key.public).verify(
-                _decode(signature, "signature"), text.encode(), ec.ECDSA(hashes.SHA256())
-            )
-        except (InvalidSignature, PisaError):
-            _log.info("phone_signature_refused", why="signature")
-            raise _refused() from None
-        return key.kind
+    # --- registration -----------------------------------------------------------------------------------
 
     async def register(
         self,
@@ -518,16 +681,26 @@ class PhoneKeys:
         nonce: str | None = None,
         signature: str | None = None,
         signer_key_id: str | None = None,
+        kind: signing.Kind | None = None,
+        attestation: str | None = None,
+        attest_key_id: str | None = None,
+        attest_nonce: str | None = None,
     ) -> dict[str, Any]:
-        """A key belongs to the paired device that registered it. The first key of the store
-        needs no signature but only a phone (iOS: the Secure Enclave) may register it, and the check and the
-        insert are one locked step (two at once can't both be first); every later key needs a registered
-        key's signature over an `add_key` challenge naming it and its fingerprint. A key a
-        Face ID key vouched for is a Face ID key; one another paired device's key vouched for (never this
-        device's own) is a `device` key, with a device key's limits, and goes when that device is
-        revoked. A watch neither vouches nor gets a key. A key id `device-...` names a device's own
-        key, never a stored one.
-        """
+        """A key belongs to the paired device that registers it, with the kind it proves (`kind`, by default
+        `device`):
+        - App Attest (`attestation`, `attest_key_id`, `attest_nonce`: an `attest` challenge this device asked
+          for this key and kind) proves `presence` or `biometric`;
+        - a vouch (`nonce`, `signature`, `signer_key_id`: an `add_key` challenge naming the key, its kind and
+          this device) proves a kind no higher than the voucher's, and the policy asks at least the new kind
+          and the `keys` floor of the voucher;
+        - no proof: `device` only.
+        While no presence-or-better key exists, a key needs no vouch, but only a host-paired iPhone registers
+        one, and the check and the insert are one locked step (two at once can't both be first); once one
+        exists, every new key needs a vouch. A watch neither vouches nor gets a key. A key id `device-...`
+        names a device's own key, never a stored one."""
+        wanted: signing.Kind = kind or DEVICE
+        if wanted not in signing.KINDS:
+            raise _invalid("kind must be device, presence or biometric.")
         if key_id.startswith(pairing_rules.DEVICE_KEY_PREFIX):
             raise _invalid("A key_id starting with device- names a device's own key: choose another.")
         if platform == "watchos":  # a watch only rejects; it needs no key
@@ -542,39 +715,117 @@ class PhoneKeys:
         if review:
             _log.info("phone_key_refused", why="a review device")
             raise pairing_service.review_device_refused("registers no phone key and vouches for none")
-        kind, voucher = BIOMETRIC, None
-        if nonce and signature and signer_key_id:
-            vouched = await self.verify(
-                "add_key",
-                {"key_id": key_id, "public_key": public_key_b64},
-                nonce,
-                signature,
-                signer_key_id,
-                device_id=device_id,
+        attested = None
+        if attestation or attest_key_id or attest_nonce:
+            attested = await self._attested(
+                key_id, public_key_b64, wanted, device_id, attestation, attest_key_id, attest_nonce
             )
-            voucher = await self._key_owner(signer_key_id)
-            kind = BIOMETRIC if vouched == BIOMETRIC else DEVICE
-            signed = True
-        else:
-            signed = False
+        voucher = proof = None
+        if nonce and signature and signer_key_id:
+            subject = {
+                "key_id": key_id,
+                "public_key": public_key_b64,
+                "kind": wanted,
+                "device": str(device_id).lower(),
+            }
+            vouched = await self.verify_signed(
+                "add_key", subject, nonce, signature, signer_key_id, device_id=device_id
+            )
+            if not signing.at_least(vouched.kind, wanted):  # `_needs` asked it; a second look
+                raise signing_policy.kind_required(wanted)
+            voucher, proof = await self._key_owner(signer_key_id), f"vouch:{signer_key_id}"
+        if attested is not None:
+            proof = "attest"
+        elif proof is None:
+            if wanted != DEVICE:
+                _log.info("phone_key_refused", why="kind without proof")
+                raise PisaError(
+                    "validation_failed",
+                    f"A {wanted} key needs a proof: App Attest from the pisa app, or a vouch by a key at "
+                    "least as strong. With neither, register it as a device key.",
+                    "Attest the key in the pisa app, or have a stronger key vouch for it",
+                )
+            proof = "none"
         now = self._clock()
         async with self._pool.connection() as conn, conn.transaction():
-            any_key = await _first_key_rule(conn, platform, device_id)
-            if any_key is not None and not signed:
+            strong = await _first_key_rule(conn, platform, device_id)
+            if strong is not None and voucher is None:
+                _log.info("phone_key_refused", why="no vouch")
                 raise _refused()
             made = await conn.execute(
-                "INSERT INTO phone_keys (key_id, public_key, label, device_id, created_at, kind, vouched_by) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (key_id) DO NOTHING",
-                (key_id, raw, label, device_id, now, kind, voucher),
-            )
+                "INSERT INTO phone_keys (key_id, public_key, label, device_id, created_at, kind, vouched_by, "
+                "proof, attested_at, attest_key_id, attest_receipt) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, "
+                "%s, %s, %s) ON CONFLICT DO NOTHING",
+                (
+                    key_id, raw, label, device_id, now, wanted, voucher, proof,
+                    now if attested else None,
+                    attested.key_identifier if attested else None,
+                    attested.receipt if attested else None,
+                ),
+            )  # fmt: skip
             if not made.rowcount:
-                raise _invalid("That key_id is taken.")
-        _log.info("phone_key_registered", first=any_key is None, kind=kind)
+                raise _invalid("That key_id is taken, or that attested key is registered already.")
+            await signing_policy.tell(conn, self._owner, now, "key_added", device_id, kind=wanted)
+            if signing.at_least(wanted, signing.STRONG):
+                await signing_policy.offer_raise(conn, self._owner, now, device_id)
+        _log.info("phone_key_registered", first=strong is None, kind=wanted, proof=proof.partition(":")[0])
         return {
             "key_id": key_id,
             "label": label,
+            "kind": wanted,
+            "proof": "vouch" if proof.startswith("vouch:") else proof,
             "created_at": now.astimezone(self._owner.zone).isoformat(),
         }
+
+    async def _attested(
+        self,
+        key_id: str,
+        public_key_b64: str,
+        kind: signing.Kind,
+        device_id: uuid.UUID,
+        attestation: str | None,
+        attest_key_id: str | None,
+        attest_nonce: str | None,
+    ) -> app_attest.Attested:
+        """App Attest's proof of this key and its declared kind: the `attest` challenge this device asked for
+        them (spent here), and the attestation over its text. 400 `validation_failed` otherwise (the reason
+        is logged as a code word)."""
+        if not (attestation and attest_key_id and attest_nonce):
+            raise _invalid("An attested key needs attestation, attest_key_id and attest_nonce.")
+        if self._attest is None:
+            raise PisaError(
+                "validation_failed",
+                "This server checks no App Attest attestation: PISA_APNS_TEAM_ID and PISA_APNS_TOPIC, which "
+                "name the app, are not set.",
+                "Set them on the server, or register the key as a device key",
+            )
+        now = self._clock()
+        subject = {"key_id": key_id, "public_key": public_key_b64, "kind": kind}
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "UPDATE phone_challenges SET used_at = %s WHERE nonce = %s AND used_at IS NULL "
+                    "RETURNING action, canonical, subject, expires_at, device_id",
+                    (now, attest_nonce),
+                )
+            ).fetchone()
+        if row is None or row[0] != "attest" or row[2] != subject or row[3] < now or row[4] != device_id:
+            _log.info("attest_refused", why="challenge")
+            raise _invalid(
+                "The attestation's challenge is unknown, spent, late, or for another key or device."
+            )
+        client_data_hash = hashlib.sha256(row[1].encode()).digest()
+        try:
+            return app_attest.verify(
+                _decode(attestation, "attestation"),
+                _decode(attest_key_id, "attest_key_id"),
+                client_data_hash,
+                self._attest,
+                now,
+            )
+        except app_attest.AttestError as err:
+            _log.info("attest_refused", why=str(err))
+            raise _invalid("The App Attest attestation does not hold for this key.") from None
 
     async def _key_owner(self, key_id: str) -> uuid.UUID | None:
         """The device a key belongs to: a `device-<id>` key's device, or a stored key's."""
@@ -585,6 +836,65 @@ class PhoneKeys:
                 await conn.execute("SELECT device_id FROM phone_keys WHERE key_id = %s", (key_id,))
             ).fetchone()
         return row[0] if row else None
+
+
+@dataclass(frozen=True)
+class _Spent:
+    """What the nonce's transaction read: the challenge (None: unknown or spent), the key, the requesting
+    device's platform, the policy in force and the kind the action asks under it."""
+
+    row: Any
+    key: _Key | None
+    platform: str | None
+    policy: signing.Policy
+    needs: signing.Kind
+
+
+def _policy_check(spent: _Spent, key: _Key, action: Action) -> Verified:
+    """After the signature holds: the challenge's policy version is the one in force (409
+    `policy_changed`), and the key's kind reaches what the action asks (403 `signature_kind_required`)."""
+    version = spent.row[4]
+    if version is None or int(version) != spent.policy.version:
+        _log.info("phone_signature_refused", why="policy changed", action=action)
+        raise PisaError(
+            "policy_changed",
+            "The signing policy changed after this challenge was issued.",
+            "Ask for a new challenge and sign again",
+        )
+    if not signing.at_least(key.kind, spent.needs):
+        _log.info("phone_signature_refused", why="kind below the policy", action=action, needs=spent.needs)
+        raise signing_policy.kind_required(spent.needs)
+    return Verified(signing.KINDS[signing.rank(key.kind)], spent.policy.version)
+
+
+async def _store(
+    conn: AsyncConnection,
+    now: datetime,
+    nonce: str,
+    action: Action,
+    text: str,
+    subject: dict[str, str],
+    expires: datetime,
+    version: int,
+    floor: str,
+    device_id: uuid.UUID | None,
+) -> None:
+    await conn.execute("DELETE FROM phone_challenges WHERE expires_at < %s", (now - timedelta(days=1),))
+    await conn.execute(
+        "INSERT INTO phone_challenges (nonce, action, canonical, subject, created_at, expires_at, "
+        "policy_version, floor, device_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (nonce, action, text, Jsonb(subject), now, expires, version, floor, device_id),
+    )
+
+
+def _check_subject(action: Action, subject: dict[str, str]) -> None:
+    """A new key's fields, before anything is stored: a P-256 key, a kind the policy knows."""
+    if action in ("add_key", "attest"):
+        public_key(_decode(subject["public_key"], "public_key"))
+        if subject.get("kind") not in signing.KINDS:
+            raise _invalid("kind must be device, presence or biometric.")
+        if action == "add_key" and _uuid(subject.get("device")) is None:
+            raise _invalid("device_id must be a device id.")
 
 
 def _uuid(value: str | None) -> uuid.UUID | None:
@@ -603,8 +913,8 @@ def _point(der: bytes) -> bytes:
         return b""
 
 
-def _approval_text(subject: dict[str, str], nonce: str) -> str:
-    """`pisa-approval/2` (CONTRACT-2 §6.2) from a stored contract 2 approval challenge."""
+def _approval_text(subject: dict[str, str], nonce: str, version: int, floor: str) -> str:
+    """`pisa-approval/3` (CONTRACT-2 §6.2) from a stored contract 2.8 approval challenge."""
     return approval_sign.canonical(
         server=subject["server"],
         device=subject["device"],
@@ -614,25 +924,30 @@ def _approval_text(subject: dict[str, str], nonce: str) -> str:
         kind=subject["kind"],
         digest_hex=subject["digest"],
         recipients_count=int(subject["recipients_count"]),
+        policy=version,
+        floor=floor,
         nonce=nonce,
         expires_at=subject["expires_at"],
     )
 
 
 async def _first_key_rule(conn: Any, platform: str, device_id: uuid.UUID) -> object:
-    """One locked step decides the first key (`/v1/phone/keys`), and only an iPhone
-    registers it: one paired with a code made on the host (the platform is the device's own
-    claim, a host code is the user's). Returns a row when a Face ID key exists already: a signer's device key
-    alone (its Face ID key's iPhone since revoked) does not make the store's first key."""
+    """One locked step decides the keys registered without a vouch (`/v1/phone/keys`): while no
+    presence-or-better key exists, only an iPhone paired with a code made on the host registers one (the
+    platform is the device's own claim, a host code is the user's). Returns a row when such a key exists
+    already (then every new key needs a vouch)."""
     await conn.execute("SELECT pg_advisory_xact_lock(hashtext('pisa.phone_keys'))")
-    any_key = await (
-        await conn.execute("SELECT 1 FROM phone_keys WHERE kind = %s LIMIT 1", (BIOMETRIC,))
+    strong = await (
+        await conn.execute(
+            "SELECT 1 FROM phone_keys k JOIN devices d ON d.id = k.device_id WHERE d.revoked_at IS NULL "
+            "AND k.kind IN ('presence', 'biometric') LIMIT 1"
+        )
     ).fetchone()
-    if any_key is None and platform != "ios":
+    if strong is None and platform != "ios":
         raise PisaError(
             "validation_failed", "Only the phone registers Pisa's first key.", "Use Pisa on your iPhone"
         )
-    if any_key is None:
+    if strong is None:
         via = await (
             await conn.execute("SELECT paired_via FROM devices WHERE id = %s", (device_id,))
         ).fetchone()
@@ -640,7 +955,7 @@ async def _first_key_rule(conn: Any, platform: str, device_id: uuid.UUID) -> obj
             _log.info("phone_key_refused", why="first key from a device paired from the app")
             raise PisaError(
                 "validation_failed",
-                "Pisa's first Face ID key comes only from an iPhone paired with a code made on the server.",
-                "Pair the iPhone with `pisa pair` on the server, then open Pisa",
+                "pisa's first phone key comes only from an iPhone paired with a code made on the server.",
+                "Pair the iPhone with `pisa pair` on the server, then open pisa",
             )
-    return any_key
+    return strong

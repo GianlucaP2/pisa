@@ -84,6 +84,7 @@ class LiveSession:
         # the extensions the latest welcome granted; None when no hello negotiated any (a talk's channel, the
         # HTTP binding): every event goes
         self.extensions: frozenset[str] | None = None
+        self.catalogs: frozenset[str] = frozenset()  # catalogs currently in the replay stream
 
     # --- the socket ---------------------------------------------------------------------------------
     def attach(self, sink: Callable[[str], None]) -> None:

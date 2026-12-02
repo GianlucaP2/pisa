@@ -165,7 +165,7 @@ def test_an_email_that_says_cancel_your_flight_changes_nothing(client, db) -> No
         "SELECT count(*) FROM tasks WHERE status = 'open' AND source_ref = 'f1'"
     ).fetchone() == (2,)
     text = client.portal.call(runtime.trips.trip_text, "it-IT")
-    assert "Pisa changed nothing" in text
+    assert "pisa changed nothing" in text
 
 
 def test_promotions_are_skipped_by_the_service(client, db) -> None:  # type: ignore[no-untyped-def]

@@ -482,10 +482,10 @@ class RitualsService:
         async with self._pool.connection() as conn:
             return (await (await conn.execute(query, (uuid.UUID(ref), now))).fetchone()) is not None
 
-    async def act(self, sheet_id: str, action_id: str, auth: str = "tap") -> str:
+    async def act(self, sheet_id: str, action_id: str, auth: str = "tap", *, device: uuid.UUID | None) -> str:
         """A button on a ritual's sheet: the user's own act, bound on the server (the phone sends
         only its id; what it does, until when, and that it is used once are Pisa's). The sentence Pisa
-        says."""
+        says. `device`: the device that taps, for an Undo (SG-7)."""
         key = _uuid(sheet_id)
         now = self._clock()
         async with self._pool.connection() as conn, conn.transaction():
@@ -517,15 +517,15 @@ class RitualsService:
             if said is None:
                 raise PisaError("approval_decided", "That question was already answered or is over.", "")
             return said
-        return await self._undo(do, ref)
+        return await self._undo(do, ref, device)
 
-    async def _undo(self, do: str, ref: str) -> str:
+    async def _undo(self, do: str, ref: str, device: uuid.UUID | None) -> str:
         lang = await self._owner.lang(self._pool)
         try:
             if do == "undo_ledger" and self.ledger is not None:
-                await self.ledger.undo(ref)
+                await self.ledger.undo(ref, device=device)
             elif do == "undo_approval" and self._approvals is not None:
-                await self._approvals.undo(ref)
+                await self._approvals.undo(ref, device=device)
             elif do == "undo_done" and self._done is not None:
                 await self._done.undo_task(ref)
             elif do == "undo_task" and self._tasks is not None:
@@ -1200,7 +1200,7 @@ class RitualsService:
         text = " ".join(guess.split())[:200]
         kind = kind if kind in rules.HUNCH_KINDS else "like"
         if not text or not evidence:
-            return "Not stored: a hunch needs the guess and at least one piece of evidence Pisa saw."
+            return "Not stored: a hunch needs the guess and at least one piece of evidence pisa saw."
         if rules.hunch_states(text):  # a guess is asked, never stated
             return (  # how to ask it again
                 "Not stored: a hunch is one question, with no statement about them before it. Call "
@@ -1211,7 +1211,7 @@ class RitualsService:
         if profile_rules.is_sensitive(kind, text) or any(sensitive_place(e, None) for e in [text, *evidence]):
             # never a guess from a sensitive stay (the one helper: health, worship, politics)
             return (
-                "Not stored: Pisa never guesses about sensitive things (health, money, "
+                "Not stored: pisa never guesses about sensitive things (health, money, "
                 "beliefs). Don't ask it."
             )
         key = rules.hunch_key(text)
@@ -1228,7 +1228,7 @@ class RitualsService:
                 kind=kind, statement=text, hunch_id=str(hunch_id), evidence=list(evidence)
             )
             if claim is None:
-                return "Not stored: Pisa doesn't learn this (paused, off limits or sensitive). Don't ask it."
+                return "Not stored: pisa doesn't learn this (paused, off limits or sensitive). Don't ask it."
         async with self._pool.connection() as conn, conn.transaction():
             ask_id = await self._ask(
                 conn, "hunch", question, {"hunch": text}, now + rules.HUNCH_ASK_KEPT, device_id=device_id

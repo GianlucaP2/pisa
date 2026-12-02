@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from pisa.domain import experimental, schedule
 from pisa.domain.schedule import Period
 from pisa.infra import locks as lock_ids
+from pisa.services import signing_policy
 from pisa.services.notifications import release_held
 from pisa.services.runtime import Runtime
 from pisa.services.vault import redact_turns
@@ -109,6 +110,16 @@ def _release_held(r: Runtime) -> Job:
     return lambda: release_held(r.pool, now=r.clock(), owner=r.owner)
 
 
+def _signing_policy(r: Runtime) -> Job:
+    """A lowering of the signing policy whose 24 hours passed is written and told (contract 2.8)."""
+
+    async def run() -> None:
+        async with r.pool.connection() as conn:
+            await signing_policy.catch_up(conn, r.owner, r.clock())
+
+    return run
+
+
 def _connectors(r: Runtime) -> Job:
     connectors = getattr(r, "connectors", None)
     return connectors.tick if connectors else _nothing
@@ -138,6 +149,7 @@ STEPS: tuple[Step, ...] = (
     Step("live_activity", PLAN, lambda r: r.live_activity.tick, initiative=True),
     Step("approvals_lapsing", ON_TIME, lambda r: r.approvals.lapsing),  # said once before they lapse
     Step("approvals_expire", ON_TIME, lambda r: r.approvals.expire),  # unanswered for 10 minutes
+    Step("signing_policy", ON_TIME, _signing_policy),  # a lowering's 24 hours passed: applied and told
     # their quiet hours where they are now; on time, before the Sunday's pushes
     Step("quiet_release", ON_TIME, _release_held),
     # what the gate held goes at a breakpoint or in the digest (the holds' releases and digests: Pisa

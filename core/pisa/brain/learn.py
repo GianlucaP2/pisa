@@ -167,8 +167,8 @@ async def cited_answer(
     if anthropic is None:
         raise PisaError(
             "model_incompatible",
-            "Pisa Learn's answers use the Citations API, which only Anthropic's models have.",
-            "Choose an Anthropic model for Pisa Learn's answers in Settings → AI models",
+            "pisa Learn's answers use the Citations API, which only Anthropic's models have.",
+            "Choose an Anthropic model for pisa Learn's answers in Settings → AI models",
         )
     content: list[dict[str, Any]] = [
         {

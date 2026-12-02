@@ -73,6 +73,9 @@ class OutgoingApproval:
     recipients_count: int = 0
     server: str | None = None
     lang: str = "en-US"
+    # an email's draft (its id, and where it opens in Gmail), when it has one: the app's way to the draft
+    draft_ref: str | None = None
+    gmail_url: str | None = None
 
 
 class LiveDevices(Protocol):

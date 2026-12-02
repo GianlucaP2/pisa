@@ -2,7 +2,7 @@
 
 Five deferred tools (found through `search_tools`; the fixed prompt doesn't grow), every one `read` in the
 effect manifest: nothing here writes anything outside Pisa, nothing books or buys (booking stays an
-approval with Face ID, never a tap).
+approval with a signed yes, never a tap).
 - `shop_prices`: a comparator's pages (and the shops they link) read through Pisa's web provider; code reads
   the offers off the page text (shop, price, shipping, the six-month low when shown).
 - `show_products`: product cards made by code from those offers only: every number is the page's.
@@ -145,7 +145,7 @@ def add_answer_tools(
 
         Args:
             product: the exact model ("Sony WH-1000XM5"), not a category.
-            saying: optional: a few words Pisa says if this takes long, in the user's language.
+            saying: optional: a few words pisa says if this takes long, in the user's language.
         """
         research.doing(saying)
         if (refused := await research.gate(calling(), {"product": product})) is not None:
@@ -202,7 +202,7 @@ def add_answer_tools(
         focus: Literal["take", "offer", "quiet"] = "take",
     ) -> str:
         """Show product cards on the phone (image, price, shop, shipping, the six-month low, a link): each
-        from an offer shop_prices returned (its numbers are the page's, Pisa fills them). Then say the pick
+        from an offer shop_prices returned (its numbers are the page's, pisa fills them). Then say the pick
         and its shop in one sentence ("Le XM5 da Amazon a 199 €").
 
         Args:
@@ -269,7 +269,7 @@ def add_answer_tools(
             day: YYYY-MM-DD (tonight: today's date; "sabato": that Saturday's date).
             where: the city or area ("Roma", "Trastevere").
             kind: optional: what kind ("concerti", "teatro", "per bambini", "musica elettronica").
-            saying: optional: a few words Pisa says if this takes long, in the user's language.
+            saying: optional: a few words pisa says if this takes long, in the user's language.
         """
         research.doing(saying)
         on = day_of(day, DAYS_AHEAD)
@@ -321,7 +321,7 @@ def add_answer_tools(
     ) -> str:
         """Show the events of a date on the phone: a row each (time, venue, price, age) and a map of the
         venues, sorted by time. Each must be on a page read this turn (events_on's or read_page's), with its
-        date and time: Pisa checks it. Give every event with a time (at least five when there are); then say
+        date and time: pisa checks it. Give every event with a time (at least five when there are); then say
         the two you'd pick and why, in two sentences.
 
         Args:
@@ -383,8 +383,8 @@ def add_answer_tools(
     @tool(agent, "read", outside="booking-page", output=TEXT)
     async def table_slots(place: str, url: str, day: str) -> str:
         """Availability, read only: the times a restaurant's booking page shows tonight or tomorrow ("c'è
-        posto stasera?", a table at 20:30). Pisa reads the page and keeps the times on the place's row with
-        the page's link. Booking is never done here: they book on the page, or Pisa asks their approval.
+        posto stasera?", a table at 20:30). pisa reads the page and keeps the times on the place's row with
+        the page's link. Booking is never done here: they book on the page, or pisa asks their approval.
 
         Args:
             place: the place id from map_search.

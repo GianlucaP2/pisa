@@ -215,7 +215,9 @@ def test_a_signer_paired_beside_a_face_id_key_hears_nothing_more(
     with redirect_stdout(out):
         assert on_db(db, lambda c: answer_waiting(c, waiting.sas, True, lang="en")) == 0
     assert "cannot sign device ops" not in out.getvalue()
-    assert db.execute("SELECT count(*) FROM phone_keys WHERE kind = 'signer'").fetchone() == (1,)
+    # contract 2.8: a signer's row is a device key (`proof = 'signer'`), never a stronger kind
+    signers = db.execute("SELECT count(*) FROM phone_keys WHERE proof = 'signer' AND kind = 'device'")
+    assert signers.fetchone() == (1,)
 
 
 # --- `pisa doctor` ----------------------------------------------------------------------------------------

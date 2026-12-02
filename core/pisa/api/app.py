@@ -29,6 +29,7 @@ from pisa.api import (
     profile,
     rest,
     runs,
+    schemas,
     speech,
     talk,
     tasks,
@@ -55,11 +56,12 @@ from pisa.api import public as public_api
 from pisa.api import rituals as rituals_api
 from pisa.api import server as server_api
 from pisa.api import settings as settings_api
+from pisa.api import signing as signing_api
 from pisa.api import trips as trips_api
 from pisa.api import views as views_api
 from pisa.api import voice_id as voice_id_api
 from pisa.api import world as world_api
-from pisa.api.deps import feature
+from pisa.api.deps import document_signed, feature
 from pisa.brain import understand
 from pisa.brain.models import own_wire, rests
 from pisa.db.errors import database_unreachable
@@ -147,6 +149,15 @@ def _validation_message(exc: RequestValidationError) -> str:
     return f"The field '{field}' is invalid: {detail[:1].lower()}{detail[1:].rstrip('.')}."
 
 
+def signing_minimum_of(conn: psycopg.Connection[Any]) -> str:
+    """The signing policy's minimum, for `/readyz`; `unknown` before the migration that made it."""
+    try:
+        row = conn.execute("SELECT minimum FROM signing_policy WHERE id = 1").fetchone()
+    except psycopg.Error:
+        return "unknown"
+    return str(row[0]) if row else "unknown"
+
+
 def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFactory | None = None) -> FastAPI:
     settings = settings or get_settings()
     factory: RuntimeFactory = runtime_factory or Runtime.start
@@ -227,6 +238,7 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
         app.add_middleware(loopback.LoopbackOnly, extra=loopback.allowed_peers(settings))
     app.include_router(pairing_api.router)  # contract 2: before /v1/devices/{id} (`me` is no id)
     app.include_router(rest.router)
+    app.include_router(signing_api.router)  # contract 2.8: the signing policy
     app.include_router(connectors.router)
     app.include_router(connectors.callback)  # the user's own server: Google comes back here
     app.include_router(connectors.health)
@@ -274,6 +286,7 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
     app.include_router(server_api.router)  # discovery (no auth)
     app.include_router(world_api.public)  # Pisa's card and keys (public, no owner data)
     app.include_router(world_api.router)
+    document_signed(app.routes, schemas.ErrorResponse)  # contract 2.8: a signed route can answer 403
 
     @app.exception_handler(PisaError)
     async def _pisa_error(_: Request, exc: PisaError) -> JSONResponse:
@@ -356,9 +369,12 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
         """Ready: the database answers and the schema is up to date. Names the failing check. `push` says
         whether Pisa can send pushes (APNs is optional: "off" until its settings and key are there); it never
         makes Pisa not ready. `relay` says whether the push relay is set (PISA_PUSH_RELAY_URL: relay mode is
-        offered to the app; the experimental `push_relay` on too)."""
+        offered to the app; the experimental `push_relay` on too). `signing` is the signing policy's minimum
+        (contract 2.8): `device` on a server with no presence-or-better key (any paired client's key signs),
+        `presence` or `biometric` once raised (GET /v1/signing/policy has the whole policy)."""
         checks: dict[str, str] = {}
         push = "off"
+        signing_minimum = "unknown"
         # the relay: "on" only when it is set and on (review mode keeps it off: `experimental.REVIEW_OFF`)
         relayed = experimental.on(
             "push_relay", experimental.enabled(settings.experimental, review_mode=settings.review_mode)
@@ -370,6 +386,8 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
                 applied = max(applied_versions(conn), default=0)
                 if applied and push_configured(settings.apns_team_id, settings.apns_topic):
                     push = "on" if push_key_stored(conn) else "off"
+                if applied:
+                    signing_minimum = signing_minimum_of(conn)
             expected = latest_version()
             checks["database"] = "ok"
             checks["schema"] = (
@@ -388,6 +406,7 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
                 "checks": checks,
                 "push": push,
                 "relay": relay,
+                "signing": signing_minimum,
                 "model_rests": rests.counts(),
                 "model_truncations": own_wire.cuts(),
             },

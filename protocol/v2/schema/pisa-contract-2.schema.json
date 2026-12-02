@@ -3,7 +3,7 @@
   "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.7",
+  "x-pisa-contract": "2.8",
   "x-pisa-required-features": [
     "stop",
     "approvals.signed"
@@ -1037,7 +1037,9 @@
             "expired",
             "replaced",
             "done",
-            "failed"
+            "failed",
+            "handed_over",
+            "signature_needed"
           ]
         },
         "by": {
@@ -1050,6 +1052,26 @@
             "notification",
             "server"
           ]
+        },
+        "failureCode": {
+          "type": "string",
+          "enum": [
+            "not_done",
+            "auth",
+            "changed",
+            "outcome_unknown"
+          ]
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "string",
+          "enum": [
+            "device",
+            "presence",
+            "biometric"
+          ]
         }
       },
       "required": [
@@ -1058,7 +1080,7 @@
         "state"
       ],
       "additionalProperties": false,
-      "description": "An approval's interrupt was closed somewhere else (voice, another device, expiry): the app drops the held interrupt and must not resume it."
+      "description": "An approval's interrupt was closed somewhere else (voice, another device, expiry): the app drops the held interrupt and must not resume it. Contract 2.8: how its action ended (done; failed, with failureCode and retry: the one Retry, POST /v1/approvals/{id}/retry; handed_over: the user finishes it in the provider's own app), or a yes said to pisa that needs a signature now (signature_needed, required: the key's kind): the app opens the signing sheet at once."
     },
     "s_pisa_ai_disclosure": {
       "$ref": "#/$defs/AIDisclosure"
@@ -3958,6 +3980,16 @@
                 },
                 "server": {
                   "$ref": "#/$defs/ServerId"
+                },
+                "draftRef": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "gmailUrl": {
+                  "type": "string",
+                  "format": "uri",
+                  "maxLength": 2000
                 }
               },
               "required": [

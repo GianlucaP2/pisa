@@ -125,9 +125,10 @@ does nothing.
 
 `POST /v1/data/erase` deletes one family of your data older than a date: `messages`, `places`, `mail`,
 `money`, `records`, `memory`, `health`, `voice` or `learn`. `GET /v1/data/erase/preview` counts what would go
-first. A delete needs a signature, by any paired client's own device key
-([Deleting data](build-a-client/erase.md); `pisa client erase all` does it from the command line) or by the PISA
-app's Face ID key, and runs in the background.
+first. A delete needs a signature by a key the server's signing policy accepts
+for deleting data: on a server without the pisa app, any paired client's own device key ([Deleting
+data](build-a-client/erase.md); `pisa client erase all` does it from the command line); once the app holds a key
+that needs you present, that key by default. It runs in the background.
 
 A device's conversations go whole with `DELETE /v1/conversations/conversation:<deviceId>`, signed by that
 device (op `conversation`): their messages and what Pisa derived from them (the topics, questions and ideas they opened,

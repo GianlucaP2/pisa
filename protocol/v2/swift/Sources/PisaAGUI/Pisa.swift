@@ -255,7 +255,9 @@ public enum PisaServerEvent: Equatable, Sendable {
         public var composeId: String; public var app: String; public var recipient: Recipient; public var text: String
     }
     public struct ActionDone: Codable, Equatable, Sendable { public var approvalId: String; public var kind: String; public var summary: String; public var result: String; public var undoUntil: String? }
-    public struct ApprovalState: Codable, Equatable, Sendable { public var approvalId: String; public var interruptId: String; public var state: String; public var by: String? }
+    /// Contract 2.8 (`approvals.one_yes`): `state` may also be `handed_over` or `signature_needed`; `failureCode` and
+    /// `retry` come with `failed`, `required` (the signing key's kind) with `signature_needed`.
+    public struct ApprovalState: Codable, Equatable, Sendable { public var approvalId: String; public var interruptId: String; public var state: String; public var by: String?; public var failureCode: String?; public var retry: Bool?; public var required: String? }
     public struct SurfaceFocus: Codable, Equatable, Sendable { public var surfaceId: String; public var mode: String; public var highlight: String? }
     public struct EntitlementRequired: Codable, Equatable, Sendable { public var feature: String; public var level: String }
     /// Contract 2.2, the feature `app.actions` (`pisa.app`): open one of the app's own screens (`target`: tab, riepilogo,
@@ -472,15 +474,17 @@ public struct ApprovalInterrupt: Equatable, Sendable {
         recipientsCount = Int(p["recipientsCount"]?.number ?? 0); server = srv
     }
 
-    /// The exact bytes the Secure Enclave key signs (`pisa-approval/2`). No outside text, by construction.
-    public func canonical(device: String, nonce: String, expiresAt: String) -> String {
-        ["pisa-approval/2", "server=\(server)", "device=\(device)", "approval_id=\(approvalId)", "interrupt_id=\(interrupt.id)",
-         "decision=approve", "kind=\(kind)", "digest=\(digest)", "recipients_count=\(recipientsCount)", "nonce=\(nonce)",
-         "expires_at=\(expiresAt)"].joined(separator: "\n")
+    /// The exact bytes the Secure Enclave key signs (`pisa-approval/3`, contract 2.8). No outside text, by construction.
+    /// `policy` and `floor` are the challenge's: the signing policy's version and the kind of key it asks.
+    public func canonical(device: String, policy: Int, floor: String, nonce: String, expiresAt: String) -> String {
+        ["pisa-approval/3", "server=\(server)", "device=\(device)", "approval_id=\(approvalId)", "interrupt_id=\(interrupt.id)",
+         "decision=approve", "kind=\(kind)", "digest=\(digest)", "recipients_count=\(recipientsCount)", "policy=\(policy)",
+         "floor=\(floor)", "nonce=\(nonce)", "expires_at=\(expiresAt)"].joined(separator: "\n")
     }
 
     /// The phone checks the server's challenge text before Face ID: exactly our keys, our values, in order.
-    public func challengeMatches(_ text: String, device: String, nonce: String, expiresAt: String) -> Bool {
-        text == canonical(device: device, nonce: nonce, expiresAt: expiresAt)
+    public func challengeMatches(_ text: String, device: String, policy: Int, floor: String, nonce: String, expiresAt: String) -> Bool {
+        ["device", "presence", "biometric"].contains(floor)
+            && text == canonical(device: device, policy: policy, floor: floor, nonce: nonce, expiresAt: expiresAt)
     }
 }

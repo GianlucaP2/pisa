@@ -28,7 +28,7 @@ from fastapi import APIRouter, WebSocket
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from starlette.websockets import WebSocketDisconnect
 
-from pisa.api.server import FEATURES, phone_maps_on, phone_notify_on, served
+from pisa.api.server import FEATURES, google_on, phone_maps_on, phone_notify_on, served
 from pisa.db.errors import UNREACHABLE, database_unreachable
 from pisa.degrade import degrades, fails_closed
 from pisa.domain import protocol_versions as versions
@@ -369,13 +369,21 @@ async def live_socket(ws: WebSocket) -> None:
 
     sessions = _sessions(ws)
     live, replay = sessions.get(device.id), None
-    if live is not None and hello.resume is not None and hello.resume.sessionId == live.session_id:
+    # A client that drops a catalog starts fresh so it will only receive surfaces it can draw.
+    if (
+        live is not None
+        and hello.resume is not None
+        and hello.resume.sessionId == live.session_id
+        and live.catalogs.issubset(negotiated.catalogs)
+    ):
         replay = live.replay_after(hello.resume.lastSeq)
     if replay is None:
         live = LiveSession(str(device.id), clock_ms=lambda: int(runtime.clock().timestamp() * 1000))
         sessions[device.id] = live
     assert live is not None
-    socket = SocketTransport(ws, served(phone_maps=maps_on, phone_notify=notify_on))
+    socket = SocketTransport(
+        ws, served(phone_maps=maps_on, phone_notify=notify_on, google=google_on(runtime.enabled))
+    )
     session = socket.session = DeviceSession(socket, device, runtime, live, negotiated)
     await registry.register(session)  # a connection it replaces is closed first (`replaced`)
     expiry: asyncio.Task[None] | None = None

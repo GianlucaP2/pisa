@@ -220,6 +220,9 @@ def agent_for(situation: Situation, monkeypatch: Any, model: Any) -> Any:
     async def app_action(target: str, ident: str | None) -> str:
         return "ok"
 
+    async def pixels(summary: str, runs: list[dict[str, int]]) -> bool:
+        return True
+
     research = ResearchTurn(lang="it-IT", prompt_chars=0)
     if situation.findings:
         research.earlier, research.earlier_at = {"shown": [], "pages": []}, "14:05"
@@ -259,6 +262,7 @@ def agent_for(situation: Situation, monkeypatch: Any, model: Any) -> Any:
         profile_turn=held,
         withheld=situation.withheld | experimental.tools_off(enabled),
         app_action=app_action,
+        pixels=pixels,  # an app that negotiated core:3
         screen=lambda: presenter,
         **extra,
     )

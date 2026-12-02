@@ -5,7 +5,7 @@
   "type": "error",
   "reply_to": "00000000-0000-4000-8000-000000009011",
   "code": "biometric_required",
-  "message": "This action needs Face ID: it goes to someone who isn't in the email thread.",
-  "action": "Approve it with Face ID",
+  "message": "This action needs a signed yes: it goes to someone who isn't in the email thread.",
+  "action": "Approve it in pisa",
   "retryable": false
 }

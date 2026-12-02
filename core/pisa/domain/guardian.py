@@ -173,6 +173,8 @@ PATHS: dict[str, Path] = dict(
         ),
         _p("google.approval_reminder", "info", "pisa", "clock", "services/google_prompts.py"),
         _p("google.paused", "alert", "pisa", "nice", "services/google_prompts.py"),
+        # contract 2.8: a change of the signing policy or of a device's keys, told to every device
+        _p("signing.notice", "alert", "pisa", "nice", "services/signing_policy.py"),
         # answers to their own words or taps (logged, never held)
         _p("talk.last_words", "info", "his_words", "nice", "services/talk.py"),
         _p("profile.first_talk", "info", "his_words", "nice", "services/profile.py"),

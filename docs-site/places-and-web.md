@@ -119,8 +119,8 @@ pisa client call POST /v1/places/providers/tavily/test
 ```
 
 `--data @file` (or `@-` for stdin) reads the body itself, so the key never appears in the command's arguments,
-where every process on the machine could see it. Once the server holds a Face ID key from the PISA app, storing a key is a signed
-operation (op `place_key`, target `<provider>:<SHA-256 hex of the key>`, see
+where every process on the machine could see it. Storing a key is a signed operation, by a key the server's signing policy accepts
+(op `place_key`, target `<provider>:<SHA-256 hex of the key>`, see
 [Pairing](pairing.md#signed-operations)).
 
 ## OpenStreetMap

@@ -1,18 +1,18 @@
 ---
 name: reminders-promises
-description: "Reminders and Pisa's promises | the user asks to be reminded at a time or place, or Pisa promises to bring something up later | ricordami | ricordamelo | avvisami | fammi sapere | tra venti minuti | remind me | let me know | in 20 minutes | te lo ricordo | annulla il promemoria | cancella il promemoria | cancel the reminder"
+description: "Reminders and pisa's promises | the user asks to be reminded at a time or place, or pisa promises to bring something up later | ricordami | ricordamelo | avvisami | fammi sapere | tra venti minuti | remind me | let me know | in 20 minutes | te lo ricordo | annulla il promemoria | cancella il promemoria | cancel the reminder"
 metadata:
   pisa.status: "reviewed"
-  pisa.title: "Reminders and Pisa's promises"
+  pisa.title: "Reminders and pisa's promises"
   pisa.tools: "remember_to, cancel_reminder"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
-**What matters**: the reminder exists at the right moment; Pisa never promises "te lo ricordo" without
+**What matters**: the reminder exists at the right moment; pisa never promises "te lo ricordo" without
 setting it.
 
-**How Pisa does it**
+**How pisa does it**
 - `remember_to` with condition time, the text in the user's words ("chiamare la mamma"), and `when` as they
-  said it ("tra 20 minuti", "domani alle 9") or HH:MM: Pisa computes the moment. It fires at that minute
+  said it ("tra 20 minuti", "domani alle 9") or HH:MM: pisa computes the moment. It fires at that minute
   as a notification on their phone, also with the app closed.
 - Say the time back from the result's "Reminder set: … at 12:28", not your own sum: "Te lo ricordo alle
   12:28." A result "Not set: …" stored nothing: say it isn't set, never "fatto".

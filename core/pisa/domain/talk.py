@@ -563,10 +563,10 @@ Speak = Literal["leave_now", "reply_waiting", "approval_lapsing", "check_in"]
 SPEAKS: frozenset[str] = frozenset({"leave_now", "reply_waiting", "approval_lapsing", "check_in"})
 ASKS_PER_HOUR = 4  # talk.ask_to_open at most this often per device
 SHOWN = {"it-IT": "Te lo mostro.", "en-US": "It's on your screen."}  # Pisa's one line for what it shows
-# a tap can't approve what needs Face ID: the card stays on the phone
+# a tap can't approve what needs a signed yes: the card stays on the phone
 TAP_FACE_ID = {
-    "it-IT": "Questa va confermata con Face ID sul telefono.",
-    "en-US": "This one needs Face ID on the phone.",
+    "it-IT": "Questa va confermata con un sì firmato in pisa, sul telefono.",
+    "en-US": "This one needs a signed yes in pisa, on the phone.",
 }
 
 _UNITS = {"uno": 1, "una": 1, "due": 2, "tre": 3, "tré": 3, "quattro": 4, "cinque": 5, "sei": 6, "sette": 7,

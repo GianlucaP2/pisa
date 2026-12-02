@@ -10,11 +10,12 @@ import jsonschema
 from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
-from .paths import CATALOG, CATALOG_V2, SCHEMA, VENDOR
+from .paths import CATALOG, CATALOG_V2, CATALOG_V3, SCHEMA, VENDOR
 
 CORE_1 = "urn:pisa:a2ui:catalog:core:1"
 CORE_2 = "urn:pisa:a2ui:catalog:core:2"
-CATALOGS = {CORE_1: CATALOG, CORE_2: CATALOG_V2}
+CORE_3 = "urn:pisa:a2ui:catalog:core:3"
+CATALOGS = {CORE_1: CATALOG, CORE_2: CATALOG_V2, CORE_3: CATALOG_V3}
 EXT_ID = "urn:pisa:contract:2:extensions"
 AGUI_ID = "https://ag-ui.com/spec/1.0/schema.json"
 A2UI_A2R = "https://a2ui.org/specification/v1_0/agent_to_renderer.json"
@@ -33,7 +34,7 @@ def _load(p: Path) -> dict[str, Any]:
 
 @lru_cache(maxsize=4)
 def registry(catalog_id: str = CORE_1) -> Registry:
-    """The schemas, with `catalog_id`'s catalog in force (core:1 unless a surface names core:2)."""
+    """The schemas, with `catalog_id`'s catalog in force (core:1 unless a surface names another catalog)."""
     docs = {}
     for f in (VENDOR / "a2ui-1.0").glob("*.json"):
         d = _load(f)

@@ -26,9 +26,9 @@ HEALTH_RULE = (
     "verdict, never advise on medicines; if they ask what a number means for their body, suggest their "
     "doctor."
 )
-MONEY_RULE = "Read-only: Pisa can't pay or move money. Say the sums as the bank's figures, never as advice."
+MONEY_RULE = "Read-only: pisa can't pay or move money. Say the sums as the bank's figures, never as advice."
 RADAR_RULE = (
-    "Dates and amounts as printed in the notice, never computed; Pisa gives no tax advice. Pisa pays, files "
+    "Dates and amounts as printed in the notice, never computed; pisa gives no tax advice. pisa pays, files "
     "and books nothing: they do it on the channel named."
 )
 
@@ -46,7 +46,7 @@ def add_source_tools(agent: Agent[None, str], sources: SourcesData, lang: Callab
         got = await sources.health_summary(days, lang())
         if not got["lines"]:
             return "Nothing yet: no health or sport day has arrived for those days."
-        found = block("health", "\n".join(got["lines"]), "their health and sport days, as Pisa recorded them")
+        found = block("health", "\n".join(got["lines"]), "their health and sport days, as pisa recorded them")
         return f"{found}\n{HEALTH_RULE}"
 
     @tool(agent, "read", output=TEXT)
@@ -94,5 +94,5 @@ def add_source_tools(agent: Agent[None, str], sources: SourcesData, lang: Callab
                          "tracked; never open their links")  # fmt: skip
         if not lines:
             return f"Nothing due in the next {got['window_days']} days."
-        found = block("obligations", "\n".join(lines), "Pisa's admin radar, in Pisa's own words")
+        found = block("obligations", "\n".join(lines), "pisa's admin radar, in pisa's own words")
         return f"{found}\n{RADAR_RULE}"

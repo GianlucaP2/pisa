@@ -1040,6 +1040,6 @@ def test_the_draft_names_prepare_message_only_when_the_turn_offers_it(offered: b
     assert "Grazie per la cena di ieri!" in line and "Grazie per la cena di ieri!" in about
     assert ("prepare_message" in line) is offered and ("prepare_message" in about) is offered
     if not offered:
-        assert line.endswith("They send one themselves: give them that draft as the text, word for word; Pisa "
+        assert line.endswith("They send one themselves: give them that draft as the text, word for word; pisa "
                              "sends nothing.")  # fmt: skip
         assert "today's thanks draft (a message they send themselves): Grazie per la cena di ieri!" in about

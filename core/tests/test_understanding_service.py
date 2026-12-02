@@ -141,7 +141,7 @@ def test_a_misheard_name_is_fixed_before_the_answer(db, secrets_key, week) -> No
     ]  # fmt: skip
     prompt = user_prompt(t, db)  # what the model got, as the history keeps it
     assert (
-        prompt.startswith("chiama Nino Ferri\n\n[Pisa's understanding")
+        prompt.startswith("chiama Nino Ferri\n\n[pisa's understanding")
         and "«Ehm, chiama nino ferry»" in prompt
     )
     assert "by name" in prompt
@@ -170,7 +170,7 @@ def test_two_names_alike_get_a_question_not_a_guess(db, secrets_key, week) -> No
         t.understood[0]["ask"] == "Intendi Giulia Conti o Giulia Neri?"
         and t.understood[0]["corrections"] == []
     )
-    assert "Pisa's understanding step has a doubt" in t.instructions
+    assert "pisa's understanding step has a doubt" in t.instructions
     assert "Intendi Giulia Conti o Giulia Neri?" in t.instructions and t.reply == "Ok."  # the model answered
 
 

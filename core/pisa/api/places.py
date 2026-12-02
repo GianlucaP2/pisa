@@ -47,8 +47,9 @@ async def providers(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
 async def set_key(
     provider_id: str, body: schemas.PlaceKey, _: DeviceDep, runtime: RuntimeDep, signed: SignedDep
 ) -> Response:
-    """Signed by the phone (`device` op `place_key`, target `<provider_id>:<SHA-256
-    hex of the key>`) once Pisa has a Face ID key."""
+    """Signed (`device` op `place_key`, target `<provider_id>:<SHA-256 hex of the key>`) by a key of this
+    device that the signing policy accepts (contract 2.8; unsigned only before pisa holds any key, while the
+    policy asks `device`)."""
     target = f"{provider_id}:{digest(body.key)}"
     await runtime.autopilot.keys.guard(
         "place_key", target, signed.nonce, signed.signature, signed.key_id, device_id=signed.device_id

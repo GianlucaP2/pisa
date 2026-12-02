@@ -31,7 +31,9 @@ async def overview(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
 @router.put(
     "/paid/{provider}",
     response_model=schemas.PaidAck,
-    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    responses={
+        403: {"model": schemas.ErrorResponse, "description": "biometric_required, signature_kind_required"}
+    },
     dependencies=[feature("places")],
 )
 async def acknowledge(
@@ -39,8 +41,9 @@ async def acknowledge(
 ) -> dict[str, Any]:
     """The user's OK of a paid maps or web provider (`google`, `tavily`) and its own monthly cap in cents (at
     most the server's hard monthly limit). Until it, the provider is never called. Always signed, a fresh
-    install too (`device` op `paid_ack`, target `<provider>:<cap_cents>`, e.g. `google:500`): Face ID, or
-    this client's own device key. A new OK replaces the old one; deleting the provider's key keeps it
+    install too (`device` op `paid_ack`, target `<provider>:<cap_cents>`, e.g. `google:500`), by a key of
+    this device that the signing policy accepts for `money` (contract 2.8). A new OK replaces the old one;
+    deleting the provider's key keeps it
     (`DELETE` here withdraws it)."""
     rules.check_ack(
         provider, body.cap_cents, runtime.place_providers.hard_monthly_cents()

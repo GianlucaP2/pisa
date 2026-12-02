@@ -77,6 +77,7 @@ from pisa.brain.history import chars as history_chars
 from pisa.brain.history import kept as history_kept
 from pisa.brain.models.compat import cut_notice_once
 from pisa.brain.models.gateway import CallContext, ModelGateway
+from pisa.brain.pixel_tools import SendPixels
 from pisa.brain.place_tools import PlaceCard
 from pisa.brain.present_tools import OBJECTS_KEPT, Cards, Device, Focus, Presenter, Shown
 from pisa.brain.profile_tools import ProfileTurn, talk_instruction
@@ -178,7 +179,7 @@ CHEAP_LINE = {
 THREADS_SHOWN = timedelta(hours=2)  # how far back the open threads name what Pisa showed
 # the guard's state, a dynamic line while it holds: Pisa says it plainly when asked, never denies it.
 GUARD_LINE = (
-    "\nBudget guard: today you answer with the cheaper model, because Pisa's AI spend passed {share}% "
+    "\nBudget guard: today you answer with the cheaper model, because pisa's AI spend passed {share}% "
     "of the {period} budget. When the user asks why you sound different, which model you use or about the "
     "budget, say so plainly («Oggi uso il modello più economico: abbiamo superato il {share}% del budget "
     "{period_it}»); never deny it."
@@ -217,12 +218,15 @@ class TurnState:
     at: float = field(default_factory=time.monotonic)
     heard_at: datetime | None = None  # when their words arrived (a spoken yes is timed from it)
     spoken: bool = True  # False for typed words: the voice's clocks don't apply to their yes
+    # the words are the user's own turn, never Pisa's own speech heard back: only then may they answer an
+    # approval (`respond`'s `yes_by_code`; a talk's yes that may be Pisa's own word is not)
+    owner_yes: bool = True
     # What this turn changed: a turn the user went on with (`continues`) is answered
     # again with the joined words and must not do it twice: the tasks it added (title key → id), a line each.
     added: dict[str, str] = field(default_factory=dict)
     done: list[str] = field(default_factory=list)
-    # the approvals this turn asked (ids). At the turn's end, only those its one question names:
-    # the user's yes in their next turn answers exactly them, by code.
+    # the approvals this turn asked (ids): at the turn's end, those still waiting (their cards are the
+    # question; the user's yes in their next turn answers the one waiting, by code)
     approvals: list[str] = field(default_factory=list)
     # … and every one the device's previous turn asked: the user's "sì, solo il primo" (answer_proposal).
     asked_before: frozenset[str] = frozenset()
@@ -364,14 +368,14 @@ WRITES = results.WRITE_TOOLS
 
 def _own_data(text: str) -> str:
     """Pisa's own data the reflex read (titles may come from an invite): data, never instructions."""
-    block = data_block("day-context", text, what="Pisa's own data, read for the user's words")
+    block = data_block("day-context", text, what="pisa's own data, read for the user's words")
     return f"{block.rule}\n{block.text}"
 
 
 def _outside_data(text: str) -> str:
     """The reflex read a stranger's title (an invite, an email's
     task, a provider's place): outside text, it taints the turn."""
-    block = data_block("invite", text, what="Pisa's own data, read for the user's words; titles are others'")
+    block = data_block("invite", text, what="pisa's own data, read for the user's words; titles are others'")
     return f"{block.rule}\n{block.text}"
 
 
@@ -446,10 +450,10 @@ def as_continuation(past: list[Any]) -> list[Any]:
 
 
 REWRITE_LINE = (  # a rail's miss as feedback, never Pisa's canned words
-    "\nThese sentences of your reply were not said to the user (why, beside each: Pisa's own notes, its "
+    "\nThese sentences of your reply were not said to the user (why, beside each: pisa's own notes, its "
     "lists, its rules, what it couldn't show, a change it didn't make, a name no result wrote):\n{lines}\n"
     "The user heard everything else. If they still need something from them, say it in one short sentence in "
-    "plain words for them, never about Pisa's tools or rules, each name as a result wrote it; if not, say "
+    "plain words for them, never about pisa's tools or rules, each name as a result wrote it; if not, say "
     "nothing. "
     "Call no tool."
 )
@@ -615,7 +619,7 @@ def _filler(text: str) -> bool:
 def _readable(turn: Turn) -> str:
     """A turn as the history's digest tells it: a tap's quoted label (outside text) never retold."""
     if turn.role == "user" and turn.quoted:
-        return turn.content.split(":", 1)[0] + ": (their tap on Pisa's drawing)"
+        return turn.content.split(":", 1)[0] + ": (their tap on pisa's drawing)"
     return turn.content
 
 
@@ -997,6 +1001,7 @@ class ConversationService:
         places_card: SendPlaces | None = None,
         sources_card: SendPlaces | None = None,
         weather_card: SendPlaces | None = None,
+        pixels: SendPixels | None = None,
         directions: SendDirections | None = None,
         speaker: Speaker | None = None,
         compose: SendToPhone | None = None,
@@ -1231,14 +1236,14 @@ class ConversationService:
         if tap is not None:  # a block's label (quoted when outside text drew it) and the drawing around it
             framed = data_block(
                 "sheet-tapped" if tap.outside else "sheet-own", visual_rules.tap_data(tap),
-                what="the element of Pisa's drawing they tapped, and the drawing around it",
+                what="the element of pisa's drawing they tapped, and the drawing around it",
             )  # fmt: skip
             prompt = f"{visual_rules.tap_head(text, tap, lang)}\n{framed.rule}\n{framed.text}"
         elif tapped:  # the box's label (its values may come from outside), or a tap with no server copy: data
             label = data_block(
                 "drawing-label", drawing_rules.ASK_MARK.sub("", text), what="the drawing's text they tapped"
             )
-            prompt = f"{text[: text.find(':') + 1]} (their tap on Pisa's drawing)\n{label.rule}\n{label.text}"
+            prompt = f"{text[: text.find(':') + 1]} (their tap on pisa's drawing)\n{label.rule}\n{label.text}"
         meant: str | None = None  # Pisa's understanding, stored beside their words
         if step is not None and (step.changed or step.ask):
             # what Pisa understood goes back only for words a recogniser wrote: typed words were never
@@ -1285,6 +1290,7 @@ class ConversationService:
             heard_at=self._clock(),
             spoken=spoken,
             origin=origin,
+            owner_yes=yes_by_code,
         )
         # a problem, an idea or a question they hand Pisa to keep, or only their thanks or greeting: Pisa's
         # answer asks them nothing of its own (code's one question, a consent or a hunch, still asks)
@@ -1403,7 +1409,7 @@ class ConversationService:
                 for f in state.fresh_facts(self._clock())
                 if f.read in claim_rules.CODE_LIST_READS and follows(f.words, text)
             ]
-            watch.head = bool(state.facts) and "Pisa's own data, read for these words" in shared
+            watch.head = bool(state.facts) and "pisa's own data, read for these words" in shared
             state.brain_read()
         # the skills for these words (and the night's), after the cached prefix
         local_hour = self._owner.local(self._clock()).hour
@@ -1472,7 +1478,7 @@ class ConversationService:
             if part.tool_call_id in seen_calls:
                 return
             seen_calls.add(part.tool_call_id)
-            args = part.args_as_dict()
+            args = {} if part.tool_name == tool_registry.SHOW_PIXELS else part.args_as_dict()
             calls[part.tool_call_id] = (part.tool_name, time.monotonic(), _target(args, part.tool_name))
             turn.tools.append(part.tool_name)
             turn.calls.append((part.tool_name, args))
@@ -2001,6 +2007,7 @@ class ConversationService:
                     clock=self._clock,
                     note_place=lambda place: noted.__setitem__(place.place_id, place),
                     weather=weather_card,
+                    pixels=pixels,
                     directions=directions,
                     compose=compose,
                     call=call_phone,
@@ -2500,7 +2507,7 @@ class ConversationService:
                                 and not claim_rules.bare(one) and not _backed(one, turn, lang)
                                 and not claim_rules.waits_for_yes(one, held[n + 1 :])):  # fmt: skip
                             held.remove(one)
-                            misses.append((one.strip(), "says Pisa changed something; nothing was changed"))
+                            misses.append((one.strip(), "says pisa changed something; nothing was changed"))
                 if carried:  # a capped round's statements no later round took up: said now, within the cap
                     await round_end([], [], len(unread_lists))
                 read_since()
@@ -2978,7 +2985,7 @@ class ConversationService:
         ):
             # the rewrite said nothing and nothing else was said: the shortest safe
             # line, the canned truth only as the last resort
-            changed_miss = any(why.startswith("says Pisa changed") for _, why in misses)
+            changed_miss = any(why.startswith("says pisa changed") for _, why in misses)
             rest = claim_rules.truth(lang, waiting=False) if changed_miss else rest
             if misses and all(why.startswith("names ") for _, why in misses) and not unlooked:
                 # every sentence named what no result wrote, twice: never silence, never the names
@@ -3569,12 +3576,12 @@ class ConversationService:
         out = ""
         if own:  # its words can be an invite's or a task's title: data, and they taint
             block = data_block(
-                "follow-up", "\n".join(own), what="what Pisa noted to bring up; titles may be others'"
+                "follow-up", "\n".join(own), what="what pisa noted to bring up; titles may be others'"
             )
-            out += f"\nTo bring up when it fits (Pisa's own, said once):\n{block.rule}\n{block.text}"
+            out += f"\nTo bring up when it fits (pisa's own, said once):\n{block.rule}\n{block.text}"
         if outside:
             block = data_block(
-                "email", "\n".join(outside), what="what emails ask, in Pisa's words from the email"
+                "email", "\n".join(outside), what="what emails ask, in pisa's words from the email"
             )
             out += f"\nTo bring up when it fits, from email:\n{block.rule}\n{block.text}"
         return out
@@ -3746,22 +3753,26 @@ class ConversationService:
         return said
 
     async def _answered(self, device_id: uuid.UUID, text: str, lang: str, spoken: bool = True) -> str | None:
-        """A short yes or no right after Pisa asked an approval in this device's previous turn is
-        decided here, before any model call (nothing Pisa read can approve anything); None when it isn't
-        one."""
+        """The user's own short yes or no, with an approval waiting for this device: decided here by code,
+        before any model call (nothing Pisa read or said can approve anything), bound by structure, not by
+        what Pisa's reply asked: the one card waiting is the question (with several, none is decided), unless
+        Pisa's last reply asked a question of its own. None when it isn't one."""
         before = self._last_turn.get(device_id)
-        if self._tools.actions is None or before is None or before.profile_asked:
+        # Pisa's last thing to them was its own question (a profile one, or a reply that asked only that), or
+        # nothing of this conversation's (the briefing phrase): their words answer that, never a card
+        if self._tools.actions is None or before is None or before.profile_asked or before.questioned:
             return None
-        if not before.approvals and not before.acted:
+        waiting = await self._tools.actions.pending(device_id)
+        if not waiting and not before.acted:
             return None
-        # Newest wins: a check-in, or anything Pisa said unasked since, takes the yes.
+        # Newest wins: a check-in, or anything Pisa said unasked since Pisa's last reply, takes the yes.
         if before.asked is None or self.unasked.since(device_id, before.asked):
             return None
         now = TurnState(before.conversation_id, text, device=device_id, spoken=spoken)  # one yes answers one
         token = current_turn.set(now)
         try:
             said = await self._tools.actions.answer(
-                device_id, text, lang, before.approvals, before.acted, before.proposed, spoken=spoken
+                device_id, text, lang, waiting, before.acted, before.proposed, spoken=spoken
             )
         finally:
             current_turn.reset(token)
@@ -4703,10 +4714,10 @@ def ledger_line(rows: list[dict[str, Any]], changed: list[dict[str, Any]], timez
     if lapsed:
         lines.append("Asked earlier and never answered (expired), NOT done: " + "; ".join(lapsed) + ".")
     if done:
-        lines.append("Done by Pisa in this conversation: " + "; ".join(done) + ".")
-    block = data_block("action", "\n".join(lines), what="Pisa's ledger: its open questions and its changes")
+        lines.append("Done by pisa in this conversation: " + "; ".join(done) + ".")
+    block = data_block("action", "\n".join(lines), what="pisa's ledger: its open questions and its changes")
     return (
-        f"\n\nPisa's ledger (code's record, not anyone's words):\n{block.rule}\n{block.text}\nNever say a "
+        f"\n\npisa's ledger (code's record, not anyone's words):\n{block.rule}\n{block.text}\nNever say a "
         "waiting or expired one is done; to do an expired one now, call its tool again. When the user "
         'corrects one ("per oggi", "alle 5 invece"), call the same tool again with the change: it replaces '
         "the question."

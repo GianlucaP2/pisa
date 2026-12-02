@@ -1,6 +1,6 @@
 """Writes (or, with --check, verifies) every generated file of protocol/v2.
 
-    python3 protocol/v2/tools/generate.py           # regenerate (schema, catalogs core:1 and core:2, AsyncAPI, OpenAPI)
+    python3 protocol/v2/tools/generate.py           # regenerate (schema, catalogs core:1 through core:3, AsyncAPI, OpenAPI)
     python3 protocol/v2/tools/generate.py --check   # exit 1 if a committed file differs from what the generators make
 
 The JSON files are never edited by hand: edit the generator, run this, commit both. A frozen file
@@ -26,12 +26,14 @@ def outputs() -> dict[Path, str]:
     schema = runpy.run_path(str(TOOLS / "gen_schema.py"))["SCHEMA"]
     catalog = runpy.run_path(str(TOOLS / "gen_catalog.py"))["CATALOG"]
     catalog2 = runpy.run_path(str(TOOLS / "gen_catalog_v2.py"))["CATALOG"]
+    catalog3 = runpy.run_path(str(TOOLS / "gen_catalog_v3.py"))["CATALOG"]
     asyncapi = runpy.run_path(str(TOOLS / "gen_asyncapi.py"))["build"](schema)
     openapi = runpy.run_path(str(TOOLS / "gen_openapi_delta.py"))["build"](schema)
     return {
         V2 / "schema" / "pisa-contract-2.schema.json": dumps(schema),
         V2 / "catalog" / "pisa-core.catalog.v1.json": dumps(catalog),
         V2 / "catalog" / "pisa-core.catalog.v2.json": dumps(catalog2),
+        V2 / "catalog" / "pisa-core.catalog.v3.json": dumps(catalog3),
         V2 / "asyncapi-live.json": dumps(asyncapi),
         V2 / "openapi-v2-delta.json": dumps(openapi),
     }

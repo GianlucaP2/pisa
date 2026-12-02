@@ -81,6 +81,11 @@ FEATURE_NAMES: tuple[str, ...] = (
     "forse",
     "evidence",
     "storylines",
+    "signing_policy",
+    "approvals_draft_link",
+    "tasks_proposals",
+    "google_prompts",
+    "approvals_one_yes",
 )
 # contract 2's id and version for a feature whose id differs from its name (`approvals.signed`: approvals as
 # signed interrupts; `conversation` as in `features_needing_tools`); every other id is its name, version 1
@@ -101,6 +106,16 @@ V2_FEATURES: dict[str, tuple[str, int]] = {
     "phone_notify": ("notify.local", 1),
     # contract 2.6: the notices a user may list and cancel; the signed declaration of the Google AI tier
     "google_ai_tier": ("ai.google_tier", 1),
+    # contract 2.8: the signing policy, `GET /v1/signing/policy` and its signed changes (`pisa-approval/3`)
+    "signing_policy": ("signing.policy", 1),
+    # contract 2.8: an email approval's `draft_ref` and `gmail_url`; the task proposals Pisa makes and the
+    # user accepts; Google's own prompts for the background reads (listed only while Google is on)
+    "approvals_draft_link": ("approvals.draft_link", 1),
+    "tasks_proposals": ("tasks.proposals", 1),
+    "google_prompts": ("google.prompts", 1),
+    # contract 2.8: one yes, then act: an approval's end state, its failure code and one Retry (`POST
+    # /v1/approvals/{id}/retry`), its latch, and a spoken yes that needs a signature now (`signature_needed`)
+    "approvals_one_yes": ("approvals.one_yes", 1),
 }
 # `$defs/FeatureList`: the `/v2/live` welcome's and `discovery`'s
 FEATURES: list[dict[str, Any]] = [
@@ -119,9 +134,20 @@ def phone_maps_on(settings: Any) -> bool:
     return bool(getattr(settings, "phone_maps_enabled", True)) and not getattr(settings, "review_mode", False)
 
 
-def served(*, phone_maps: bool = True, phone_notify: bool = True) -> list[dict[str, Any]]:
+def google_on(enabled: Any) -> bool:
+    """Google is on (supported, so unless forced off): `google.prompts` is listed only then."""
+    return experimental.on("google", enabled)
+
+
+def served(
+    *, phone_maps: bool = True, phone_notify: bool = True, google: bool = True
+) -> list[dict[str, Any]]:
     """`FEATURES` less the switched ones that are off: the `/v2/live` welcome's list, discovery's first."""
-    off = (set() if phone_maps else {"maps.phone"}) | (set() if phone_notify else {"notify.local"})
+    off = (
+        (set() if phone_maps else {"maps.phone"})
+        | (set() if phone_notify else {"notify.local"})
+        | (set() if google else {"google.prompts"})
+    )
     return [f for f in FEATURES if f["id"] not in off]
 
 
@@ -129,13 +155,13 @@ def features(
     enabled: frozenset[str], *, review_mode: bool = False, phone_maps: bool = True, phone_notify: bool = True
 ) -> list[dict[str, Any]]:
     """Discovery's features: `FEATURES` (less `maps.phone` when the phone's maps are off, `notify.local` when
-    its notifications are), then each
+    its notifications are, `google.prompts` when Google is off), then each
     experimental feature PISA_EXPERIMENTAL turned on, as `experimental.<id>` version 1 (contract 2's Feature
     id pattern allows it; nothing else changes), and `review_mode` on a server in App Store review mode (where
     no experimental feature is on)."""
     listed = [{"id": EXPERIMENTAL_PREFIX + f, "version": 1} for f in experimental.listed(enabled)]
     return [
-        *served(phone_maps=phone_maps, phone_notify=phone_notify),
+        *served(phone_maps=phone_maps, phone_notify=phone_notify, google=google_on(enabled)),
         *listed,
         *([REVIEW_MODE] if review_mode else []),
     ]

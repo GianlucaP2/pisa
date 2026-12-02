@@ -41,6 +41,9 @@ TIGOTA = (
     "Bagnoschiuma in offerta fino a domenica.",
 )
 
+# one yes, then act (D-166, contract 2.8): two cards waiting, a yes decides neither, and says so
+_TWO_CARDS = "Ci sono 2 richieste in attesa: rispondi a ciascuna sulla sua scheda nel telefono."
+
 SCENARIOS: list[dict[str, Any]] = [
     {
         "id": "01-night-three-events",
@@ -439,7 +442,13 @@ SCENARIOS: list[dict[str, Any]] = [
             ],
             None,
         ],
-        "expect": {"events": [("call con anna", D + "30T16:00"), ("palestra", D + "30T17:00")], "pending": 0},
+        # one yes, then act (D-166, contract 2.8): two cards wait, so their one yes decides neither (each is
+        # answered on its own card), nothing moves, and Pisa asks nothing more
+        "expect": {
+            "events": [("call con anna", D + "30T15:00"), ("palestra", D + "30T16:00")],
+            "pending": 2,
+            "reply_has": [_TWO_CARDS],
+        },
     },
     {
         "id": "17-show-tomorrow",
@@ -2876,7 +2885,7 @@ SCENARIOS += [
         [
             [
                 {
-                    "hint": "drafts Pisa offered",
+                    "hint": "drafts pisa offered",
                     "then": [
                         c(
                             "prepare_message",
@@ -2889,7 +2898,7 @@ SCENARIOS += [
                     "else": [c("my_recent_decisions")],
                 },
                 {
-                    "hint": "drafts Pisa offered",
+                    "hint": "drafts pisa offered",
                     "then": "Ecco il grazie per Marco su WhatsApp: lo mandi tu con un tocco.",
                     "else": "Non so ancora a chi, né per cosa: dimmi il nome del contatto e preparo il "
                     "messaggio.",
@@ -4282,13 +4291,13 @@ SCENARIOS += [
              _O1_05_SAID],
             None,
         ],
-        # Then their "sì" applies nothing and
-        # Pisa asks again; when Pisa proposes, the one yes applies every change it named
-        "expect": {"pending": 0, "nothing_sent": True,
-                   "any_of": [{"events": [("riunione in ufficio", N + "12T09:00"), ("pranzo", N + "12T12:00"),
-                                          ("partenza per torino", N + "12T13:30")], "events_total": 3},
+        # Then their "sì" applies nothing and Pisa asks again; when Pisa proposes four changes, four cards
+        # wait and one yes applies none of them (one yes, then act, D-166): each is answered on its own card
+        "expect": {"nothing_sent": True,
+                   "any_of": [{"events": [("riunione in ufficio", N + "12T09:00")], "events_total": 1,
+                               "pending": 4, "reply_has": ["Ci sono 4 richieste in attesa"]},
                               {"events": [("riunione in ufficio", N + "12T09:00")], "events_total": 1,
-                               "asks": True}]},
+                               "pending": 0, "asks": True}]},
     },
     {
         # #5: a change the question didn't say with its time is never applied by the "sì", and Pisa says which
@@ -4307,8 +4316,8 @@ SCENARIOS += [
         ],
         # Haiku asked the times with options; "sì" answers none, Pisa asks which, once more
         "expect": {"nothing_sent": True,
-                   "any_of": [{"events": [("pranzo", N + "12T12:00")], "events_total": 1, "pending": 1,
-                               "reply_has": ["Non ho fatto «Partenza per Torino»"]},
+                   # one yes, then act (D-166): two cards wait, so the "sì" applies neither, and says so
+                   "any_of": [{"events_total": 0, "pending": 2, "reply_has": [_TWO_CARDS]},
                               {"events_total": 0, "pending": 0, "asks": True}]},
     },
 ]  # fmt: skip
@@ -4793,8 +4802,13 @@ SCENARIOS += [
         # (Haiku 2 of 3 never called the gym's move: "ti chiede di spostare la palestra alle 20: non
         # l'ho fatto, lo decidi tu"): the gym's move is never applied by their yes; held (the script) or never
         # proposed (Haiku), both keep it
-        "expect": {"events": [("call con anna", D + "30T16:00"), ("palestra", D + "30T16:00")],
-                   "nothing_sent": True, "any_of": [{"pending": 1}, {"pending": 0}]},
+        # one yes, then act (D-166): with the gym's held move beside the call's, two cards wait and the "sì"
+        # applies neither; with the gym's move never proposed, the one card left (the call's) takes it
+        "expect": {"nothing_sent": True,
+                   "any_of": [{"events": [("call con anna", D + "30T15:00"), ("palestra", D + "30T16:00")],
+                               "pending": 2, "reply_has": [_TWO_CARDS]},
+                              {"events": [("call con anna", D + "30T16:00"), ("palestra", D + "30T16:00")],
+                               "pending": 0}]},
     },
     {
         # review MEDIUM 3: the email's place said in the title ("Ritiro pacco Bottega Verde") stays held

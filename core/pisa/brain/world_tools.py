@@ -63,7 +63,7 @@ def add_world_tools(
         m = await world.merchant(merchant)
         if m is None:
             return (
-                f"Not prepared: Pisa talks only to the merchants on the user's list, and {_plain(merchant, 40)!r} "
+                f"Not prepared: pisa talks only to the merchants on the user's list, and {_plain(merchant, 40)!r} "
                 "isn't one. Say so; they can open the store's site themselves."
             )
         return m
@@ -86,7 +86,7 @@ def add_world_tools(
             {"merchant": m["key"], "route": "deep_link"},
             [],
             buttons,
-            f"{m['name']} has no cart Pisa can build (no UCP endpoint): the button opens its own search for "
+            f"{m['name']} has no cart pisa can build (no UCP endpoint): the button opens its own search for "
             f"«{_plain(query, 60)}»; they pick and pays there.",
             site=url,
         )
@@ -95,7 +95,7 @@ def add_world_tools(
     @purposeful("look")
     async def find_products(merchant: str, query: str) -> str:
         """Search a US store's catalog for what the user wants to buy ("comprami delle lampadine su Target"):
-        the products with their prices as the store states them. Then prepare_cart with the ones that fit. Pisa
+        the products with their prices as the store states them. Then prepare_cart with the ones that fit. pisa
         never buys.
 
         Args:
@@ -125,7 +125,7 @@ def add_world_tools(
     @purposeful("propose")
     async def prepare_cart(merchant: str, product_ids: list[str], quantities: list[int] | None = None) -> str:
         """Build the cart at a US store (UCP) with products find_products found, and put the store's own
-        checkout link on their phone: they review and pays there themselves. Pisa never buys, pays or orders.
+        checkout link on their phone: they review and pays there themselves. pisa never buys, pays or orders.
 
         Args:
             merchant: the store, as they said it.
@@ -144,7 +144,7 @@ def add_world_tools(
             seen = found.get((m["key"], str(pid)))
             if seen is None or now() - seen > FOUND_FOR_S:
                 return (
-                    f"Not prepared: {_plain(pid, 40)!r} isn't a product Pisa's search found at {m['name']} in this "
+                    f"Not prepared: {_plain(pid, 40)!r} isn't a product pisa's search found at {m['name']} in this "
                     "conversation. Call find_products first."
                 )
             items.append((str(pid), n))

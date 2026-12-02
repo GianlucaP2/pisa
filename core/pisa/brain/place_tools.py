@@ -111,7 +111,7 @@ def describe(card: dict[str, Any], tz: ZoneInfo) -> str:
     for review in (card.get("reviews") or [])[:3]:
         parts.append(f"Review ({review.get('rating')}): {str(review['text'])[:300]}")
     if card.get("insights"):
-        parts.append(f"Pisa's web research: {card['insights']['text']}")
+        parts.append(f"pisa's web research: {card['insights']['text']}")
     for item in (card.get("related") or [])[:5]:
         parts.append(f"Related {item['kind']}: {item['title']} {_local(item.get('when'), tz)}".rstrip())
     return "\n".join(parts)
@@ -150,7 +150,7 @@ def add_place_tools(
         except PisaError as err:
             return failed_block("Couldn't tell where the user is", err)
         if here is None:
-            return "No device has sent a location yet: Pisa doesn't know where the user is."
+            return "No device has sent a location yet: pisa doesn't know where the user is."
         text = (
             f"Address: {here['address'] or 'unknown'}\nCoordinates: {here['lat']:.5f}, {here['lon']:.5f}\n"
             f"Location age: {here['age_min']} min (accuracy {here['accuracy_m'] or '?'} m)"

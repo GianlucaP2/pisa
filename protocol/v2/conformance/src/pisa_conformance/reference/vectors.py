@@ -20,7 +20,8 @@ SERVER, DEVICE, KEY_ID = "srv_synthetic0001_Qm7Zr2Xc", "00000000-0000-4000-8000-
 ROW = {"approval_id": "33333333-3333-4333-8333-333333333333", "kind": "email_send", "requires_biometric": True,
        "payload": {"to": ["sam@example.org"], "subject": "Dinner\ndecision=approve", "body": "See you at 8."},
        "recipients": ["Sam@Example.org "], "expires_at": "2026-11-18T10:10:00Z"}
-CHALLENGE = {"nonce": "bm9uY2UtMQ==", "expires_at": "2026-11-18T10:05:00Z", "device": DEVICE}
+CHALLENGE = {"nonce": "bm9uY2UtMQ==", "expires_at": "2026-11-18T10:05:00Z", "device": DEVICE, "policy": 3, "floor": "presence"}
+POLICY = 3  # the signing policy's version in force (contract 2.8); a case may say another
 NOW = "2026-11-18T10:00:00Z"
 
 JCS_CASES: list[Any] = [
@@ -61,7 +62,8 @@ def _digest_kind_case() -> dict[str, Any]:
 def _canonical_fields(interrupt_id: str = "int-1", row: dict[str, Any] = ROW) -> dict[str, Any]:
     return {"server": SERVER, "device": DEVICE, "approval_id": row["approval_id"], "interrupt_id": interrupt_id, "decision": "approve",
             "kind": row["kind"], "digest_hex": digest(row["kind"], row["payload"], row["recipients"]),
-            "recipients_count": len(normalise_recipients(row["recipients"])), "nonce": CHALLENGE["nonce"], "expires_at": CHALLENGE["expires_at"]}
+            "recipients_count": len(normalise_recipients(row["recipients"])), "policy": CHALLENGE["policy"], "floor": CHALLENGE["floor"],
+            "nonce": CHALLENGE["nonce"], "expires_at": CHALLENGE["expires_at"]}
 
 
 ATTACH = "9f2b6d1c4e8a7f30b5c2d9e1a6f4b8c07d3e5a91f2c6b4d8e0a7f3c5b9d1e2a4"  # a stored attachment's sign (sha256)
@@ -115,7 +117,7 @@ def build(sign) -> dict[str, Any]:
 
     def case(name: str, expect: list[str], payload: dict[str, Any] | None = None, **over: Any) -> dict[str, Any]:
         c = {"name": name, "now": NOW, "row": ROW, "challenge": CHALLENGE, "interruptId": "int-1", "server": SERVER, "device": DEVICE,
-             "usedNonces": [], "payload": payload or good, "expect": expect}
+             "usedNonces": [], "policy": POLICY, "payload": payload or good, "expect": expect}
         c.update(over)
         return c
 
@@ -135,10 +137,12 @@ def build(sign) -> dict[str, Any]:
         case("tap approves an approval that does not require biometrics", ["ok"], payload=tap, row=dict(ROW, requires_biometric=False)),
         case("signature over different bytes", ["biometric_required", "biometric_required"],
              payload=dict(good, signature=sign(good_text + " "))),
+        case("challenge issued under an older signing policy (the policy changed since)", ["policy_changed"], policy=POLICY + 1),
     ]
     return {
-        "description": "PISA contract 2 approval vectors (CONTRACT-2 §6). Synthetic. Each verifier case runs on a fresh verifier "
-                       "holding usedNonces; payload is submitted once per entry of expect, in order.",
+        "description": "PISA contract 2 approval vectors (CONTRACT-2 §6; pisa-approval/3 since contract 2.8). Synthetic. Each verifier "
+                       "case runs on a fresh verifier holding usedNonces, with the signing policy's version in force `policy`; payload "
+                       "is submitted once per entry of expect, in order.",
         "signature": {"algorithm": "ECDSA P-256 SHA-256, DER, base64", "keyId": KEY_ID},
         "jcs": [{"input": v, "output": jcs(v)} for v in JCS_CASES],
         "digest": _digest_cases(),
@@ -149,7 +153,10 @@ def build(sign) -> dict[str, Any]:
         "phoneRejects": [
             {"why": "an extra line", "text": good_text + "\nsummary=hello"},
             {"why": "lines reordered", "text": swapped},
-            {"why": "wrong header", "text": good_text.replace("pisa-approval/2", "pisa-approval/1", 1)},
+            {"why": "wrong header", "text": good_text.replace("pisa-approval/3", "pisa-approval/2", 1)},
+            {"why": "no policy lines (a pisa-approval/2 text)", "text": "\n".join(
+                ln for ln in good_text.replace("pisa-approval/3", "pisa-approval/2", 1).split("\n")
+                if not ln.startswith(("policy=", "floor=")))},
             {"why": "a trailing newline", "text": good_text + "\n"},
         ],
         "verifier": verifier,

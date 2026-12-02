@@ -441,7 +441,7 @@ def test_the_prompt_is_shorter_and_the_research_guide_only_where_it_helps() -> N
                  "the most specific question", "Disagree softly", "one clause that matches it"):  # fmt: skip
         assert rule in prompt, rule
     # The profile hold names events again (the about-me skill)
-    assert "a page, an email or an event: Pisa asks first" in prompt
+    assert "a page, an email or an event: pisa asks first" in prompt
 
 
 def test_the_research_guide_goes_only_to_turns_that_look_things_up(
@@ -629,7 +629,9 @@ def test_first_audio_by_reply_kind_before_and_after(client, db, google, secrets_
         # Deterministic under load: the modelled waits are seeded and every one of them is longer than the
         # 0.7 s timer, and the loop runs timers in deadline order, so what comes first doesn't depend on load.
         assert not before["held"], kind  # before: no holding phrase
-        if kind == "research":  # Said back at once, in both runs, before any model round
+        if kind == "yes":  # one yes, then act: the one card waiting is decided by code, no model round
+            assert after["model_rounds"] == 0, kind  # (a holding phrase may still come while it runs)
+        elif kind == "research":  # Said back at once, in both runs, before any model round
             assert not after["held"], kind  # the words said back come before the timer even starts
         else:  # rule 2: the first audio is the holding phrase at 0.7 s, never the wait for the model
             assert after["held"], kind

@@ -295,7 +295,7 @@ def cmd_selftest(a: argparse.Namespace) -> int:
     from .reference.device_ops import canonical, model_server_target
     bad = [c["name"] for c in dev["cases"]
            if c["challenge"]["target"] != model_server_target((json.loads(c["body"]).get("id") or c["path"].rsplit("/", 1)[1]), c["body"].encode())
-           or c["canonical"] != canonical("model_server", c["challenge"]["target"], c["nonce"], c["expires_at"])]
+           or c["canonical"] != canonical("model_server", c["challenge"]["target"], c["nonce"], c["expires_at"], c["policy"], c["floor"])]
     print(f"{'PASS' if not bad else 'FAIL'} device_ops/model_server.json: {len(dev['cases'])} vectors")
     ok &= not bad
     for name in ("server.json", "server-minimal.json"):

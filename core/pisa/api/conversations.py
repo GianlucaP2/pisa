@@ -5,8 +5,9 @@ The server keeps one thread id per device, `conversation:<deviceId>` (CONTRACT-2
 conversations over time: a new one after 30 minutes of silence, or at `POST /v1/conversations/new`. The thread
 ids a client gives its own runs all land in it. Only the device that owns it deletes it (403
 `other_device` for another's; 404 `not_found` for a thread no device owns), always signed: a `device`
-challenge, op `conversation`, target the thread id, by a Face ID key or the device's own key
-(`device-<its id>`), even on a fresh install. What goes: its messages and what came from them, its REST turns
+challenge, op `conversation`, target the thread id, by a key of this device that the signing policy
+accepts for `erase` (contract 2.8), even on a fresh install. What goes: its messages and what came from them,
+its REST turns
 and its talks (`services.retention.forget_device_conversation`); its open talk ends first; and, as at
 `POST /new`, the short-lived state the server holds in memory for it (`start_fresh`, security review CD-1).
 Tasks, reminders and Memoria stay. Deleting it again answers 204 too."""

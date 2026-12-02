@@ -11,6 +11,7 @@ D-122 retires it. Apache-2.0: `protocol/LICENSE`, third-party notices in `protoc
 | `schema/pisa-contract-2.schema.json` | frames, hello/welcome, `GET /v1/server`, pairing, every `pisa.*` event, approvals, activity contents, the talk's end and voice enrolment (JSON Schema 2020-12) | **frozen**; `tools/gen_schema.py` |
 | `catalog/pisa-core.catalog.v1.json` | the A2UI catalog `urn:pisa:a2ui:catalog:core:1` (24 components) | **frozen**; `tools/gen_catalog.py` |
 | `catalog/pisa-core.catalog.v2.json` | the A2UI catalog `urn:pisa:a2ui:catalog:core:2`: core:1 unchanged plus `WeatherSummary` (25 components) | **frozen**; `tools/gen_catalog_v2.py` |
+| `catalog/pisa-core.catalog.v3.json` | the A2UI catalog `urn:pisa:a2ui:catalog:core:3`: core:2 plus `PixelMatrix` (26 components) | `tools/gen_catalog_v3.py` |
 | `asyncapi-live.json` | AsyncAPI 3.0 for `/v2/live`; payloads are `$ref`s into the schema | `tools/gen_asyncapi.py` |
 | `openapi-v2-delta.json` | OpenAPI 3.1: the REST endpoints contract 2 adds or changes (spec §10) | `tools/gen_openapi_delta.py` |
 | `examples/server.json`, `examples/server-minimal.json` | a `GET /v1/server` document, and the smallest conformant one (only the safety features) | by hand |
@@ -21,7 +22,7 @@ D-122 retires it. Apache-2.0: `protocol/LICENSE`, third-party notices in `protoc
 
 ## Frozen
 
-`FROZEN.json` holds the sha256 of the schema (contract `2.7`), of `core:1` and of `core:2`; a test fails if one
+`FROZEN.json` holds the sha256 of the schema (contract `2.8`), of `core:1` and of `core:2`; a test fails if one
 changes.
 - A **contract minor** (an optional field, a new `pisa.*` event, a feature) bumps `x-pisa-contract` in the
   generator, regenerates, and records the new digest in `FROZEN.json`, keeping the old one in `history`.
@@ -30,7 +31,7 @@ changes.
 
 | File | sha256 |
 |---|---|
-| `schema/pisa-contract-2.schema.json` (contract 2.7) | `9f7025110f85a91d5b48a944f29fd133231506a46b5dd3e424680fbd05147b0f` |
+| `schema/pisa-contract-2.schema.json` (contract 2.8) | `e8db1bc90f4cb317c53e5adde418b12f5dd4b9e4785d9511398562d23590df5a` |
 | `catalog/pisa-core.catalog.v1.json` (`core:1`) | `c464833c2aa3184107e042071c0ddf477b7ef809d4d53d41488fd79f39e272cc` |
 | `catalog/pisa-core.catalog.v2.json` (`core:2`) | `04e29e9cd681b0187de5a13ce83bf212d3a6a3cca94f01ea0b516f1e215fb465` |
 
@@ -38,10 +39,9 @@ changes.
 
 `urn:pisa:a2ui:catalog:core:2` is `core:1` with every component unchanged (`PlaceSummary` included) plus one,
 `WeatherSummary`: the forecast the turn's `get_weather` read, for one place and one day. A server composes a surface
-in `core:2` only when the app's hello listed it in `a2ui."1.0".supportedCatalogIds` (and the welcome picked it);
-every other surface stays in `core:1`. An app that lists only `core:1` gets the forecast in Pisa's words, as before.
-Discovery (`GET /v1/server`) lists both: `"catalogIds": ["urn:pisa:a2ui:catalog:core:1",
-"urn:pisa:a2ui:catalog:core:2"]`. Over `POST /v2/runs` (no hello) surfaces stay in `core:1`.
+in `core:2` only when the app's hello listed it in `a2ui."1.0".supportedCatalogIds` and the welcome picked it.
+An app that lists only `core:1` gets the forecast in Pisa's words. Discovery (`GET /v1/server`) lists all
+supported catalogs. Over `POST /v2/runs` surfaces stay in `core:1`.
 
 | Property | Type | |
 |---|---|---|
@@ -57,6 +57,18 @@ Discovery (`GET /v1/server`) lists both: `"catalogIds": ["urn:pisa:a2ui:catalog:
 The forecast is Open-Meteo's, in degrees Celsius. No other property is allowed on `now` or an hour. The kit
 (`pisa_conformance.validate.surface_errors`, and `server_frame_errors` for a frame) judges a surface's components
 by the catalog its `createSurface` names, so a `WeatherSummary` in a `core:1` surface fails.
+
+## Catalog core:3: PixelMatrix
+
+`urn:pisa:a2ui:catalog:core:3` adds `PixelMatrix`, a 76-column by 140-row native surface. The app must
+negotiate `core:3` in its live hello before the model can call `show_pixels` in a text or voice turn.
+The drawing rides the existing `a2ui-surface` snapshot. Each run lights consecutive cells to the right
+of its origin, including its first cell. Coordinates start at the top left and each run must satisfy
+`x + length <= 76`. Overlaps use the highest brightness and an empty array clears the matrix.
+
+The component's summary is its accessible description and text fallback. The read-only surface uses the
+authenticated device's negotiated channel and keeps drawing data out of logs and stored conversation history.
+Model generation uses the existing provider consent flow.
 
 ## Contract 2.2: the app's own screens (`pisa.app`)
 
@@ -177,6 +189,19 @@ they were.
 | signed device op `google_saved_approval` | `POST /v1/phone/challenge` | `POST /v1/connectors/google/prompts/{id}` with choice `saved`, target `<product>:<prompt id>` (`gmail:5b0e…`). Signed, always (a fresh install too), never from the watch; `saved` is offered only for a background read. `once` and `no` are unsigned |
 
 Fixtures: `fixtures/device_ops/voice_budget_guard.json`, `ai_caps_raise.json` and `google_saved_approval.json`.
+
+## Contract 2.8: the draft link, four feature ids, one yes then act
+
+Additive over 2.7 (a client of 2.0 to 2.7 is served its own).
+
+| Addition | Where | |
+|---|---|---|
+| `draft_ref`, `gmail_url` on an approval (`Approval`, `ApprovalDetail`) | REST: `GET /v1/approvals`, `GET /v1/approvals/{id}` | an email approval's draft (the draft's `id`, for `GET /v1/drafts/{id}`) and where it opens in Gmail; both null for every other approval, while no draft exists, and when the draft's link is not stored (`gmail_url`) |
+| `draftRef`, `gmailUrl` in the approval interrupt's `metadata.pisa` | `/v2/live`, `ApprovalInterrupt` | the same two values, present only for an email approval that has a draft (`gmailUrl` only when one is stored); **not in the digest** |
+| features `approvals.draft_link`, `tasks.proposals`, `google.prompts` (all version 1) | discovery, `/v2/live` welcome | the three above; `google.prompts` is listed only while Google is on. See `../FEATURES.md` |
+| `pisa.approval.state`: states `handed_over` and `signature_needed`; optional `failureCode` (`not_done`, `auth`, `changed`, `outcome_unknown`), `retry` (boolean), `required` (`device`, `presence`, `biometric`) | `/v2/live`, the approval's thread | one yes, then act: how an approved action ended (with `failed`, its code and whether its one Retry is offered), and a yes said to pisa that needs a signature now (`required`: the key's kind; the app opens the signing sheet at once) |
+| `end_state`, `failure_code`, `retry_available`, `latched` on an approval; `POST /v1/approvals/{id}/retry` | REST: `GET /v1/approvals*`, the retry route | the same ends; the one Retry with the yes already given; the latch (a second ask for the same action gets this approval) |
+| feature `approvals.one_yes` (version 1) | discovery, `/v2/live` welcome | the two rows above. See `../FEATURES.md` and `docs-site/build-a-client/approvals.md` |
 
 ## Regenerate and check
 

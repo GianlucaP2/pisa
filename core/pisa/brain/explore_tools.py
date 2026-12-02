@@ -45,7 +45,7 @@ def add_explore_tools(
         """
         return await present(
             "show_fog_of_war", await explore.fog_sheet(lang()), purpose, focus,
-            "Pisa doesn't know where they go yet (no stays). Say so in one line.",
+            "pisa doesn't know where they go yet (no stays). Say so in one line.",
         )  # fmt: skip
 
     @tool(agent, "read", own=True, when="has_rows:explore", output=TEXT)

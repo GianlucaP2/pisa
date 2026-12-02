@@ -30,14 +30,15 @@ def make(now="2026-11-18T10:00:00Z"):
 
 
 def challenge(nonce="bm9uY2UtMQ=="):
-    return {"nonce": nonce, "expires_at": "2026-11-18T10:05:00Z", "device": DEVICE}
+    return {"nonce": nonce, "expires_at": "2026-11-18T10:05:00Z", "device": DEVICE, "policy": 1, "floor": "presence"}
 
 
 def signed_payload(row=ROW, ch=None, interrupt="int-1"):
     ch = ch or challenge()
     dg = digest(row["kind"], row["payload"], row["recipients"])
     text = canonical(server=SERVER, device=DEVICE, approval_id=row["approval_id"], interrupt_id=interrupt, decision="approve",
-                     kind=row["kind"], digest_hex=dg, recipients_count=1, nonce=ch["nonce"], expires_at=ch["expires_at"])
+                     kind=row["kind"], digest_hex=dg, recipients_count=1, policy=ch["policy"], floor=ch["floor"], nonce=ch["nonce"],
+                     expires_at=ch["expires_at"])
     return {"decision": "approve", "auth": "biometric", "digest": dg, "nonce": ch["nonce"], "signature": sign(text), "keyId": "phone-key-1"}, text
 
 
@@ -129,3 +130,12 @@ def test_phone_rejects_a_canonical_with_extra_or_reordered_lines():
     lines[1], lines[2] = lines[2], lines[1]
     with pytest.raises(ValueError):
         parse_canonical("\n".join(lines))
+
+
+def test_a_challenge_from_before_a_policy_change_is_refused():
+    """Contract 2.8: the canonical names the signing policy's version; a verifier whose policy moved on refuses
+    the signature even though it holds (`policy_changed`), and the nonce is spent."""
+    p, _ = signed_payload()
+    v = ApprovalVerifier(verify, lambda: "2026-11-18T10:00:00Z", policy=2)
+    assert v.check(row=ROW, challenge=challenge(), resume_payload=p, interrupt_id="int-1", server=SERVER, device=DEVICE) == "policy_changed"
+    assert v.check(row=ROW, challenge=challenge(), resume_payload=p, interrupt_id="int-1", server=SERVER, device=DEVICE) == "biometric_required"

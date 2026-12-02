@@ -80,8 +80,8 @@ Each action is an endpoint of the entry's kind:
 Google Maps and Tavily are never called until the user gives their OK to the provider and to its own monthly
 cap, in euro cents, at most `hard_limit_monthly_cents`. It is a signed device operation
 ([Deleting data](erase.md) shows the challenge and the headers): op `paid_ack`, target
-`<provider>:<cap_cents>`. Always signed, also before the server holds a Face ID key; your client's own device key
-(`device-<its device id>`) signs it.
+`<provider>:<cap_cents>`. Always signed, also before the server holds any phone key; your client's own device key
+(`device-<its device id>`) signs it when the server's signing policy accepts a device key for money.
 
 ```http
 POST /v1/phone/challenge

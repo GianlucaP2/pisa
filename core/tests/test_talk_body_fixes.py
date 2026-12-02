@@ -544,6 +544,7 @@ def test_11_mandala_with_an_email_and_a_calendar_approval_pending_decides_nothin
     # oldest first: the email's question, then the calendar's
     db.execute("UPDATE approvals SET created_at = created_at - interval '1 minute' WHERE id = %s", (email,))
     said = client.portal.call(runtime.actions.answer, device, "mandala", "it-IT", [email, calendar])
-    assert said is None  # the model reads it
+    # one yes, then act (contract 2.8): two cards waiting, none is decided; each is answered on its own card
+    assert said == "Ci sono 2 richieste in attesa: rispondi a ciascuna sulla sua scheda nel telefono."
     rows = db.execute("SELECT status FROM approvals WHERE id = ANY(%s)", ([email, calendar],)).fetchall()
     assert rows == [("pending",), ("pending",)]

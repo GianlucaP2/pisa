@@ -104,6 +104,7 @@ index CREATE INDEX pairings_token ON public.pairings USING btree (token_id)
 index CREATE INDEX people_emails ON public.people USING gin (emails)
 index CREATE INDEX people_offers_due ON public.people_offers USING btree (due_at) WHERE (sent_at IS NULL)
 index CREATE INDEX people_offers_person ON public.people_offers USING btree (person_id, kind, created_at)
+index CREATE INDEX phone_challenges_attest ON public.phone_challenges USING btree (device_id, created_at) WHERE (action = 'attest'::text)
 index CREATE INDEX phone_challenges_expires ON public.phone_challenges USING btree (expires_at)
 index CREATE INDEX phone_keys_vouched_by ON public.phone_keys USING btree (vouched_by) WHERE (vouched_by IS NOT NULL)
 index CREATE INDEX pisa_bets_message_id ON public.pisa_bets USING btree (message_id)
@@ -263,22 +264,27 @@ table approvals column after_outside boolean not null default false
 table approvals column created_at timestamp with time zone not null
 table approvals column decided_at timestamp with time zone
 table approvals column decided_auth text
+table approvals column decided_key_kind text
 table approvals column decided_origin text
 table approvals column details jsonb not null default '[]'::jsonb
 table approvals column device_id uuid
+table approvals column end_state text
 table approvals column executed_at timestamp with time zone
 table approvals column expires_at timestamp with time zone not null
+table approvals column failure_code text
 table approvals column field_provenance jsonb not null default '{}'::jsonb
 table approvals column id uuid not null
 table approvals column kind text not null
 table approvals column lang text not null default 'it-IT'::text
 table approvals column lapse_noticed_at timestamp with time zone
+table approvals column latch text
 table approvals column origin text not null default 'proposal'::text
 table approvals column payload jsonb not null
 table approvals column plan_id text
 table approvals column read_out_at timestamp with time zone
 table approvals column requires_biometric boolean not null default false
 table approvals column result text
+table approvals column retried_at timestamp with time zone
 table approvals column status text not null default 'pending'::text
 table approvals column summary text not null
 table approvals column tier smallint not null default 1
@@ -289,9 +295,13 @@ table approvals column undone_at timestamp with time zone
 table approvals column verified text
 table approvals column via text not null default 'chat'::text
 table approvals column voice_until timestamp with time zone
-table approvals constraint approvals_decided_auth_check CHECK ((decided_auth = ANY (ARRAY['tap'::text, 'voice'::text, 'biometric'::text, 'words'::text, 'autonomy:tell'::text, 'autonomy:silent'::text])))
+table approvals constraint approvals_decided_auth_check CHECK ((decided_auth = ANY (ARRAY['tap'::text, 'voice'::text, 'signed'::text, 'words'::text, 'autonomy:tell'::text, 'autonomy:silent'::text])))
+table approvals constraint approvals_decided_key_kind_check CHECK ((decided_key_kind = ANY (ARRAY['device'::text, 'presence'::text, 'biometric'::text])))
 table approvals constraint approvals_decided_origin_check CHECK ((decided_origin = ANY (ARRAY['phone'::text, 'watch'::text])))
 table approvals constraint approvals_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE SET NULL
+table approvals constraint approvals_end_state_check CHECK ((end_state = ANY (ARRAY['done'::text, 'failed'::text, 'handed_over'::text])))
+table approvals constraint approvals_failure_code_check CHECK ((failure_code = ANY (ARRAY['not_done'::text, 'auth'::text, 'changed'::text, 'outcome_unknown'::text])))
+table approvals constraint approvals_failure_code_iff_failed CHECK (((end_state = 'failed'::text) = (failure_code IS NOT NULL)))
 table approvals constraint approvals_field_provenance_check CHECK ((jsonb_typeof(field_provenance) = 'object'::text))
 table approvals constraint approvals_kind_check CHECK ((kind = ANY (ARRAY['calendar_create'::text, 'calendar_move'::text, 'calendar_cancel'::text, 'email_send'::text, 'setting_change'::text])))
 table approvals constraint approvals_origin_check CHECK ((origin = ANY (ARRAY['words'::text, 'proposal'::text, 'held'::text])))
@@ -1047,7 +1057,7 @@ table google_ai_tier_log constraint google_ai_tier_log_device_name_check CHECK (
 table google_ai_tier_log constraint google_ai_tier_log_pkey PRIMARY KEY (id)
 table google_ai_tier_log constraint google_ai_tier_log_previous_check CHECK ((previous = ANY (ARRAY['unknown'::text, 'free'::text, 'free_eea_own_use'::text, 'paid'::text])))
 table google_ai_tier_log constraint google_ai_tier_log_tier_check CHECK ((tier = ANY (ARRAY['unknown'::text, 'free'::text, 'free_eea_own_use'::text, 'paid'::text])))
-table google_ai_tier_log constraint google_ai_tier_log_via_check CHECK ((via = ANY (ARRAY['face_id'::text, 'device_key'::text, 'session'::text, 'host'::text])))
+table google_ai_tier_log constraint google_ai_tier_log_via_check CHECK ((via = ANY (ARRAY['face_id'::text, 'presence_key'::text, 'device_key'::text, 'session'::text, 'host'::text])))
 table google_oauth_states column created_at timestamp with time zone not null
 table google_oauth_states column device_id uuid not null
 table google_oauth_states column expires_at timestamp with time zone not null
@@ -1888,24 +1898,35 @@ table personal_evals constraint personal_evals_source_ref_key UNIQUE (source_ref
 table phone_challenges column action text not null
 table phone_challenges column canonical text not null
 table phone_challenges column created_at timestamp with time zone not null
+table phone_challenges column device_id uuid
 table phone_challenges column expires_at timestamp with time zone not null
+table phone_challenges column floor text
 table phone_challenges column nonce text not null
+table phone_challenges column policy_version bigint
 table phone_challenges column subject jsonb not null
 table phone_challenges column used_at timestamp with time zone
-table phone_challenges constraint phone_challenges_action_check CHECK ((action = ANY (ARRAY['autonomy'::text, 'add_key'::text, 'skill'::text, 'approval'::text, 'device'::text])))
+table phone_challenges constraint phone_challenges_action_check CHECK ((action = ANY (ARRAY['autonomy'::text, 'add_key'::text, 'skill'::text, 'approval'::text, 'device'::text, 'attest'::text])))
+table phone_challenges constraint phone_challenges_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+table phone_challenges constraint phone_challenges_floor_check CHECK ((floor = ANY (ARRAY['device'::text, 'presence'::text, 'biometric'::text])))
 table phone_challenges constraint phone_challenges_pkey PRIMARY KEY (nonce)
+table phone_keys column attest_key_id bytea
+table phone_keys column attest_receipt bytea
+table phone_keys column attested_at timestamp with time zone
 table phone_keys column created_at timestamp with time zone not null
 table phone_keys column device_id uuid not null
 table phone_keys column key_id text not null
-table phone_keys column kind text not null default 'biometric'::text
+table phone_keys column kind text not null default 'device'::text
 table phone_keys column label text
+table phone_keys column proof text not null default 'none'::text
 table phone_keys column public_key bytea not null
 table phone_keys column vouched_by uuid
+table phone_keys constraint phone_keys_attest_key_id_key UNIQUE (attest_key_id)
 table phone_keys constraint phone_keys_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
 table phone_keys constraint phone_keys_key_id_check CHECK (((char_length(key_id) >= 1) AND (char_length(key_id) <= 128)))
-table phone_keys constraint phone_keys_kind_check CHECK ((kind = ANY (ARRAY['biometric'::text, 'signer'::text, 'device'::text])))
+table phone_keys constraint phone_keys_kind_check CHECK ((kind = ANY (ARRAY['device'::text, 'presence'::text, 'biometric'::text])))
 table phone_keys constraint phone_keys_label_check CHECK ((char_length(label) <= 80))
 table phone_keys constraint phone_keys_pkey PRIMARY KEY (key_id)
+table phone_keys constraint phone_keys_proof_check CHECK (((proof = ANY (ARRAY['attest'::text, 'migrated'::text, 'none'::text, 'signer'::text])) OR (proof ~~ 'vouch:%'::text)))
 table phone_keys constraint phone_keys_vouched_by_fkey FOREIGN KEY (vouched_by) REFERENCES devices(id) ON DELETE CASCADE
 table pisa_bets column by_day date not null
 table pisa_bets column claim text not null
@@ -3008,6 +3029,22 @@ table session_nonces constraint session_nonces_address_check CHECK (((char_lengt
 table session_nonces constraint session_nonces_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
 table session_nonces constraint session_nonces_device_or_address CHECK (((device_id IS NULL) <> (address IS NULL)))
 table session_nonces constraint session_nonces_pkey PRIMARY KEY (nonce_hash)
+table signing_policy column floors jsonb not null
+table signing_policy column id smallint not null
+table signing_policy column minimum text not null
+table signing_policy column pending_at timestamp with time zone
+table signing_policy column pending_by uuid
+table signing_policy column pending_change jsonb
+table signing_policy column pending_effective_at timestamp with time zone
+table signing_policy column pending_id uuid
+table signing_policy column raise_offered_at timestamp with time zone
+table signing_policy column updated_at timestamp with time zone not null
+table signing_policy column version bigint not null
+table signing_policy constraint signing_policy_check CHECK ((((pending_id IS NULL) = (pending_change IS NULL)) AND ((pending_id IS NULL) = (pending_at IS NULL)) AND ((pending_id IS NULL) = (pending_effective_at IS NULL))))
+table signing_policy constraint signing_policy_id_check CHECK ((id = 1))
+table signing_policy constraint signing_policy_minimum_check CHECK ((minimum = ANY (ARRAY['device'::text, 'presence'::text, 'biometric'::text])))
+table signing_policy constraint signing_policy_pkey PRIMARY KEY (id)
+table signing_policy constraint signing_policy_version_check CHECK ((version >= 1))
 table skill_vectors column embedding vector not null
 table skill_vectors column key_hash text not null
 table skill_vectors column model_ref text not null

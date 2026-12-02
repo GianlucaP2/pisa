@@ -71,9 +71,9 @@ Connections), the same way it says a provider isn't set up. A key set before v0.
 kept, but not used until you give the OK.
 
 Giving the OK is a signed operation, like storing a key: the client signs a `device` challenge with op
-`paid_ack` and target `<provider>:<cap in cents>`, for example `tavily:500`, with Face ID or its own device
-key ([Pairing](pairing.md#signed-operations)), and then sends `PUT /v1/connections/paid/<provider>` with
-`{"cap_cents": 500}`. It is always signed, even before the first Face ID key. A new OK replaces the old one;
+`paid_ack` and target `<provider>:<cap in cents>`, for example `tavily:500`, with a key the signing policy
+accepts for money ([Pairing](pairing.md#signed-operations)), and then sends `PUT /v1/connections/paid/<provider>`
+with `{"cap_cents": 500}`. It is always signed, even before the server holds any phone key. A new OK replaces the old one;
 `DELETE /v1/connections/paid/<provider>` withdraws it. Deleting the provider's key keeps your OK.
 
 From the command line, a paired `pisa client` gives the OK with its own device key:

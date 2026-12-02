@@ -24,7 +24,7 @@ alias pisa='docker compose exec worker pisa'
 | `pisa client pair` / `token` / `call` | A developer and testing tool: this machine as a paired device with its own key: pair with a code, print a 1-hour session token, make one REST request (`--sign OP TARGET` signs it with the device key). |
 | `pisa client approve` / `reject <id>`, `pisa client erase <family\|all>` | Decide an approval, signed with the device key when it needs a signature; delete a family of data (or all), signed. |
 | `pisa client paid-ack <provider> <cap_cents>`, `pisa client delete-conversation [--thread conversation:<deviceId>]` | Give the OK of a paid maps or web provider (`google`, `tavily`) and its monthly cap in cents ([Connections](connections.md#the-paid-ok)); delete this client's own conversations (tasks, reminders and Memoria stay). Both signed with the device key. `pisa client new-conversation` starts a new conversation (nothing deleted, no signature). |
-| `pisa phone-keys reset --keep <device id>` | Removes every Face ID key (the PISA app's) and revokes every device but one. |
+| `pisa phone-keys reset --keep <device id>` | Removes every phone key (the pisa app's), revokes every device but one and puts the signing policy back to `device` everywhere; the device kept is told. The recovery when no key can sign any more. |
 | `pisa secrets set <provider>` | Stores a provider's API key, read from a hidden prompt or stdin. |
 | `pisa secrets set-apns`, `set-maps` | Stores the APNs or the Apple Maps `.p8` key, read from stdin ([Places and web search](places-and-web.md#apple-maps)). |
 | `pisa catalog refresh` | Refreshes the models, their prices and the USD→EUR rate now. |

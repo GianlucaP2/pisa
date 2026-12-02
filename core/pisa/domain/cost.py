@@ -25,7 +25,7 @@ def per(spent: Decimal, n: int) -> Decimal | None:
 class Accepted:
     """The week's accepted outcomes, counted from what Pisa records."""
 
-    yes: int  # approvals they said yes to (tap, voice, words, Face ID), done and not undone; never a send
+    yes: int  # approvals they said yes to (tap, voice, words, signed), done and not undone; never a send
     tasks: int  # tasks Pisa made (from an email, their calendar, a bill, Pisa's own proposal), done this week
     drafts: int  # Pisa's email drafts they sent this week
 

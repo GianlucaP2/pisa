@@ -586,7 +586,7 @@ def test_09_no_budget_a_long_research_goes_on_and_a_repeated_call_is_refused(db,
 def test_10_the_safety_ceiling_stops_the_research(db, secrets_key, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     monkeypatch.setattr(research_turn, "CEILING_SECONDS", 0.0)  # as if the ceiling's time had gone by
     turn = research(db, secrets_key, "Un bar?", [("map_search", {"query": "bar"})], "Non ho fatto in tempo.")
-    assert "Pisa's safety ceiling for one turn is reached" in turn.result("map_search")
+    assert "pisa's safety ceiling for one turn is reached" in turn.result("map_search")
     assert "answer now with what is solid" in turn.result("map_search")
     assert turn.world.requests == []
 

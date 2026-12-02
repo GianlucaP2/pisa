@@ -407,7 +407,7 @@ def render(f: Fields) -> str:
     for label, found in (("codes", f.codes), ("times", f.times), ("names", f.names)):
         if found:
             lines.append(f"{label} (as printed): " + "; ".join(found))
-    lines.append(f"summary (Pisa's reader, no tools): {f.summary}" if f.summary else f"summary: {NO_SUMMARY}")
+    lines.append(f"summary (pisa's reader, no tools): {f.summary}" if f.summary else f"summary: {NO_SUMMARY}")
     if f.candidates:  # what the page names that answers their question, each in its own words
         lines.append(f"candidates the page names for the user's question ({len(f.candidates)}):")
         lines += [

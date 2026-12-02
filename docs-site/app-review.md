@@ -42,7 +42,7 @@ and how to set it up; the Review Notes of each submission say whether there is o
 6. **The Review Notes**: the server's address (`https://pisa.example.com`), the 26-character code, how to reach
    the publisher, and the permissions the app asks for and why.
 7. **After the review, reset the review server**: run `pisa pair --review --revoke`, which ends the code and
-   unpairs every device paired with it (and deletes their Face ID keys); then, before any other use, point the
+   unpairs every device paired with it (and deletes their phone keys); then, before any other use, point the
    server at a fresh database (`PISA_DATABASE_URL` at a new, empty one, `pisa migrate`) or take it down. The
    review's database holds what the reviewer typed and said; don't keep using it as anyone's server. One device
    can also be unpaired with `pisa devices revoke <id>` (`pisa devices list` shows them). A server started
@@ -56,7 +56,7 @@ code no longer pairs anything, and ordinary pairing is exactly as usual (a 10-mi
 
 Anyone who has the code can pair with the server while it works, up to its number of devices: that is why the
 server holds invented data only, and why the code ends with `--revoke` once the review is over. A device paired
-with the review code can't pair further devices from the app, register a Face ID key or vouch for another
+with the review code can't pair further devices from the app, register a phone key or vouch for another
 device's key.
 
 ## What the reviewer can try

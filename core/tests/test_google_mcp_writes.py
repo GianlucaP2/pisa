@@ -205,7 +205,12 @@ UNCHECKED_IT = (
 
 
 def draft_reads(fake: FakeMcp) -> list[dict[str, Any]]:
-    return [a for h, t, a in fake.calls if h == GMAIL_HOST and t == "get_draft"]
+    """The read-backs: Google's fields of the draft (`get_draft` PLAIN_TEXT; its files are read apart)."""
+    return [
+        a
+        for h, t, a in fake.calls
+        if h == GMAIL_HOST and t == "get_draft" and a["messageFormat"] == "PLAIN_TEXT"
+    ]
 
 
 def test_the_draft_google_reads_back_reaches_googles_prompt_at_the_first_yes(client, db, fake, auth) -> None:  # type: ignore[no-untyped-def]
@@ -217,7 +222,8 @@ def test_the_draft_google_reads_back_reaches_googles_prompt_at_the_first_yes(cli
     decide(client, auth, review["id"])
     over = approval(client, auth, review["id"])
     assert over["status"] == "expired" and over["result"] == GOOGLE_ASKS["it-IT"], over["result"]
-    assert len(sends(fake)) == 1 and draft_reads(fake)[-1]["messageFormat"] == "PLAIN_TEXT"
+    formats = [a["messageFormat"] for h, t, a in fake.calls if h == GMAIL_HOST and t == "get_draft"]
+    assert len(sends(fake)) == 1 and formats[-2:] == ["PLAIN_TEXT", "RAW"]  # its fields, then its files
     (google,) = pending(client, auth)
     decide(client, auth, google["id"])
     assert approval(client, auth, google["id"])["status"] == "done" and len(fake.sent) == 1
@@ -261,13 +267,11 @@ def test_a_read_back_that_fails_ends_failed_pointing_at_the_draft_never_asking_a
     assert failed["status"] == "failed" and failed["result"] == UNCHECKED_IT.format(url=link)
     assert len(draft_reads(fake)) - before == 2  # one retry, no more
     assert not pending(client, auth) and not sends(fake) and not fake.sent
-    # the user asks again; the draft was changed in Gmail meanwhile: the same end, never a loop
-    turn(client, client.app.state.runtime.actions.send_draft, None, said="mandala")
-    (again,) = pending(client, auth)
-    fake.drafts[draft_id]["body"] = "Ce l'ho io, la porto domenica."
-    decide(client, auth, again["id"])
-    failed = approval(client, auth, again["id"])
-    assert failed["status"] == "failed" and failed["result"] == UNCHECKED_IT.format(url=link)
+    assert failed["end_state"] == "handed_over" and failed["retry_available"] is False
+    # the user asks again: the same act's approval answers (one yes, then act: its latch), handed over to
+    # Gmail; never a second card, never a loop
+    said = turn(client, client.app.state.runtime.actions.send_draft, None, said="mandala")
+    assert UNCHECKED_IT.format(url=link) in said and "Ask nothing" in said
     assert not pending(client, auth) and not sends(fake) and not fake.sent
 
 
@@ -347,6 +351,36 @@ def test_a_package_s_files_go_as_content_and_reach_googles_prompt(client, db, fa
     (card,) = pending(client, auth)
     resume(client, auth, card["id"], signed_approval(client, auth, register(client, auth), card["id"]))
     assert approval(client, auth, card["id"])["result"] == GOOGLE_ASKS["it-IT"] and len(sends(fake)) == 1
+
+
+def test_a_package_with_a_pdf_is_sent_over_mcp_and_the_sent_mail_stores_its_pdf(
+    client, db, fake, auth
+) -> None:  # type: ignore[no-untyped-def]
+    """The user's run end to end, against the documented server: a package with a PDF, the user's yes, the
+    read-back (its files from the draft itself: Google's `get_message` does not serve a draft's message, and
+    the send failed there), Google's prompt answered "allow once", the sent mail synced back with its PDF's
+    metadata stored."""
+    pdf = b"%PDF-1.4 the user's documents"
+    actions = client.app.state.runtime.actions
+    files = [("documenti.pdf", "application/pdf", pdf)]
+    turn(client, actions.draft_package, "claudio@x.example", "Documenti 2026", "Ecco i documenti.", files,
+         said="manda i documenti a claudio@x.example")  # fmt: skip
+    (card,) = pending(client, auth)
+    key = register(client, auth)
+    resume(client, auth, card["id"], signed_approval(client, auth, key, card["id"]))
+    assert approval(client, auth, card["id"])["result"] == GOOGLE_ASKS["it-IT"]
+    assert not [t for h, t, _ in fake.calls if h == GMAIL_HOST and t == "get_message"] and not fake.refused
+    (google,) = pending(client, auth)
+    if google["requires_biometric"]:
+        resume(client, auth, google["id"], signed_approval(client, auth, key, google["id"]))
+    else:
+        decide(client, auth, google["id"])
+    assert approval(client, auth, google["id"])["status"] == "done" and len(fake.sent) == 1
+    (sent,) = [r[0] for r in db.execute("SELECT gmail_message_id FROM pisa_sent_mail").fetchall()]
+    client.portal.call(sync_gmail, client.app.state.runtime.pool, client.app.state.runtime.google)
+    assert db.execute("SELECT email_id, part_id, filename, mime FROM email_attachments").fetchall() == [
+        (sent, "1", "documenti.pdf", "application/pdf")
+    ]
 
 
 def test_the_fake_refuses_what_googles_draft_schema_refuses() -> None:

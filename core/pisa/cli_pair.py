@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 
 from pisa.domain import erase as erase_rules
-from pisa.domain import guide
+from pisa.domain import guide, locale
 from pisa.domain import pairing as rules
 from pisa.domain.errors import PisaError
 from pisa.settings import Settings
@@ -121,7 +121,8 @@ async def pair_flow(
         say("compare", sas=guide.sas_shown(request.sas))
         say("later")
         return 0
-    device_id = await pairing.decide(conn, request.pairing_id, confirm)
+    told = (locale.TAGS[settings.language], settings.timezone)  # a signer's key is told to every device
+    device_id = await pairing.decide(conn, request.pairing_id, confirm, told=told)
     if device_id is None:
         if yes_sas is None:
             say("refused")
@@ -181,14 +182,17 @@ async def review_flow(
     return 0
 
 
-async def answer_waiting(conn: Any, sas: str, confirm: bool, *, lang: str) -> int:
+async def answer_waiting(
+    conn: Any, sas: str, confirm: bool, *, lang: str, timezone: str | None = None
+) -> int:
     """`pisa pair --confirm <digits>` / `--refuse <digits>`: the waiting request whose SAS these are."""
     from pisa.services import pairing
 
     digits = "".join(c for c in sas if c.isdigit())
     for request in await pairing.waiting(conn):
         if request.sas == digits:
-            device_id = await pairing.decide(conn, request.pairing_id, confirm)
+            told = None if timezone is None else (locale.TAGS[locale.short(lang)], timezone)
+            device_id = await pairing.decide(conn, request.pairing_id, confirm, told=told)
             if device_id is None:
                 print(guide.pair_text("refused", lang))
                 return 0
@@ -212,7 +216,11 @@ def cmd_pair(args: argparse.Namespace, settings: Settings) -> int:
                 )
             if args.confirm or args.refuse:
                 return await answer_waiting(
-                    conn, args.confirm or args.refuse, bool(args.confirm), lang=settings.language
+                    conn,
+                    args.confirm or args.refuse,
+                    bool(args.confirm),
+                    lang=settings.language,
+                    timezone=settings.timezone,
                 )
             if not args.name:
                 print(guide.pair_text("need_name", settings.language), file=sys.stderr)

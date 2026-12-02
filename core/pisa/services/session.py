@@ -336,6 +336,7 @@ class DeviceSession:
         self.negotiated = negotiated
         # the only `pisa.*` events it sends (RunWriter); None when no hello negotiated them (HTTP): all go
         live.extensions = None if negotiated.extensions is None else frozenset(negotiated.extensions)
+        live.catalogs = frozenset(negotiated.catalogs)
         self.session_id = live.session_id
         # the voice formats Pisa's speaker may stream to it (none: the device speaks the text itself)
         self.audio_formats = frozenset(negotiated.audio_formats)
@@ -478,6 +479,18 @@ class DeviceSession:
         return utterance.source != "typed" and self_rules.own_echo(
             utterance.text, [*self._pisa_lines, *saying], now, bare=_bare_yes_or_no
         )
+
+    def said_by_pisa(self, utterance: Utterance) -> bool:
+        """A spoken bare yes or no that is in a line Pisa said and whose echo can still come back
+        (`self.said_by_pisa`): it may be Pisa's own word, so it answers no approval. Never a typed one."""
+        if utterance.source == "typed":
+            return False
+        now = time.monotonic()
+        lines = [
+            *self._pisa_saying.values(),
+            *(line.text for line in self_rules.recent(self._pisa_lines, now)),
+        ]
+        return self_rules.said_by_pisa(utterance.text, lines, bare=_bare_yes_or_no)
 
     def talking(self) -> "TalkRun | None":
         """This device's open talk, if any (its talker is then Pisa's only voice)."""
@@ -924,6 +937,8 @@ class DeviceSession:
                         heard=utterance.voice,  # the phone's observables, this turn only
                         origin=origin,  # "drawing" for a tap in a drawing (read-only)
                         senders=self.turn_senders(utterance.id),
+                        # Pisa's own word heard back is never the user's yes to an approval
+                        yes_by_code=not self.said_by_pisa(utterance),
                     )
                 except asyncio.CancelledError:
                     cancelled = True
@@ -1170,6 +1185,13 @@ class DeviceSession:
                 )
             )
 
+        async def send_pixels(summary: str, runs: list[dict[str, int]]) -> bool:
+            if self.closed or not self.live.attached:
+                return False
+            surface_id = f"pixel-matrix:{new_id()}"
+            content = a2ui.pixel_matrix_content(surface_id, summary, runs)
+            return self._in_turn(lambda w: w.surface(surface_id, content))
+
         async def send_understood(body: dict[str, Any]) -> bool:
             """What Pisa understood, before the answer (only when something changed or Pisa asks)."""
             return await send(
@@ -1197,6 +1219,7 @@ class DeviceSession:
         senders: dict[str, Any] = {
             "card": send_card, "places_card": send_places, "sources_card": send_sources,
             "weather_card": send_weather if a2ui.CATALOG_V2_ID in self.negotiated.catalogs else None,
+            "pixels": send_pixels if a2ui.CATALOG_V3_ID in self.negotiated.catalogs else None,
             "directions": send_directions, "compose": send_compose, "call_phone": send_call,
             "understood": send_understood, "device": self.screen,
         }  # fmt: skip
@@ -1367,7 +1390,9 @@ class DeviceSession:
 
     async def approval_state(self, state: dict[str, Any]) -> bool:
         """An approval decided or closed elsewhere: `pisa.approval.state` in a short run on its thread, so the
-        app drops the interrupt it holds. Not for the decision this session is resuming (its run says it)."""
+        app drops the interrupt it holds; how its action ended, and a yes that needs a signature now. Not for
+        the decision this session is resuming, nor its end (its run says it: `pisa.action_done` or
+        `action_failed`, and `GET /v1/approvals/{id}` its Retry)."""
         if self.closed or _resuming.get() == (id(self), str(state["approval_id"]).lower()):
             return False
         if not self.live.grants("pisa.approval.state"):
@@ -1409,6 +1434,8 @@ class DeviceSession:
         except PisaError as err:
             if err.code in approval_runs.ERROR_CODES:
                 writer.error(err.message, err.code)
+            elif err.code in approval_runs.SIGNATURE_CODES:  # contract 2.8: a signature the policy refused
+                writer.error(err.message, "biometric_required")
             else:
                 code = "invalid_frame" if err.code == "validation_failed" else "internal"
                 self._resume_failed(writer, code, err.message, err.retryable)
@@ -2012,7 +2039,7 @@ class DeviceSession:
     async def _sheet_action(self, sheet_id: str, action_id: str, run_id: str | None = None) -> None:
         """A ritual sheet's button (as `POST /v1/sheets/{id}/actions/{a}`): what Pisa says, in a short run."""
         try:
-            said = await self.runtime.rituals.act(sheet_id, action_id, "tap")
+            said = await self.runtime.rituals.act(sheet_id, action_id, "tap", device=self.device.id)
         except PisaError as err:
             refused = err
             self._once(self.thread, lambda w: w.error(refused.message, refused.code), run_id)

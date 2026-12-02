@@ -57,6 +57,7 @@ def test_error_message_is_a_sentence(where: str, expr: ast.expr) -> None:
     if end is not None:
         assert end.rstrip().endswith((".", "?", "!")), f"{where}: message must end with a full stop"
     if start:
-        assert start[0].isupper() or start[0].isdigit() or start[0] in "'\"`", (
+        # the brand is lowercase ("pisa can't…"), the one lowercase start a sentence may have
+        assert start[0].isupper() or start[0].isdigit() or start[0] in "'\"`" or start.startswith("pisa"), (
             f"{where}: start with a capital"
         )

@@ -442,7 +442,7 @@ class Recognition(_Strict):
 
 
 class Slots(_Strict):
-    """Read-only availability (booking stays an approval with Face ID; a slot is never a button)."""
+    """Read-only availability (booking stays an approval with a signed yes; a slot is never a button)."""
 
     day: Annotated[str, StringConstraints(pattern=_DAY)]
     times: Annotated[

@@ -20,7 +20,7 @@ def add_memory_tools(agent: Agent[None, str], memory: Memory, held: ProfileTurn)
     async def recall(
         cue: str, day_from: str | None = None, day_to: str | None = None, look_harder: bool = False
     ) -> str:
-        """Pisa's memory of their days (ricordi): where they were, with whom, what they did or said, on a past
+        """pisa's memory of their days (ricordi): where they were, with whom, what they did or said, on a past
         day. Only for their own question about their past.
 
         Args:
@@ -35,7 +35,7 @@ def add_memory_tools(agent: Agent[None, str], memory: Memory, held: ProfileTurn)
         )  # fmt: skip
         if found["answer"] == "refused":
             return (
-                "Not now: Pisa's memory answers only their own question about their past. Answer without it."
+                "Not now: pisa's memory answers only their own question about their past. Answer without it."
             )
         rule = (
             "Say the `say` line as it is and add nothing about that time: nothing else is known."
@@ -43,6 +43,6 @@ def add_memory_tools(agent: Agent[None, str], memory: Memory, held: ProfileTurn)
             else "Retell only these lines; nothing else about that time is known."
         )
         block = data_block(
-            "memory", "\n".join(told_lines(found)), what="Pisa's own memory of their days, no outside text"
+            "memory", "\n".join(told_lines(found)), what="pisa's own memory of their days, no outside text"
         )
         return f"{block.render()}\n{rule}"

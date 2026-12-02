@@ -75,7 +75,11 @@ async def get_sheet(sheet_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[st
 
 
 @router.post("/sheets/{sheet_id}/actions/{action_id}", response_model=schemas.SheetActionDone)
-async def sheet_action(sheet_id: str, action_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+async def sheet_action(
+    sheet_id: str, action_id: str, device: DeviceDep, runtime: RuntimeDep
+) -> dict[str, Any]:
     """A button on a ritual's sheet, the user's own tap: the Ghost Run's yes or no, an Undo.
-    404 `not_found` for an unknown button; 409 `approval_decided` for a question already answered or over."""
-    return {"said": await runtime.rituals.act(sheet_id, action_id, "tap")}
+    404 `not_found` for an unknown button; 409 `approval_decided` for a question already answered or over;
+    403 `signature_kind_required` for an Undo Google tells the attendees about, from a device that holds no
+    key of the kind the signing policy asks for `send` (contract 2.8)."""
+    return {"said": await runtime.rituals.act(sheet_id, action_id, "tap", device=device.id)}

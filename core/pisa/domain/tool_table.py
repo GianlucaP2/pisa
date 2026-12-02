@@ -149,6 +149,7 @@ ROWS: tuple[Tool, ...] = (
     Tool("show_item", "read", tier="always", shows=True, origins=("chat",), output=TEXT),
     Tool("show_map_of_life", "read", own=True, when="has_rows:explore", output=TEXT),
     Tool("show_note", "read", own=True, tier="always", shows=True, tap_ok=True, origins=("chat",), output=TEXT),
+    Tool("show_pixels", "read", own=True, tier="voice", shows=True, reads_nothing=True, tap_ok=True, origins=("chat",), output=TEXT),
     Tool("show_place", "read", tier="always", shows=True, origins=("chat",), output=TEXT),
     Tool("show_places", "read", tier="always", shows=True, origins=("chat",), output=TEXT),
     Tool("show_plan", "read", own=True, tier="always", shows=True, origins=("chat",), output=TEXT),

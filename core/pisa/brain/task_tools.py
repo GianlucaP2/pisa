@@ -240,7 +240,7 @@ def add_task_control_tools(
         """Change many open tasks at once ("togli tutti i task scaduti", "segna fatti quelli di Amazon",
         "cancella tutto"), or undo the last such change (action undo). Items they named one by one ("latte,
         pane e uova presi"): action done, filter named, their titles: done at once. A group: first call
-        without confirm_count: Pisa
+        without confirm_count: pisa
         gets the count; say it and ask once ("Sono 23: li tolgo tutti?"). On the user's yes, call again with
         the same filter and confirm_count = that count. One Undo restores the whole set for 24 hours.
 
@@ -306,7 +306,7 @@ def add_task_control_tools(
         preview = _previews.get("bulk")
         if preview is None or preview.key != key or data.now() - preview.at > PREVIEW_TTL:
             return (
-                "Not changed: Pisa hasn't said this count. Call tasks_bulk without "
+                "Not changed: pisa hasn't said this count. Call tasks_bulk without "
                 "confirm_count and ask once."
             )
         if preview.turn is decisions.turn():
@@ -378,8 +378,8 @@ def add_task_control_tools(
     @tool(agent, "proposal", lists=("read",), output=TEXT)
     @purposeful()
     async def plan_task(task_ref: str) -> str:
-        """Fit an open task into today's plan at a time Pisa picks, ONLY when the user asks ("mettilo oggi
-        quando posso", "trovami un momento per…"). Pisa never times a task by itself: tasks stay in the
+        """Fit an open task into today's plan at a time pisa picks, ONLY when the user asks ("mettilo oggi
+        quando posso", "trovami un momento per…"). pisa never times a task by itself: tasks stay in the
         pool; when the user is free you may only suggest one.
 
         Args:
@@ -400,7 +400,7 @@ def add_task_control_tools(
     @tool(agent, "own_write", changes=("note",), lists=("read",), output=RESULT)
     @purposeful()
     async def set_task_deadline(task_ref: str, deadline: str, why: str) -> str:
-        """Set the deadline Pisa found for an open task: an exhibition's last day from the page you read,
+        """Set the deadline pisa found for an open task: an exhibition's last day from the page you read,
         a renewal date from the emails (set it a few days before), the user's own words. Code records where
         it came from. A deadline, never a time to do it: the task stays in the pool.
 
@@ -542,14 +542,14 @@ def add_task_control_tools(
             task_ref: the user's words for the task.
             place: a place name or address, as the user said it; null to clear it.
         """
-        lead = "Place saved; Pisa finds it on the map." if place else "Place cleared."
+        lead = "Place saved; pisa finds it on the map." if place else "Place cleared."
         return await change(task_ref, {"place_text": place}, lead)
 
     @tool(agent, "own_write", changes=("note",), lists=("read",), output=RESULT)
     @purposeful()
     async def set_task_country(task_ref: str, country: str | None) -> str:
         """Bind an open task to the one country where it can be done ("questo solo in Italia", "da fare
-        quando torno a New York"), or free it (null: "si può fare ovunque"). On landing Pisa lists them;
+        quando torno a New York"), or free it (null: "si può fare ovunque"). On landing pisa lists them;
         before leaving they go in the checklist.
 
         Args:

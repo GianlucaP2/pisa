@@ -2,7 +2,8 @@
 words, the year, the email's text, the two summaries Pisa writes (the residency count, the vault), the caps.
 
 RAIL: Pisa lists what it holds and drafts **one** email to the accountant they name, with the attachments; it
-is sent only through the approval path (the card, with Face ID: documents leave with it). The draft stays a
+is sent only through the approval path (the card, with a signed yes: documents leave with it). The draft
+stays a
 draft. Pisa informs and never advises: the residency count says "è un conteggio, non una consulenza".
 """
 

@@ -59,11 +59,20 @@ def _offer_and_pair(client: Any, token: str, key: Any, signer_id: str, name: str
 
 
 def _vouch(
-    client: Any, voucher_token: str, voucher_key: Any, signer_key_id: str, for_token: str, key_id: str
+    client: Any,
+    voucher_token: str,
+    voucher_key: Any,
+    signer_key_id: str,
+    for_token: str,
+    key_id: str,
+    kind: str = "device",
 ) -> Any:
+    """Contract 2.8: the new device asks the `add_key` challenge (it names that device and the kind), the
+    voucher signs it."""
+    assert voucher_token
     private, public = new_key()
-    made = challenge(client, auth(voucher_token), action="add_key", key_id=key_id, public_key=public)
-    body = {"key_id": key_id, "public_key": public, "nonce": made["nonce"],
+    made = challenge(client, auth(for_token), action="add_key", key_id=key_id, public_key=public, kind=kind)
+    body = {"key_id": key_id, "public_key": public, "nonce": made["nonce"], "kind": kind,
             "signature": sign(voucher_key, made["canonical"]), "signer_key_id": signer_key_id}  # fmt: skip
     return client.post("/v1/phone/keys", headers=auth(for_token), json=body), private
 
@@ -161,7 +170,7 @@ def test_m5_1_revoking_the_voucher_revokes_what_it_vouched_for(client: Any, db: 
 def test_m5_1_a_face_id_key_s_vouch_is_still_a_face_id_key(client: Any, db: psycopg.Connection) -> None:
     iphone_id, iphone_token, face = _owner_with_face_id(client, db)
     _, new_token, _ = pair_v2_key(db, "New iPhone", "ios")
-    answer, _ = _vouch(client, iphone_token, face, "face", new_token, "face-new")
+    answer, _ = _vouch(client, iphone_token, face, "face", new_token, "face-new", "biometric")
     assert answer.status_code == 201, answer.text
     stored = db.execute("SELECT kind, vouched_by::text FROM phone_keys WHERE key_id = 'face-new'").fetchone()
     assert stored == ("biometric", iphone_id)
@@ -218,10 +227,10 @@ def test_info_3_a_watch_turns_on_no_skill() -> None:
     from pisa.services import phone_keys
 
     watch = uuid.uuid4()
-    face = phone_keys._Key(b"", phone_keys.BIOMETRIC, watch, "watchos")  # pyright: ignore[reportPrivateUsage]
+    face = phone_keys._Key(b"", "biometric", watch, "watchos")  # pyright: ignore[reportPrivateUsage]
     assert "skill" in phone_keys.WATCH_REFUSED
     assert phone_keys._refusal(face, "skill", watch, "watchos") == "a watch only rejects"  # pyright: ignore[reportPrivateUsage]
-    phone = phone_keys._Key(b"", phone_keys.BIOMETRIC, watch, "ios")  # pyright: ignore[reportPrivateUsage]
+    phone = phone_keys._Key(b"", "biometric", watch, "ios")  # pyright: ignore[reportPrivateUsage]
     assert phone_keys._refusal(phone, "skill", watch, "ios") is None  # pyright: ignore[reportPrivateUsage]
 
 

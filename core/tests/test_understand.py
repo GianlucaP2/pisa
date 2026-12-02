@@ -131,7 +131,7 @@ def test_the_model_decides_only_doubts_and_says_so() -> None:
     assert asked == [("giust", "Joost")]  # the grey zone: only the model may change it
     assert r.meant == "chiama Joost" and r.corrections[0].via == "model"
     note = rules.marked(r, "chiama giust", "it-IT")
-    assert note.startswith("chiama Joost\n\n[Pisa's understanding")
+    assert note.startswith("chiama Joost\n\n[pisa's understanding")
     assert "As recognised: «chiama giust»" in note
     assert "Say Joost by name in your answer" in note
     assert u("chiama giust").meant == "chiama giust"  # no model: nothing changes

@@ -76,7 +76,7 @@ def test_phone_rejects(case: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize("case", VECTORS["verifier"], ids=lambda c: c["name"])
 def test_verifier(case: dict[str, Any]) -> None:
-    v = ApprovalVerifier(verify_vector, lambda: case["now"])
+    v = ApprovalVerifier(verify_vector, lambda: case["now"], policy=case["policy"])
     v.used_nonces.update(case["usedNonces"])
     got = [
         v.check(
@@ -117,6 +117,8 @@ def test_the_swift_fixture_s_interrupt_and_canonical_are_ours() -> None:
         kind=meta["kind"],
         digest_hex=meta["digest"],
         recipients_count=meta["recipientsCount"],
+        policy=SWIFT["policy"],
+        floor=SWIFT["floor"],
         nonce=SWIFT["nonce"],
         expires_at=SWIFT["expiresAt"],
     )
@@ -166,18 +168,25 @@ def make(now: str = "2026-11-18T10:00:00Z") -> ApprovalVerifier:
     return ApprovalVerifier(verify, lambda: now)
 
 
-def challenge(nonce: str = "bm9uY2UtMQ==") -> dict[str, str]:
-    return {"nonce": nonce, "expires_at": "2026-11-18T10:05:00Z", "device": DEVICE}
+def challenge(nonce: str = "bm9uY2UtMQ==") -> dict[str, Any]:
+    return {
+        "nonce": nonce,
+        "expires_at": "2026-11-18T10:05:00Z",
+        "device": DEVICE,
+        "policy": 1,
+        "floor": "presence",
+    }
 
 
 def signed_payload(
-    row: dict[str, Any] = ROW, ch: dict[str, str] | None = None, interrupt: str = "int-1"
+    row: dict[str, Any] = ROW, ch: dict[str, Any] | None = None, interrupt: str = "int-1"
 ) -> tuple[dict[str, Any], str]:
     ch = ch or challenge()
     dg = digest(row["kind"], row["payload"], row["recipients"])
     text = canonical(server=SERVER, device=DEVICE, approval_id=row["approval_id"], interrupt_id=interrupt,
                      decision="approve", kind=row["kind"], digest_hex=dg, recipients_count=1,
-                     nonce=ch["nonce"], expires_at=ch["expires_at"])  # fmt: skip
+                     policy=ch["policy"], floor=ch["floor"], nonce=ch["nonce"],
+                     expires_at=ch["expires_at"])  # fmt: skip
     payload = {"decision": "approve", "auth": "biometric", "digest": dg, "nonce": ch["nonce"]}
     return payload | {"signature": sign(text), "keyId": "phone-key-1"}, text
 

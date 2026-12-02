@@ -368,11 +368,11 @@ def test_the_breakfast_is_researched_shown_whole_and_said_short(db, secrets_key,
 def test_typed_and_spoken_turns_say_which_they_are(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     typed = talk(db, secrets_key, [("che ore sono?", [], "Le 8.")], spoken=False).turns[0]
     voice = talk(db, secrets_key, [("che ore sono?", [], "Le 8.")], spoken=True).turns[0]
-    assert "Pisa's body now: typed" in typed.requests[0]["instructions"]
-    assert "Pisa's body now: typed" not in voice.requests[0]["instructions"]
+    assert "pisa's body now: typed" in typed.requests[0]["instructions"]
+    assert "pisa's body now: typed" not in voice.requests[0]["instructions"]
 
 
-# --- 8: a deeper question is answered from what Pisa found -------------------------------------------------
+# --- 8: a deeper question is answered from what pisa found -------------------------------------------------
 
 
 def test_a_follow_up_is_answered_from_the_kept_findings_without_a_new_search(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
@@ -389,8 +389,8 @@ def test_a_follow_up_is_answered_from_the_kept_findings_without_a_new_search(db,
     assert not {"map_search", "web_search", "read_page", "place_details"} & {n for n, _ in follow.returns}
     [(_, kept)] = [(n, x) for n, x in follow.returns if n == "my_findings"]
     assert re.search(r"<findings-[0-9a-f]{16}>", kept)  # outside text: a data block
-    assert "cited by guidacolazioni.example.it" in kept and "Pisa's pick" in kept
-    assert "pro: cornetti sfogliati a mano" in kept and "why Pisa picked it" in kept
+    assert "cited by guidacolazioni.example.it" in kept and "pisa's pick" in kept
+    assert "pro: cornetti sfogliati a mano" in kept and "why pisa picked it" in kept
 
 
 # --- 4: the query-focused reader --------------------------------------------------------------------------
@@ -616,7 +616,7 @@ def test_a_narrow_follow_up_search_never_overwrites_the_deep_findings(db, secret
         ("Quali guide citano il Forno Antico?", [[("my_findings", {})]], "La guida delle colazioni."),
     ])  # fmt: skip
     [(_, kept)] = [(n, x) for n, x in talked.turns[2].returns if n == "my_findings"]
-    assert "cited by guidacolazioni.example.it" in kept and "Pisa's pick" in kept
+    assert "cited by guidacolazioni.example.it" in kept and "pisa's pick" in kept
 
 
 def test_a_model_that_repeats_one_call_is_stopped_and_answers_itself(db, secrets_key, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -712,7 +712,7 @@ def test_reading_the_kept_findings_taints_the_turn(db, secrets_key) -> None:  # 
         ("Perché il Forno? Comunque mi piacciono i cornetti sfogliati", [[("my_findings", {})], [remember]], "Ok."),
     ])  # fmt: skip
     [(_, said)] = [(n, x) for n, x in talked.turns[1].returns if n == "remember_about_me"]
-    assert "Pisa asks first" in said and "Vuoi che mi ricordi" in said  # held for their yes, never written
+    assert "pisa asks first" in said and "Vuoi che mi ricordi" in said  # held for their yes, never written
 
 
 def test_findings_blocks_are_outside_text() -> None:

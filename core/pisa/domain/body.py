@@ -81,12 +81,12 @@ def body_line(presence: Presence | None, budget_left_eur: Decimal | None, *, typ
             parts.append("phone=in front (the user can see the screen)")
         else:
             away = "phone=not in front" + (" (locked)" if locked else "")
-            parts.append(away + ": they hear Pisa, they don't see the screen")
+            parts.append(away + ": they hear pisa, they don't see the screen")
         worn = state.get("glasses_worn", presence.glasses == "on" if presence.glasses else None)
         parts.append("glasses=" + ("on" if worn else "off" if worn is False else "unknown"))
     if budget_left_eur is not None:
         parts.append(f"budget left today: €{max(budget_left_eur, Decimal(0)):.2f}")
-    return "\nPisa's body now: " + " · ".join(parts)
+    return "\npisa's body now: " + " · ".join(parts)
 
 
 @dataclass(frozen=True)
@@ -106,7 +106,7 @@ def threads_block(threads: Threads, tz: Any) -> str:
         for tool, at in threads.shown
     ]
     if threads.later:
-        lines.append(f"{threads.later} thing(s) of Pisa's to say at the next pause")
+        lines.append(f"{threads.later} thing(s) of pisa's to say at the next pause")
     if not lines:
         return ""
-    return "\nPisa's open threads (Pisa's own state, newest first): " + "; ".join(lines[:THREADS_MAX]) + "."
+    return "\npisa's open threads (pisa's own state, newest first): " + "; ".join(lines[:THREADS_MAX]) + "."

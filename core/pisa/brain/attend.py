@@ -41,7 +41,7 @@ class AttendDecision(BaseModel):
     decision: Literal["now", "breakpoint", "at", "fold_next", "show_silently", "drop"]
     at: str | None = Field(default=None, description="HH:MM, only when decision is at.")
     channel: Literal["voice", "phone_banner", "phone_object", "voice_and_phone"]
-    text: str = Field(max_length=300, description="What Pisa says: at most 25 words, the user's language.")
+    text: str = Field(max_length=300, description="What pisa says: at most 25 words, the user's language.")
     purpose: str = Field(max_length=120, description="Why now, or why not: one line.")
 
 
@@ -55,17 +55,17 @@ _DECIDE_TEMPLATE = """\
 Now you decide what to say unasked. The senses found the candidates below; for each (or for several said
 together) decide:
 - now: at once (only what can't wait: leaving now, an event about to start).
-- breakpoint: at the next pause (not while the user talks to Pisa or is in a meeting).
+- breakpoint: at the next pause (not while the user talks to pisa or is in a meeting).
 - at: at a time (HH:MM) when it will matter more (before the deadline, if it has one).
-- fold_next: bring it up the next time the user talks to Pisa.
+- fold_next: bring it up the next time the user talks to pisa.
 - show_silently: on the phone, no voice.
 - drop: not worth saying.
-Channel: voice, phone_banner, phone_object (a card), voice_and_phone. Text: what Pisa says, at most 25 words,
+Channel: voice, phone_banner, phone_object (a card), voice_and_phone. Text: what pisa says, at most 25 words,
 in the user's language, {informal}; several candidates may go in one sentence ({merged}). Keep every
 time and number. Purpose: one line, why now or why not.
 Prefer fewer interruptions: merge what can go together, fold what can wait, drop what the user wouldn't miss.
 The user's past outcomes show what they welcomed (answered) and what they didn't (dismissed, later, ignored).
-Pisa's code holds the rails whatever you say: a floor always goes before its deadline; quiet hours, meetings
+pisa's code holds the rails whatever you say: a floor always goes before its deadline; quiet hours, meetings
 and the unprompted voice rate hold."""
 
 
@@ -95,7 +95,7 @@ def prompt(candidates: Sequence[rules.Candidate], moment: Moment) -> tuple[str, 
     ids = {f"c{n}": c.id for n, c in enumerate(candidates, 1)}
     lines = [
         f"Now: {moment.now.astimezone(tz):%a %H:%M}. Language: {moment.lang}.",
-        f"Pisa's body now: {moment.body.strip() or 'unknown'}",
+        f"pisa's body now: {moment.body.strip() or 'unknown'}",
     ]
     if moment.doing:
         # the plan item's title is data (it may be an invite's or an email's), never a line
@@ -122,11 +122,11 @@ def prompt(candidates: Sequence[rules.Candidate], moment: Moment) -> tuple[str, 
         line = " ".join(facts) + f": {c.text}"
         (outside if c.outside else own).append(line)
     if own:
-        block = data_block("attend", "\n".join(own), what="what Pisa's senses found, Pisa's own words")
+        block = data_block("attend", "\n".join(own), what="what pisa's senses found, pisa's own words")
         lines += [block.rule, block.text]
     if outside:
         block = data_block(
-            "email", "\n".join(outside), what="what emails ask, in Pisa's words from the email"
+            "email", "\n".join(outside), what="what emails ask, in pisa's words from the email"
         )
         lines += [block.rule, block.text]
     return "\n".join(lines) + "\n" + moment.profile, ids

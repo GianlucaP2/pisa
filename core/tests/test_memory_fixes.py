@@ -183,7 +183,7 @@ def test_the_undo_of_a_retirement_restores_the_taps(client, db, clock) -> None: 
     assert states[gone] == "retired"
     (batch,) = db.execute("SELECT id FROM profile_retirements").fetchone()
     clock.now = datetime.now(UTC)
-    _call(client, client.app.state.runtime.autopilot.ledger.undo, f"profile:{batch}")
+    _call(client, client.app.state.runtime.autopilot.ledger.undo, f"profile:{batch}", device=None)
     assert db.execute(
         "SELECT signal, value FROM profile_evidence WHERE subject_key = %s", (f"place:{tapped}",)
     ).fetchone() == ("S3", None)

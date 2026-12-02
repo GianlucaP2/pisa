@@ -378,7 +378,8 @@ def test_a_tap_decides_only_this_device_s_waiting_approval_and_never_one_that_ne
             "calendar_cancel",
             "Cancello la riunione",
             ["lunedì 10:00"],
-            {"title": "Riunione"},
+            # each its own act (the same act asked again is its card: one yes, then act)
+            {"title": "Riunione", "event_id": str(uuid.uuid4())},
             requires_biometric=biometric,
             device_id=device,
         )

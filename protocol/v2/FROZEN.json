@@ -3,9 +3,9 @@
   "frozenOn": "2026-11-18",
   "files": {
     "schema/pisa-contract-2.schema.json": {
-      "contract": "2.7",
+      "contract": "2.8",
       "id": "urn:pisa:contract:2:extensions",
-      "sha256": "9f7025110f85a91d5b48a944f29fd133231506a46b5dd3e424680fbd05147b0f"
+      "sha256": "e8db1bc90f4cb317c53e5adde418b12f5dd4b9e4785d9511398562d23590df5a"
     },
     "catalog/pisa-core.catalog.v1.json": {
       "catalogId": "urn:pisa:a2ui:catalog:core:1",
@@ -104,6 +104,16 @@
       "file": "schema/pisa-contract-2.schema.json",
       "sha256": "c5139c069fb694b17bf1e581cf4255e3bd0705a67ddfbf6d9ff7ba99c93c35c0",
       "why": "contract 2.6, superseded by the minor 2.7 (additive): the version only; the minor adds the task-proposals routes, conversation.budget_guard and the signed ops voice_budget_guard and ai_caps_raise, which the REST delta and the OpenAPI carry, 29 Nov"
+    },
+    {
+      "file": "schema/pisa-contract-2.schema.json",
+      "sha256": "9f7025110f85a91d5b48a944f29fd133231506a46b5dd3e424680fbd05147b0f",
+      "why": "contract 2.7, superseded by the minor 2.8 (additive): the approval interrupt's metadata.pisa gains optional draftRef and gmailUrl (an email approval's draft), 1 Dec"
+    },
+    {
+      "file": "schema/pisa-contract-2.schema.json",
+      "sha256": "66f054f12f6e20c498e5b8fb5744b25c97d13076a0b3d2b8a4f869c4f373cd27",
+      "why": "contract 2.8 before one yes, then act (B1, B2 and B3 merged), superseded within 2.8 (additive, before its release): pisa.approval.state gains the states handed_over and signature_needed and the optional failureCode, retry and required, 1 Dec"
     }
   ]
 }

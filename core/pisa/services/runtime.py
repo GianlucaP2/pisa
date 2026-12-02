@@ -78,7 +78,7 @@ from pisa.services.offers import OfferFacts
 from pisa.services.owner import provide
 from pisa.services.owner_loop import OwnerLoop
 from pisa.services.people import PeopleService
-from pisa.services.phone_keys import PhoneKeys
+from pisa.services.phone_keys import PhoneKeys, attest_config
 from pisa.services.phone_notify import Reach
 from pisa.services.place_assistant import PlaceAssistantData
 from pisa.services.place_notes import PlaceNotesService
@@ -352,7 +352,7 @@ class Runtime:
         )  # fmt: skip
         # parts others read before the autopilot is built: the approvals read the autonomy level,
         # the trips a document's country, the views the week's report
-        phone_keys = PhoneKeys(pool, owner=owner, clock=clock)
+        phone_keys = PhoneKeys(pool, owner=owner, clock=clock, attest=attest_config(settings))
         autonomy = AutonomyService(pool, phone_keys, owner=owner, clock=clock)
         vault = VaultService(pool, owner=owner, clock=clock)
         owner_loop = OwnerLoop(pool, owner=owner, clock=clock)
@@ -528,7 +528,7 @@ class Runtime:
             return google.task_file(email_id, part_id)
 
         # the autopilot: the ledger, stop everything, the vault and the bills, earned autonomy, the accountant
-        # package (one draft, sent only from the card with Face ID); the ledger's Sunday line: what Pisa
+        # package (one draft, sent only from the card with a signed yes); the ledger's Sunday line: what Pisa
         # took back of their profile, restorable
         autopilot = AutopilotService(
             pool, ServiceUndoers(approvals, done, tasks_bulk, tasks), views, owner=owner, clock=clock,

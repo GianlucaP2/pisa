@@ -179,8 +179,16 @@ def test_phone_keys_reset_keeps_one_device_and_revokes_the_rest(  # type: ignore
         main(["phone-keys", "reset"])  # --keep is required
     assert main(["phone-keys", "reset", "--keep", ipad]) == 2, seen  # not an iPhone
     assert db.execute("SELECT count(*) FROM phone_keys").fetchone() == (1,)
+    db.execute("UPDATE signing_policy SET minimum = 'presence', version = 7")  # contract 2.8: a raised policy
     assert main(["phone-keys", "reset", "--keep", phone]) == 0
     assert db.execute("SELECT count(*) FROM phone_keys").fetchone() == (0,)
+    # no key left: the policy goes back to a headless server's, so nothing is locked
+    policy = db.execute("SELECT minimum, version, floors FROM signing_policy").fetchone()
+    assert policy is not None and policy[:2] == ("device", 8) and set(policy[2].values()) == {"device"}
+    assert "signing policy is back to device keys" in capsys.readouterr().out
+    # the kept iPhone is told (every device that remains), in the server's language
+    told = [t for (t,) in db.execute("SELECT text FROM notifications WHERE device_id IS NULL").fetchall()]
+    assert len(told) == 1 and "pisa phone-keys reset" in told[0] and phone in told[0], told
     live = db.execute("SELECT id::text FROM devices WHERE revoked_at IS NULL").fetchall()
     assert live == [(phone,)]
 
@@ -382,7 +390,7 @@ def test_a_device_target_is_one_line_and_a_device_id_lowercase() -> None:
 
     subject = device_subject("pairing_offer", "iPad\nop=revoke_device")
     assert "\n" not in subject["target"]
-    assert canonical("device", subject, "n", "e").count("\nop=") == 1
+    assert canonical("device", subject, "n", "e", 1, "device").count("\nop=") == 1
     assert device_subject("revoke_device", "6A1D0C3E-9B2F")["target"] == "6a1d0c3e-9b2f"
 
 

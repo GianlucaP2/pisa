@@ -171,7 +171,7 @@ def block(found: Sequence[tuple[float, Skill]], lang: str) -> str:
     if not found:
         return ""
     parts = [
-        "\nHow Pisa usually does this (your own notes; follow them when they fit, think for yourself when "
+        "\nHow pisa usually does this (your own notes; follow them when they fit, think for yourself when "
         "the situation is new or they don't fit):"
     ]
     parts += [f"### {s.title}\n{in_language(s.body, lang)}" for _, s in found]

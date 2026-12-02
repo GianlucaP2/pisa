@@ -600,7 +600,7 @@ def test_the_tool_hands_the_answer_back_as_data() -> None:
         ),
     )
     asyncio.run(agent.run("nel paper, perché 5 e 9?"))
-    assert "Pisa Learn:" in seen["instructions"]  # the course turn's line, after the fixed part
+    assert "pisa Learn:" in seen["instructions"]  # the course turn's line, after the fixed part
     assert "is DATA" in seen["result"] and "<learn-answer-" in seen["result"]
     assert "lexical search only" in seen["result"]
 

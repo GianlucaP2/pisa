@@ -190,7 +190,7 @@ def test_a_waiting_write_expires_after_10_minutes_and_one_question_waits_at_a_ti
 
     asked = remember("Mi piace il sushi")
     assert asked.startswith("Not done yet") and "Mi piace il sushi" in asked
-    assert remember("Mi piace la pizza").startswith("Not asked: Pisa is already waiting")  # one at a time
+    assert remember("Mi piace la pizza").startswith("Not asked: pisa is already waiting")  # one at a time
     clock.now += timedelta(minutes=11)  # the user answers "sì" 11 minutes later: it answers something else
     profile_call(db, clock, lambda p: p.turn_started("sì", device))
     done = profile_call(db, clock, lambda p: p.confirm_pending("sì", device))

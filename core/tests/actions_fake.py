@@ -35,6 +35,8 @@ class ActionsGoogle(FakeGoogle):
         self.sent_lost = False  # a send that Gmail answered but never holds (the read-back can't confirm it)
         self.deleted: list[str] = []  # draft ids deleted
         self.put_answer_lost = False  # a draft update is stored, but answered 503
+        self.send_answer_lost = False  # a send Gmail made, but answered 503 (the draft still listed)
+        self.send_refused = False  # a send Gmail refused (400): nothing was sent
         self.insert_answer_lost = False  # an event insert is stored, but answered 503
         self.if_match: list[str | None] = []  # Each calendar PATCH's or DELETE's If-Match
         # Google took the write, but reads still answer the event as it was before it
@@ -207,6 +209,11 @@ class ActionsGoogle(FakeGoogle):
             message = body["message"]  # type: ignore[index]
             self.drafts[draft_id] = {"raw": message["raw"], "threadId": message.get("threadId")}  # type: ignore[index,union-attr]
             return httpx.Response(200, json={"id": draft_id})
+        if path == f"{base}/drafts/send" and self.send_refused:
+            return httpx.Response(400, json={"error": {"code": 400, "message": "Invalid request"}})
+        if path == f"{base}/drafts/send" and self.send_answer_lost:
+            self.sent.append(body["id"])  # type: ignore[index]
+            return httpx.Response(503, json={"error": {"code": 503, "message": "Backend Error"}})
         if path == f"{base}/drafts/send":
             self.sent.append(body["id"])  # type: ignore[index]
             if not self.sent_lost:

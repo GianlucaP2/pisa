@@ -39,7 +39,7 @@ CFG = TalkerConfig(key="sk-test-xxxx", voice="eve", lang="it-IT", instructions="
 def test_a_whisper_is_framed_by_code_and_fresh_seeds_the_talker() -> None:
     w = Whisper(Kind.DONE, Priority.PAUSE, "Spostato alle 17.", id="w1")
     assert framed(w) == (
-        "[w1 · Done by Pisa (you may say it was done) · at your next pause, or as the answer you owe] "
+        "[w1 · Done by pisa (you may say it was done) · at your next pause, or as the answer you owe] "
         "Spostato alle 17."
     )
     with pytest.raises(ValueError, match="names the whisper"):
@@ -603,7 +603,7 @@ def test_a_session_is_metered_measured_and_closed_with_its_reason(db, secrets_ke
     refused, cfg = asyncio.run(go())
     assert refused.code == "talker_unavailable" and "HTTP 503" in refused.message
     assert (
-        "Mando la mail a Marco?" in cfg.instructions and "You are Pisa's voice" in cfg.instructions
+        "Mando la mail a Marco?" in cfg.instructions and "You are pisa's voice" in cfg.instructions
     )  # Fresh, rules
     row = db.execute(
         "SELECT talker, voice, trigger, end_reason, seconds IS NOT NULL, cost_eur IS NOT NULL "

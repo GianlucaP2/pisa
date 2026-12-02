@@ -2,7 +2,8 @@
 (approvals, done_by_presence, the decision log, email drafts); the level per type (`autonomy_levels`, every
 type at `ask` until the user says otherwise); Pisa's proposals; the gate the approvals read.
 
-A level changes only by the user: the phone's signature after Face ID (`set_signed`) or their spoken yes to
+A level changes only by the user: a signed confirmation (a key the signing policy accepts) (`set_signed`) or
+their spoken yes to
 the proposal Pisa made on Sunday (`accept_spoken`). Lowering one (the ledger's Undo, a "chiedimelo di nuovo")
 is always allowed: asking more is never a risk.
 """
@@ -265,7 +266,7 @@ class AutonomyService:
             fast, asked = await (
                 await conn.execute(
                     "SELECT count(*) FILTER (WHERE decided_at - created_at < %s), count(*) FROM approvals "
-                    "WHERE decided_auth IN ('tap', 'voice', 'words', 'biometric') AND status IN ('approved', "
+                    "WHERE decided_auth IN ('tap', 'voice', 'words', 'signed') AND status IN ('approved', "
                     "'done', 'failed') AND decided_at >= %s AND decided_at < %s",
                     (rules.RUBBER_STAMP, start, end),
                 )
@@ -439,7 +440,7 @@ class AutonomyService:
         *,
         device_id: uuid.UUID | None = None,
     ) -> dict[str, Any]:
-        """A level signed by a Face ID key, or by the asking device's own key (`device_id`)."""
+        """A level signed by a phone key, or by the asking device's own key (`device_id`)."""
         self._check(type_, level)
         await self._keys.verify(
             "autonomy", {"type": type_, "level": level}, nonce, signature, key_id, device_id=device_id
@@ -496,7 +497,7 @@ class AutonomyService:
         return next(i for i in (await self.listed())["types"] if i["type"] == type_)
 
     async def ask_again(self, type_: str, words: str, *, outside: bool, lang: str) -> str:
-        """Their words take a kind back to `ask` (always allowed, no Face ID)."""
+        """Their words take a kind back to `ask` (always allowed, no signature)."""
         if outside or not rules.asks_again(words):
             return 'Not changed: only their own words this turn ("chiedimelo di nuovo") take a level back.'
         if type_ not in rules.TYPES:

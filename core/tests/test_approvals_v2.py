@@ -186,10 +186,11 @@ def test_face_id_approve_with_the_v2_challenge_signed_byte_for_byte(client, devi
         )
         assert made.status_code == 200, made.text
         challenge = made.json()
-        assert set(challenge) == {"action", "nonce", "canonical", "expires_at"}
+        assert set(challenge) == {"action", "nonce", "canonical", "expires_at", "policy", "floor"}
         mine = reference.canonical(
             server=meta["server"], device=device_id, approval_id=approval_id, interrupt_id=interrupt["id"],
             decision="approve", kind="calendar_create", digest_hex=meta["digest"], recipients_count=0,
+            policy=challenge["policy"], floor=challenge["floor"],
             nonce=challenge["nonce"], expires_at=challenge["expires_at"],
         )  # fmt: skip
         assert challenge["canonical"].encode() == mine.encode()  # the phone's own reconstruction

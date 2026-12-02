@@ -211,4 +211,4 @@ def test_stored_research_reaches_the_agent_only_inside_a_block(db, secrets_key) 
     text, _ = ask(db, secrets_key, "place_details", {"place": str(place_id)})
     rule = text.split("\n", 1)[0]
     assert INJECTION not in rule and INJECTION in data_of(text)
-    assert f"Pisa's web research: {INJECTION}" in data_of(text)
+    assert f"pisa's web research: {INJECTION}" in data_of(text)

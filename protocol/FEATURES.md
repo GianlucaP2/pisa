@@ -52,7 +52,8 @@ Every server that speaks contract 2 has these, listed or not:
 
 ## The features this server lists
 
-`core/pisa/api/server.py` builds the list. Every feature is version 1 except `approvals.signed` (version 2).
+`core/pisa/api/server.py` builds the list. Every feature is version 1 except `approvals.signed` (version 2). `google.prompts` is listed only while Google is on
+(it is, unless the operator turned it off).
 `contract.versions` is `["2.0", "2.1", "2.2"]`: 2.1 adds only the client event `pisa.voice.talk.text`; 2.2 adds
 the extension `pisa.app` (`pisa.app.open`, `pisa.app.changed`, the client's `pisa.app.result`), the run's screen
 map (`forwardedProps.pisa.app`) and the approval kind `setting_change`; a client of 2.0 is served 2.0. The
@@ -102,6 +103,11 @@ what to draw for each, in the guide's [Events](../docs-site/build-a-client/event
 | `evidence` | The words a task rests on, with their author and source, and the tier, AI marker and storyline on a task (contract 2.6) | `GET /v1/tasks/{id}/evidence`, `tier`, `ai`, `storyline`, `evidence_count` on `Task` |
 | `storylines` | The storylines Pisa follows, read only (contract 2.6) | `GET /v1/storylines`, `GET /v1/storylines/{id}` |
 | `ai.google_tier` | The Google AI tier as a signed declaration (contract 2.6) | `GET`/`PUT /v1/ai/google-tier` |
+| `signing.policy` | The signing policy: which kind of key (`device`, `presence`, `biometric`) each class of signed action needs, raised at once, lowered after 24 hours; signed texts name its version (`pisa-approval/3`) (contract 2.8) | `GET`/`PUT /v1/signing/policy`, `DELETE /v1/signing/policy/pending/{id}`, `attest` in `POST /v1/phone/challenge` |
+| `approvals.draft_link` | An email approval says which draft it is for and where it opens in Gmail: `draft_ref` and `gmail_url`, null while there is no draft (contract 2.8) | `draft_ref`, `gmail_url` on `GET /v1/approvals*`; `draftRef`, `gmailUrl` in the approval interrupt's metadata (on `/v2/live`) |
+| `tasks.proposals` | The changes Pisa proposes for tasks it made from email (over, void, waiting, no task), and the user's yes (contract 2.7, listed from 2.8) | `GET /v1/task-proposals`, `POST /v1/task-proposals/{id}/accept` |
+| `google.prompts` | Google's own approval prompts for Pisa's background reads, and the user's answer to one; listed only while Google is on (contract 2.7, listed from 2.8) | `GET /v1/connectors/google/prompts`, `POST /v1/connectors/google/prompts/{id}` |
+| `approvals.one_yes` | One yes, then act: the card is the one question; the user's yes to the only card waiting is decided by the server (a yes that needs a signature opens the signing sheet at once); a second ask for the same action gets the approval's state; an approved action ends `done`, `failed` with a code (one Retry when nothing happened) or `handed_over` (contract 2.8) | `end_state`, `failure_code`, `retry_available`, `latched` on `GET /v1/approvals*`; `POST /v1/approvals/{id}/retry`; `pisa.approval.state` states `handed_over`, `signature_needed` and its `failureCode`, `retry`, `required` (on `/v2/live`) |
 
 A listed feature says the server implements it; some still need a provider key, a connector or a client that
 does its part (for example `places` needs a maps provider, and `health` a client that reads Apple Health). The

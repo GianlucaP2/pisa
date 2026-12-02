@@ -5,11 +5,11 @@ metadata:
   pisa.status: "reviewed"
   pisa.title: "Bulk task changes (done, delete, move several)"
   pisa.tools: "get_tasks, tasks_bulk"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
 **What matters**: exactly the tasks the user meant change; the rest stay open.
 
-**How Pisa does it**
+**How pisa does it**
 - Items they name one by one ("latte, pane e uova presi"): every one in ONE round, `mark_done` each, or one
   `tasks_bulk` (action done, filter named, titles as they said them): done at once, no question, undoable.
 - A group ("tutti", "quelle di Amazon", "le scadute"): `tasks_bulk` with the filter; it gives the count: say it
@@ -18,4 +18,4 @@ metadata:
   is said too ("la bolletta era già chiusa").
 - Unsure about one item → do the sure ones and ask about that one in the same reply.
 
-**Pitfalls**: "ho fatto tutto" right after Pisa listed tasks means those listed, not every task Pisa knows.
+**Pitfalls**: "ho fatto tutto" right after pisa listed tasks means those listed, not every task pisa knows.

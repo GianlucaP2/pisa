@@ -18,8 +18,8 @@ LIMIT = 40  # records a call returns; "Dammi tutto" shows the whole drawer on th
 def add_night_tools(agent: Agent[None, str], night: NightRecords, lang: Callable[[], str]) -> None:
     @tool(agent, "read", own=True, output=TEXT)
     async def stanotte(query: str = "") -> str:
-        """What Pisa did last night and what its night holds (stanotte, la notte): its ideas with their
-        evidence grade, the dead ones and why, its open questions, the scan, each with its id. Only Pisa's own
+        """What pisa did last night and what its night holds (stanotte, la notte): its ideas with their
+        evidence grade, the dead ones and why, its open questions, the scan, each with its id. Only pisa's own
         records.
 
         Args:
@@ -33,5 +33,5 @@ def add_night_tools(agent: Agent[None, str], night: NightRecords, lang: Callable
         lines += [f"- [{r['kind']} {r['id']}] {r['text']}" for r in records]
         if len(found["records"]) > LIMIT:
             lines.append(f"(+{len(found['records']) - LIMIT} more: narrow the query)")
-        block = data_block("night", "\n".join(lines), what="Pisa's own night records, no outside text")
+        block = data_block("night", "\n".join(lines), what="pisa's own night records, no outside text")
         return block.render()

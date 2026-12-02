@@ -703,7 +703,7 @@ def backed(sentence: str, lang: str, record: Record) -> bool:
 
 # A change Pisa only proposes: `plan_task` puts the task in Pisa's plan for their yes;
 # "Ho messo il ritiro alle 10" over it is said as the proposal it is
-# every tool that only proposes or prepares (their yes, their tap or their Face ID does it): a hunch
+# every tool that only proposes or prepares (their yes, their tap or their signed yes does it): a hunch
 # asked once, a claim letter they send, a cancel page or a bill they contest, a skill to switch on, a merge
 # they tap, a button they open. Never a done change, whatever its words say.
 PROPOSES = effects.of("proposal")  # the manifest's proposals

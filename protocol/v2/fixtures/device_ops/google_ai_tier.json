@@ -1,6 +1,6 @@
 {
   "description": "The google_ai_tier signed device op (contract 2.6). Widening what Google may receive (unknown or free to free_eea_own_use or paid, free_eea_own_use to paid) is signed over the new tier, always (a fresh install too); lowering needs no signature. The tier is not changed by PATCH /v1/settings. requestBody is the PUT body; the target is the tier itself, not a hash of it.",
-  "canonicalFormat": "pisa-device\\nop=<op>\\ntarget=<target>\\nnonce=<nonce>\\nexpires_at=<iso>",
+  "canonicalFormat": "pisa-device\\nop=<op>\\ntarget=<target>\\npolicy=<version>\\nfloor=<kind>\\nnonce=<nonce>\\nexpires_at=<iso>",
   "signedRoutes": [
     {
       "method": "PUT",
@@ -32,7 +32,9 @@
       },
       "nonce": "bm9uY2UtZGV2aWNlLW9w",
       "expires_at": "2026-11-26T10:05:00Z",
-      "canonical": "pisa-device\nop=google_ai_tier\ntarget=free_eea_own_use\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-26T10:05:00Z"
+      "canonical": "pisa-device\nop=google_ai_tier\ntarget=free_eea_own_use\npolicy=1\nfloor=presence\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-26T10:05:00Z",
+      "policy": 1,
+      "floor": "presence"
     },
     {
       "name": "declare the paid tier",
@@ -46,7 +48,9 @@
       },
       "nonce": "bm9uY2UtZGV2aWNlLW9w",
       "expires_at": "2026-11-26T10:05:00Z",
-      "canonical": "pisa-device\nop=google_ai_tier\ntarget=paid\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-26T10:05:00Z"
+      "canonical": "pisa-device\nop=google_ai_tier\ntarget=paid\npolicy=1\nfloor=presence\nnonce=bm9uY2UtZGV2aWNlLW9w\nexpires_at=2026-11-26T10:05:00Z",
+      "policy": 1,
+      "floor": "presence"
     }
   ]
 }

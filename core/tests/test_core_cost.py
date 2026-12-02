@@ -117,11 +117,11 @@ def _outcomes(db: psycopg.Connection) -> None:
     approval("calendar_create", "rejected", "proposal", "tap", inside)  # refused
     approval("calendar_cancel", "done", "held", "voice", inside, undone=True)  # undone
     approval("calendar_move", "done", "proposal", "tap", before)  # last week
-    send = approval("email_send", "done", "proposal", "biometric", inside)  # counted as the draft
+    send = approval("email_send", "done", "proposal", "signed", inside)  # counted as the draft
     # the merge (review MEDIUM 1): Pisa acting on its own is no yes of theirs; an undone send no draft
     approval("calendar_move", "done", "proposal", "autonomy:silent", inside)
     approval("calendar_create", "done", "held", "autonomy:tell", inside)
-    undone_send = approval("email_send", "done", "proposal", "biometric", inside, undone=True)
+    undone_send = approval("email_send", "done", "proposal", "signed", inside, undone=True)
 
     def task(source: str, status: str) -> uuid.UUID:
         task_id = uuid.uuid4()

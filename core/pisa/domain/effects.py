@@ -4,7 +4,8 @@
 - `read`: reads or shows; changes nothing.
 - `own_write`: changes something of their (their calendar, tasks, profile, drafts, Pisa's own settings) and
   says so.
-- `proposal`: prepares or proposes; their yes, their tap or their Face ID does it (Pisa prepares, they tap).
+- `proposal`: prepares or proposes; their yes, their tap or their signed yes does it (Pisa prepares, they
+tap).
 - `outward`: reaches someone else (an email sent, a call dialled).
 - `spend`: starts or lets go on work that spends (none today).
 

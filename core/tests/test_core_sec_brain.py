@@ -40,7 +40,7 @@ def test_a_body_far_past_his_words_or_quoting_outside_text_is_never_sent_by_voic
     assert not action_rules.voice_sendable(f"Va bene giovedì. {SECRET}", said + " " + SECRET, [SECRET])
 
 
-def test_the_read_back_of_a_quoting_reply_never_bundles_the_send(client, db, google) -> None:  # type: ignore[no-untyped-def]
+def test_the_read_back_of_a_quoting_reply_never_sends_by_voice(client, db, google) -> None:  # type: ignore[no-untyped-def]
     from tests.test_approvals import thread
 
     thread(google, db)
@@ -50,10 +50,17 @@ def test_the_read_back_of_a_quoting_reply_never_bundles_the_send(client, db, goo
     said = "rispondi a Claudio " + SECRET
     _turn(client, actions.draft_reply, "Claudio cover", body, said=said, read=SECRET, device=device)
     (asked,) = db.execute("SELECT id::text FROM approvals WHERE status = 'pending'").fetchone()
-    bundled = client.portal.call(actions.bundle, device, [asked], f"Il testo: «{body}» Lo mando?")
-    assert bundled == []  # the whole text was read back, but it carries the email's words: the card sends it
-    out = act(client, actions.send_draft, None, said="mandala", device=device, asked=[asked])
-    assert not google.sent and "hasn't heard the whole text" in out
+    bundled = client.portal.call(
+        actions.bundle, device, [asked], f"Il testo: «{body}» La scheda è sul telefono."
+    )
+    assert bundled == [asked]  # its card is the question (one yes, then act, contract 2.8)
+    # the whole text was read back, but it carries the email's words: the card sends it, never a spoken yes
+    out = client.portal.call(actions.answer, device, "mandala", "it-IT", [asked])
+    assert not google.sent and out == "Questa email si conferma sulla scheda nel telefono, non a voce."
+    act(
+        client, actions.send_draft, None, said="mandala", device=device, asked=[asked]
+    )  # the tool never sends
+    assert not google.sent
 
 
 # --- H1: a sheet image is an exact address from a page read this turn ---
@@ -190,10 +197,18 @@ def test_a_heard_version_is_sent_only_when_pisa_asked_it_in_an_earlier_turn(clie
         device=device,
     )
     (asked,) = db.execute("SELECT id::text FROM approvals WHERE status = 'pending'").fetchone()
-    client.portal.call(actions.bundle, device, [asked], "Il testo: «La porto io sabato.» Lo mando?")  # heard
-    act(client, actions.send_draft, None, said="mandala", device=device)  # no earlier question in this talk
-    assert not google.sent
+    # one yes, then act (contract 2.8): the model's send_draft never sends; their "mandala" does, by code,
+    # once the whole text was read out (it replaces "sent by the tool when asked in an earlier turn")
+    out = client.portal.call(actions.answer, device, "mandala", "it-IT", [asked])
+    assert (
+        not google.sent
+        and out == "A voce mando un'email solo dopo avertela letta tutta: confermala sul telefono."
+    )
+    heard = "Il testo: «La porto io sabato.» La scheda è sul telefono."
+    client.portal.call(actions.bundle, device, [asked], heard)
     act(client, actions.send_draft, None, said="mandala", device=device, asked=[asked])
+    assert not google.sent
+    client.portal.call(actions.answer, device, "mandala", "it-IT", [asked])
     assert len(google.sent) == 1
 
 
@@ -571,7 +586,9 @@ def test_a_message_to_compose_never_copies_outside_text() -> None:
     assert len(sent) == 1
 
 
-def test_a_cancel_asked_as_a_confirmation_is_never_bundled(client, db, google) -> None:  # type: ignore[no-untyped-def]
+def test_a_yes_answers_the_card_never_pisa_s_wording(client, db, google) -> None:  # type: ignore[no-untyped-def]
+    """One yes, then act (contract 2.8; it replaces "a cancel asked as a confirmation is never bundled"): the
+    card, which names the cancel, is the question, whatever Pisa's reply said."""
     from tests.test_ledger_and_autonomy import _gym
 
     _gym(google, db)
@@ -588,8 +605,9 @@ def test_a_cancel_asked_as_a_confirmation_is_never_bundled(client, db, google) -
         device=device,
     )
     (asked,) = db.execute("SELECT id::text FROM approvals WHERE status = 'pending'").fetchone()
-    assert client.portal.call(actions.bundle, device, [asked], "Confermo la palestra di domani?") == []
-    assert client.portal.call(actions.bundle, device, [asked], "Annullo la palestra di domani?") == [asked]
+    assert client.portal.call(actions.bundle, device, [asked], "Confermo la palestra di domani?") == [asked]
+    (summary,) = db.execute("SELECT summary FROM approvals WHERE id = %s", (asked,)).fetchone()
+    assert summary.startswith("Cancello")
 
 
 def test_one_question_over_all_held_changes_never_binds_an_unsaid_cancel() -> None:
@@ -754,7 +772,9 @@ def test_answer_proposal_takes_only_the_one_his_words_pick(client, db, google) -
         return await actions.answer_proposal(approval, True, words)
 
     said = client.portal.call(answer, "sì, solo il secondo", ids[0])  # the model picked the first
-    assert "isn't the one they mean" in said
+    assert (
+        "2 cards wait" in said
+    )  # one yes, then act (contract 2.8): two cards, the model's pick decides none
     assert db.execute("SELECT count(*) FROM approvals WHERE status = 'pending'").fetchone() == (2,)
 
 

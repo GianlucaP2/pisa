@@ -247,7 +247,7 @@ def scheduled_text(name: str, sheet: dict[str, Any], reads: list[dict[str, Any]]
 
 
 def reads_text(reads: list[dict[str, Any]] | None) -> str:
-    """What a skill reads, as the phone shows it before Face ID: "search_my_email(banca),
+    """What a skill reads, as the phone shows it before it signs: "search_my_email(banca),
     get_weather(Roma)"."""
     parts = []
     for r in reads or []:

@@ -3,6 +3,7 @@
 import base64
 from typing import Any
 
+import psycopg
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
@@ -21,11 +22,25 @@ def sign(private: ec.EllipticCurvePrivateKey, text: str) -> str:
     return base64.b64encode(private.sign(text.encode(), ec.ECDSA(hashes.SHA256()))).decode()
 
 
-def register(client: Any, auth: dict[str, str], key_id: str = "k1") -> ec.EllipticCurvePrivateKey:
+def register(
+    client: Any, auth: dict[str, str], key_id: str = "k1", kind: str = "biometric"
+) -> ec.EllipticCurvePrivateKey:
+    """A phone key, registered as the app's first key. Contract 2.8: an unproven key is `device`; `kind`
+    (by default `biometric`) makes it a Face ID key as the 0.1.10 migration leaves the keys registered before
+    it (`proof = 'migrated'`), so a test about the rules of a strong key has one without App Attest
+    (`tests/test_signing_policy.py` proves kinds through App Attest and vouches)."""
     private, public = new_key()
     made = client.post("/v1/phone/keys", json={"key_id": key_id, "public_key": public}, headers=auth)
     assert made.status_code == 201, made.text
+    if kind != "device":
+        migrated(client, key_id, kind)
     return private
+
+
+def migrated(client: Any, key_id: str, kind: str = "biometric") -> None:
+    """A stored key made `kind` as the migration makes the Face ID keys it finds."""
+    with psycopg.connect(client.app.state.runtime.settings.database_url, autocommit=True) as conn:
+        conn.execute("UPDATE phone_keys SET kind = %s, proof = 'migrated' WHERE key_id = %s", (kind, key_id))
 
 
 def challenge(client: Any, auth: dict[str, str], **body: Any) -> dict[str, Any]:
@@ -84,7 +99,7 @@ def signed_approval(
     approval_id: str,
     key_id: str = "k1",
 ) -> dict[str, str]:
-    """The resume of an approve signed over the approval's `pisa-approval/2` challenge."""
+    """The resume of an approve signed over the approval's `pisa-approval/3` challenge."""
     c = challenge(client, auth, action="approval", approval_id=approval_id, interrupt_id=f"int-{approval_id}")
     return {
         "decision": "approve",
@@ -94,3 +109,18 @@ def signed_approval(
         "signature": sign(private, c["canonical"]),
         "keyId": key_id,
     }
+
+
+def attested(
+    client: Any, auth: dict[str, str], apple: Any, key_id: str = "k1", kind: str = "biometric"
+) -> tuple[ec.EllipticCurvePrivateKey, Any]:
+    """A Secure Enclave key registered with App Attest's proof of `kind` (contract 2.8): the `attest`
+    challenge, the attestation over its text by `apple` (`tests.app_attest_fake.FakeApple`, injected as the
+    trusted root), then `POST /v1/phone/keys`. Returns the key and the response."""
+    client.app.state.runtime.autopilot.keys._attest = apple.config()
+    private, public = new_key()
+    made = challenge(client, auth, action="attest", key_id=key_id, public_key=public, kind=kind)
+    attestation, attest_key_id = apple.attest(made["canonical"])
+    body = {"key_id": key_id, "public_key": public, "kind": kind, "attestation": attestation,
+            "attest_key_id": attest_key_id, "attest_nonce": made["nonce"]}  # fmt: skip
+    return private, client.post("/v1/phone/keys", json=body, headers=auth)

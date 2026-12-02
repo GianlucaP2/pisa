@@ -170,11 +170,11 @@ def test_from_the_wrist_a_si_never_approves_a_no_rejects(  # type: ignore[no-unt
     refused = decide(client, watch, card)
     assert refused.status_code == 400 and "on the phone" in refused.json()["error"]["message"]
     assert db.execute("SELECT status FROM approvals").fetchone() == ("pending",) and not google.writes
-    run_http(client, token, "sposta la cena", watch=True)  # Pisa asks again (a new card)
+    # asked again: the same card (one yes, then act, D-166: the same act's latch), never a second one
+    run_http(client, token, "sposta la cena", watch=True)
+    assert db.execute("SELECT count(*) FROM approvals").fetchone() == (1,)
     run_http(client, token, "no", watch=True)  # a no from the wrist still rejects
-    again = db.execute(
-        "SELECT status, decided_origin FROM approvals WHERE id::text <> %s", (card,)
-    ).fetchone()
+    again = db.execute("SELECT status, decided_origin FROM approvals WHERE id::text = %s", (card,)).fetchone()
     assert again == ("rejected", "watch")
 
 

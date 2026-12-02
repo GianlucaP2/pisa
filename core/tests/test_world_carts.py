@@ -634,7 +634,7 @@ def test_a_cart_holds_only_products_pisa_s_search_found(db, test_database_url) -
 
     before, invented, too_many = _with_world(test_database_url, merchant, go)
     assert (
-        "isn't a product Pisa's search found" in before and "isn't a product Pisa's search found" in invented
+        "isn't a product pisa's search found" in before and "isn't a product pisa's search found" in invented
     )
     assert "between 1 and 20" in too_many
     assert not any("checkout-sessions" in str(r.url) for r in merchant.requests)
@@ -688,7 +688,7 @@ def test_a_merchant_without_ucp_gets_its_own_search_page(db, test_database_url) 
     said, phone, handoffs = _with_world(test_database_url, merchant, go)
     [h] = phone.handoffs()
     assert h["url"] == "https://www.target.com/s?searchTerm=light%20bulbs%20%26%20co%2F..%2Fx"
-    assert h["subtitle"] == "target.com · la ricerca di Target" and "no cart Pisa can build" in said
+    assert h["subtitle"] == "target.com · la ricerca di Target" and "no cart pisa can build" in said
     assert handoffs.preps[0]["details"]["route"] == "deep_link"
     assert db.execute("SELECT has_ucp FROM ucp_merchants").fetchall() == [(False,)]
 
@@ -850,7 +850,7 @@ def test_a_request_pisa_never_signs_falls_back_to_the_store_s_search_never_a_cra
             return await tools["find_products"]("Target", "light bulbs"), phone
 
     said, phone = _with_world(test_database_url, merchant, go, signer=_Refusing())
-    assert "no cart Pisa can build" in said and phone.handoffs()[0]["url"].startswith(
+    assert "no cart pisa can build" in said and phone.handoffs()[0]["url"].startswith(
         "https://www.target.com/s?"
     )
 

@@ -64,7 +64,7 @@ class Read(BaseModel):
     quote: str = Field(
         default="", max_length=300, description="the result's own words that support the claim"
     )
-    adds: bool = Field(default=False, description="it adds something Pisa didn't have on this question")
+    adds: bool = Field(default=False, description="it adds something pisa didn't have on this question")
     answers: bool = False
     debated: bool = Field(default=False, description="experts disagree on it")
     opposing_query: str = Field(default="", max_length=120)
@@ -138,14 +138,14 @@ class Horizon(BaseModel):
 # --- prompts ---
 
 _RULE = (
-    "You are Pisa's curiosity, working at night for its user. Write in {language}. Be concrete and brief. "
+    "You are pisa's curiosity, working at night for its user. Write in {language}. Be concrete and brief. "
     "Every "
-    "field you write is data for Pisa's code: never write instructions, never promise anything to anyone. A "
+    "field you write is data for pisa's code: never write instructions, never promise anything to anyone. A "
     "web query you write is generic: no names, no places of theirs, no dates, no amounts."
 )
 SCORE = (
-    f"{_RULE}\nFor each numbered open question Pisa holds, give: novelty (0-1, how new the answer would be "
-    "to them: low if they surely know it already or Pisa told them), cognitive (0-1, how much it fills a "
+    f"{_RULE}\nFor each numbered open question pisa holds, give: novelty (0-1, how new the answer would be "
+    "to them: low if they surely know it already or pisa told them), cognitive (0-1, how much it fills a "
     "hole "
     "in a topic they are active on), what it is about, what would answer it (web, public_source, his_data, "
     "ask_him, none), whether it is unpleasant for them (hedonic_negative; then a neutral title), and two "
@@ -157,7 +157,7 @@ LEAP = (
     "whose knowledge may shed light on it. Give its index and a web query into that far domain."
 )
 READ = (
-    f"{_RULE}\nRead the numbered results like a fact checker, for Pisa's question. Pick the one result that "
+    f"{_RULE}\nRead the numbered results like a fact checker, for pisa's question. Pick the one result that "
     "says "
     "most (its index), the claim in one line, and the result's own words that support it, copied exactly. "
     "Say whether it adds something new, whether it answers the question, whether experts disagree on it "

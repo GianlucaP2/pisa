@@ -480,7 +480,7 @@ class PeopleService:
         _log.info("person_date_kept", person_id=one.id, kind=kind)
         days = rules.remind_days(remind)
         return (
-            f"Kept: {one.name}'s {kind.replace('_', ' ')} on {said.on} (from their words). Pisa reminds them "
+            f"Kept: {one.name}'s {kind.replace('_', ' ')} on {said.on} (from their words). pisa reminds them "
             f"{days[0]} days before, as a task due {days[-1]} day(s) before, and says it on the morning."
         )
 
@@ -505,7 +505,7 @@ class PeopleService:
             )
         if rules.sensitive(text) or rules.sensitive(owner_said):
             return (
-                "Not kept: Pisa keeps nothing sensitive about other people (health, diet, belief, identity). "
+                "Not kept: pisa keeps nothing sensitive about other people (health, diet, belief, identity). "
                 "Say so."
             )
         async with self._pool.connection() as conn, conn.transaction():
@@ -546,7 +546,7 @@ class PeopleService:
             )
         _log.info("person_place_kept", person_id=one.id, zone_known=tz_key is not None)
         if tz_key is None:
-            return f"Kept: {one.name} lives in {city}. Pisa doesn't know that city's time zone: ask which."
+            return f"Kept: {one.name} lives in {city}. pisa doesn't know that city's time zone: ask which."
         return f"Kept: {one.name} lives in {city or tz_key} ({tz_key})."
 
     async def stop_orbit(self, person: str | None, owner_said: str, words: str) -> str:
@@ -560,7 +560,7 @@ class PeopleService:
                 await set_setting(conn, ORBITS_KEY, Jsonb(False))
                 _log.info("people_orbits_off")
                 return (
-                    "Done: Pisa won't point out people they haven't heard from any more (People in the app "
+                    "Done: pisa won't point out people they haven't heard from any more (People in the app "
                     "turns it on again)."
                 )
             if not rules.in_said(person, owner_said):
@@ -575,7 +575,7 @@ class PeopleService:
                 (self._clock(), one.id),
             )
         _log.info("person_orbit_off", person_id=one.id)
-        return f"Done: Pisa won't remind them of {one.name} again (birthdays stay)."
+        return f"Done: pisa won't remind them of {one.name} again (birthdays stay)."
 
     # --- the brain's reads ----------------------------------------------------------------------------------
 
@@ -625,7 +625,7 @@ class PeopleService:
         if isinstance(one, str):
             return one
         if rules.zone(one.tz) is None:
-            return f'Pisa doesn\'t know where {one.name} lives: ask ("dove vive?").'
+            return f'pisa doesn\'t know where {one.name} lives: ask ("dove vive?").'
         assert one.tz is not None
         now = self._clock()
         found = offer_domain.clock(one.tz, self._owner.tz, now)

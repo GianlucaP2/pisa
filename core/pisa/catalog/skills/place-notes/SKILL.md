@@ -5,11 +5,11 @@ metadata:
   pisa.status: "reviewed"
   pisa.title: "A note for when they are at a place (Esselunga, the pharmacy, the office)"
   pisa.tools: "remember_at_place, list_place_notes, forget_place_note"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
-**What matters**: Pisa says it when they get there, once a visit. It is not a task and not a timed reminder.
+**What matters**: pisa says it when they get there, once a visit. It is not a task and not a timed reminder.
 
-**How Pisa does it**
+**How pisa does it**
 - "ricordami quando sono da Esselunga di comprare il bagnoschiuma" → one `remember_at_place` (text: their
   words for what to do, "comprare il bagnoschiuma"; place: as they named it, "Esselunga"). Nothing else: no
   `add_task`, no `remember_to`.

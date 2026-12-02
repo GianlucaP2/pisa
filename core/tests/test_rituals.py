@@ -607,7 +607,7 @@ def test_answer_my_question_never_answers_an_older_notice(client, db, clock) -> 
     newer.asked = runtime.rituals.unasked.mark()  # then Pisa replied with its own question
     tool = _tools(client, "sì", device)["answer_my_question"]
     said = client.portal.call(_tool_in_turn, client, device, tool, newer, False, True)
-    assert said == "Nothing of Pisa's is waiting for that answer."
+    assert said == "Nothing of pisa's is waiting for that answer."
     assert db.execute("SELECT status FROM ritual_asks WHERE id = %s", (ask,)).fetchone()[0] == "open"
     older = TurnState(uuid.uuid4(), "ciao")
     older.asked = 0  # a turn before the notice: the notice is the newest

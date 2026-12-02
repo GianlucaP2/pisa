@@ -3,7 +3,8 @@
 - done: `{"status": "done", "id": "e3f2a1b0", "receipt": "e3f2a1b0 done: …", "stored": {…}}`: the change is
   made; `stored` is the object as it is now, read back after the write.
 - needs_yes: `{"status": "needs_yes", "id": "a1b2c3d4", "receipt": "a1b2c3d4 proposed, NOT done: …",
-  "reason": …, "ask": …, "feedback": …}`: a rail applies; the model asks the user the question, once.
+  "reason": …, "ask": …, "feedback": …}`: a rail applies; the approval's card on the phone is the one
+  question, and the model asks nothing of its own.
 - error: `{"status": "error", "receipt": …, "feedback": …}`.
 
 Every result has a one-line `receipt`: what stays of it in the history after two turns (the rest goes).
@@ -59,7 +60,7 @@ def done(
 
 
 def needs_yes(ident: str, receipt: str, *, reason: str, ask: str, biometric: bool = False) -> str:
-    face = " It needs Face ID on the phone: the user approves it there." if biometric else ""
+    face = " It needs a signed yes in pisa: the user approves it on the phone." if biometric else ""
     return encode(
         {
             "status": NEEDS_YES,
@@ -68,12 +69,14 @@ def needs_yes(ident: str, receipt: str, *, reason: str, ask: str, biometric: boo
             "reason": reason,
             "ask": ask,
             "feedback": (
-                f'Not done yet ({reason}). Ask the user once, in their language, naming it ("{ask}"); '
-                'say each as your own act in the present with its time ("Sposto la call alle 16 e la '
-                'palestra alle 17: va bene?"), never as a maybe ("sposterei", "possiamo", "I could"): '
-                "only that binds their yes. "
-                "Several proposals go in one question. Their yes does it (code hears it); never ask again "
-                f"after it, and never say it is done before.{face}"
+                f'Not done yet ({reason}). Its card on their phone is the one question ("{ask}"): never ask '
+                'it yourself (no "va bene?", no "lo mando?", no "shall I?"). Say once, in their language, '
+                "what waits for their yes as your own act in the present with its time, then that its card "
+                'is on the phone ("Sposto la call alle 16 e la palestra alle 17: la scheda è sul '
+                'telefono."), '
+                'never as a maybe ("sposterei", "possiamo", "I could"), and with no yes word of your own (no '
+                '"sì", "ok", "va bene"). Their yes does it (on the card, or said to pisa: code hears it); '
+                f"never ask again, and never say it is done before.{face}"
             ),
         }
     )

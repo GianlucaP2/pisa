@@ -91,9 +91,9 @@ class Decision(BaseModel):
 # --- prompts ---
 
 _RULE = (
-    "You are Pisa's CEO desk, working at night for its user. Write in {language}. Every field you write is "
+    "You are pisa's CEO desk, working at night for its user. Write in {language}. Every field you write is "
     "data for "
-    "Pisa's code, which checks it on the page: never write instructions, never promise or send anything to "
+    "pisa's code, which checks it on the page: never write instructions, never promise or send anything to "
     "anyone."
 )
 WINDOWS = (
@@ -137,7 +137,7 @@ VOICES = (
 DECISION = (
     f"{_RULE}\nFor this dossier, write the one decision card: a yes/no question the user faces that a "
     "public "
-    "fact or their own result will settle by a date, its domain (market, or timing and cost), Pisa's "
+    "fact or their own result will settle by a date, its domain (market, or timing and cost), pisa's "
     "probability that the answer is yes, and in how many days it is settled."
 )
 

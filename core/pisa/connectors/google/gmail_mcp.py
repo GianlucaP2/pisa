@@ -3,8 +3,13 @@
 Tools (the server's own names; its schemas are in Google's reference, see docs/pisa/V018-WORKSPACE.md):
 - search_threads(query, pageSize ≤ 50, pageToken, includeTrash, view) → threads[].id, nextPageToken; costs 10
   of the day's 5,000 requests
-- get_thread(threadId, messageFormat) → messages[] (id, threadId, subject, sender, toRecipients, date,
-  snippet, plaintextBody, htmlBody, attachments[], labelIds)
+- get_thread(threadId, messageFormat: MINIMAL | FULL_CONTENT | METADATA_ONLY | PLAIN_TEXT, no RAW) →
+  messages[] (id, subject, sender, toRecipients, ccRecipients, date, snippet, plaintextBody, htmlBody,
+  attachments[] (id, mimeType, filename, partId: no size), labelIds, addressDisplayNames; `sender` and the
+  recipients are addresses, their display names apart in `addressDisplayNames`; `date` is RFC 3339 UTC;
+  threadId and internalDate are output-only fields FULL_CONTENT's list does not name: read when given).
+  Google's reference, developers.google.com/workspace/gmail/api/reference/mcp/tools_list/get_thread and
+  .../get_message (updated 26 Nov 2026)
 
 The server has no change feed, no attachment download and no time of day on a message. So:
 - the cursor is a time (`t:<epoch seconds>`), in the history column; a poll searches `after:` the cursor less
@@ -17,8 +22,8 @@ The server has no change feed, no attachment download and no time of day on a me
   carries every attachment's bytes ("attachments are never fetched in bulk"). What the fields lose against
   the real bytes: the message's own headers (Message-ID, In-Reply-To and References: a reply is told by its
   place in the thread; List-* and Authentication-Results), a time when the server gives no `internalDate`,
-  the invitation's `text/calendar` part and a forward's inner message structure. UNVERIFIED against the
-  server (no test account yet), as is every field name here;
+  the invitation's `text/calendar` part and a forward's inner message structure. The field names are
+  the reference's; what a real server fills is not verified here (no test account);
 - an attachment's bytes are never fetched here (`attachment` is None): `fetch_attachment` is the one fetch,
   of the one message a task points at, in the RAW format, at most `raw_max_bytes`; the PDFs' names and ids
   are read from the message's metadata and stored;
@@ -78,8 +83,10 @@ def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _people(value: Any) -> list[str]:
-    """Recipients as address text: a list of strings or of {name, email}, or one string."""
+def people(value: Any, names: dict[str, str] | None = None) -> list[str]:
+    """Recipients as address text: a list of strings or of {name, email}, or one string. A plain address
+    gets its display name back from `names` (`addressDisplayNames`: Google gives `sender` and the recipients
+    as addresses, the names apart)."""
     items = value if isinstance(value, list) else [value] if value else []
     found: list[str] = []
     for item in items:
@@ -87,14 +94,36 @@ def _people(value: Any) -> list[str]:
             address = _text(item.get("email") or item.get("address"))
             name = _text(item.get("name") or item.get("displayName"))
             if address:
-                found.append(f"{name} <{address}>" if name else address)
+                found.append(_named(name, address))
         elif isinstance(item, str) and item:
-            found.append(item)
+            name = (names or {}).get(item.strip().lower(), "")
+            found.append(_named(name, item.strip()) if "<" not in item else item)
     return found
 
 
-def _sender(value: Any) -> str:
-    return next(iter(_people(value)), "")
+def _named(name: str, address: str) -> str:
+    """`Name <address>` as a header carries it (the name quoted when it holds a separator), or the address."""
+    if not name:
+        return address
+    if any(c in name for c in ',;:<>@"()[]\\'):
+        name = '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return f"{name} <{address}>"
+
+
+def _sender(value: Any, names: dict[str, str] | None = None) -> str:
+    return next(iter(people(value, names)), "")
+
+
+def display_names(message: dict[str, Any]) -> dict[str, str]:
+    """`addressDisplayNames` as address (lower case) → the name "exactly as it appears in the header"
+    (Google's `AddressDisplayName`: emailAddress, displayName; an address without a name is left out)."""
+    found: dict[str, str] = {}
+    for entry in message.get("addressDisplayNames") or []:
+        if isinstance(entry, dict):
+            address, name = _text(entry.get("emailAddress")).strip(), _text(entry.get("displayName")).strip()
+            if address and name:
+                found.setdefault(address.lower(), name)
+    return found
 
 
 def sent_at(raw: Any, index: int, zone: ZoneInfo, internal: Any = None) -> datetime:
@@ -136,12 +165,13 @@ def gmail_shape(
     """An MCP message as the body of Gmail REST's `messages.get` (format full): headers, a text/plain and a
     text/html part, the attachments as named parts. `previous` (the thread's message before it) stands for
     In-Reply-To: a message that is not the first of its thread is a reply, which is structure, not words."""
+    names = display_names(message)
     headers = [
-        {"name": "From", "value": _sender(message.get("sender"))},
-        {"name": "To", "value": ", ".join(_people(message.get("toRecipients")))},
+        {"name": "From", "value": _sender(message.get("sender"), names)},
+        {"name": "To", "value": ", ".join(people(message.get("toRecipients"), names))},
         {"name": "Subject", "value": _text(message.get("subject"))},
     ]
-    if cc := _people(message.get("ccRecipients")):
+    if cc := people(message.get("ccRecipients"), names):
         headers.append({"name": "Cc", "value": ", ".join(cc)})
     if previous:
         headers.append({"name": "In-Reply-To", "value": previous})
@@ -247,9 +277,10 @@ class McpGmailSource:
 
     async def fetch_attachment(self, message_id: str, part_id: str) -> bytes | None:
         """One attachment's bytes, from the one message's RAW format (the server has no attachment download):
-        the part by Pisa's own path ("0.1"), else the file Google's metadata names under that part id. None
-        when the bytes are not there. A message larger than `raw_max_bytes` is refused (`TOO_LARGE`), before
-        its reply is read whole. UNVERIFIED: whether RAW carries the attachments."""
+        the part by the `partId` Google's metadata gave it (stored as the attachment's part id: "1" is the
+        first part after the body), else a file of the same name when the reply also lists the metadata (RAW
+        is documented with the MIME text only). None when the bytes are not there. A message larger than
+        `raw_max_bytes` is refused (`TOO_LARGE`), before its reply is read whole."""
         refused = ConnectorError(TOO_LARGE.format(mb=f"{self._raw_max / (1024 * 1024):.0f}"), 413)
         try:  # base64 of the bytes, in JSON: 4/3 of them, and the reply's own fields
             body = await self._client.call(
@@ -273,7 +304,7 @@ class McpGmailSource:
             parsed = email.message_from_bytes(data, policy=email.policy.default)
         except (ValueError, TypeError):
             return None
-        by_path = dict(_paths(parsed, "0"))
+        by_path = dict(_paths(parsed))
         part = by_path.get(part_id)
         if part is None:
             name = next(
@@ -369,14 +400,16 @@ class McpGmailSource:
         return messages
 
 
-def _paths(part: email.message.Message, path: str) -> list[tuple[str, email.message.Message]]:
-    """Every MIME part with its path, as `_mime_part` numbers them."""
+def _paths(part: email.message.Message, path: str = "") -> list[tuple[str, email.message.Message]]:
+    """Every MIME part with its path, as Google numbers an attachment's `partId` (AttachmentMetadata, Gmail
+    MCP tool reference, get_message): "The root message container is omitted, so direct top-level parts are
+    indexed as "0", "1", etc."; nested children append their sub-index ("0.1"). The root is ""."""
     found = [(path, part)]
     children = part.get_payload() if part.is_multipart() else None
     if isinstance(children, list):
         kids = [c for c in children if isinstance(c, email.message.Message)]
         for i, child in enumerate(kids):
-            found += _paths(child, f"{path}.{i}")
+            found += _paths(child, f"{path}.{i}" if path else str(i))
     return found
 
 

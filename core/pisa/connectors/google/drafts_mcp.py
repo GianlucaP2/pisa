@@ -12,12 +12,15 @@ Google's reference of 29 Nov 2026, no test account yet):
 - update_draft(draftId, to[], cc[], bcc[], subject, body, htmlBody?, attachments[]?) → id, threadId, viewUrl
   (merge: an empty field keeps the draft's value; attachments are replaced, so they are always re-sent)
 - get_draft(draftId, messageFormat) → a flat Draft: id, messageId, toRecipients, ccRecipients, bccRecipients,
-  subject, plaintextBody (PLAIN_TEXT), viewUrl; no attachments (they are on its message). Verified against
+  subject, plaintextBody (PLAIN_TEXT), viewUrl, raw (RAW: the MIME message); no attachments ("attachmentIds,
+  and attachments on messages" only). Verified against
   https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/get_draft (updated 24 Nov 2026)
 - send_message(draftId) → id, threadId, labelIds; or Google's approval prompt (`mcp.ApprovalRequired`), which
   only the person answers (`answer` relays their answer, `mcp.McpClient.relay`)
 - get_message(messageId, messageFormat) → labelIds, fields (FULL_CONTENT: sender, toRecipients...); never
-  RAW for a message someone sent (its bytes carry every attachment)
+  RAW for a message someone sent (its bytes carry every attachment). "This tool does not support retrieving
+  draft messages": never asked for a draft's (https://developers.google.com/workspace/gmail/api/reference/mcp/
+  tools_list/get_message, updated 26 Nov 2026)
 - get_thread(threadId, messageFormat FULL_CONTENT) → messages[] with sender, toRecipients, ccRecipients
 - trash_message(messageId) (a draft Pisa replaced: there is no delete-draft tool)
 
@@ -33,11 +36,14 @@ from email.utils import getaddresses
 from typing import Any
 
 from pisa.connectors.google.errors import ConnectorError
-from pisa.connectors.google.mcp import McpClient, PersonAnswer
+from pisa.connectors.google.gmail_mcp import display_names, people
+from pisa.connectors.google.mcp import McpClient, PersonAnswer, TooLarge
+from pisa.domain.actions import attachment_sign
 from pisa.logging import get_logger
 from pisa.ports.actions import HeldDraft, MessageHeaders
 
 DRAFTS_URL = "https://mail.google.com/mail/u/0/#drafts"  # Gmail's drafts, when no draft link is known
+DRAFT_MAX_BYTES = 25 * 1024 * 1024  # a draft read back whole: Gmail's own limit for a message's attachments
 _log = get_logger("pisa.gmail_mcp.drafts")
 
 
@@ -46,23 +52,9 @@ def _decode(raw: str) -> Message:
     return email.message_from_bytes(base64.urlsafe_b64decode(padded), policy=email.policy.default)
 
 
-def _addresses(value: Any) -> list[str]:
-    items = value if isinstance(value, list) else [value] if value else []
-    found: list[str] = []
-    for item in items:
-        if isinstance(item, dict):
-            address = str(item.get("email") or item.get("address") or "")
-            name = str(item.get("name") or item.get("displayName") or "")
-            if address:
-                found.append(f"{name} <{address}>" if name else address)
-        elif isinstance(item, str) and item:
-            found.append(item)
-    return found
-
-
 def _plain(value: Any) -> frozenset[str]:
     """The addresses in a recipients field, lower case, whatever display names it carries."""
-    return frozenset(a.strip().lower() for _, a in getaddresses(_addresses(value)) if "@" in a)
+    return frozenset(a.strip().lower() for _, a in getaddresses(people(value)) if "@" in a)
 
 
 def fields_of(raw: str) -> dict[str, Any]:
@@ -126,11 +118,12 @@ class McpDrafts:
         )
         inner = found.get("message")
         body: dict[str, Any] = inner if isinstance(inner, dict) else found
+        names = display_names(body)  # Google gives the addresses alone, their names apart
         return MessageHeaders(
             message_id=f"<{message_id}>", references="", subject=str(body.get("subject") or ""),
-            from_=next(iter(_addresses(body.get("sender"))), ""),
-            to=", ".join(_addresses(body.get("toRecipients"))),
-            cc=", ".join(_addresses(body.get("ccRecipients"))), reply_to="",
+            from_=next(iter(people(body.get("sender"), names)), ""),
+            to=", ".join(people(body.get("toRecipients"), names)),
+            cc=", ".join(people(body.get("ccRecipients"), names)), reply_to="",
         )  # fmt: skip
 
     async def participants(self, thread_id: str) -> set[str]:
@@ -139,8 +132,8 @@ class McpDrafts:
         for message in body.get("messages") or []:
             if not isinstance(message, dict) or "DRAFT" in (message.get("labelIds") or []):
                 continue  # drafts aren't participants
-            values = [*_addresses(message.get("sender")), *_addresses(message.get("toRecipients")),
-                      *_addresses(message.get("ccRecipients"))]  # fmt: skip
+            values = [*people(message.get("sender")), *people(message.get("toRecipients")),
+                      *people(message.get("ccRecipients"))]  # fmt: skip
             found |= {address.lower() for _, address in getaddresses(values) if "@" in address}
         return found
 
@@ -169,26 +162,44 @@ class McpDrafts:
 
     async def get(self, draft_id: str) -> HeldDraft | None:
         """The draft read back as Google gives its fields (`get_draft` PLAIN_TEXT: the recipients' addresses,
-        the subject, the plain text; never Pisa's own MIME), and its files' names from its message
-        (`get_message`, never their bytes). None when the answer doesn't carry the draft."""
+        the subject, the plain text; never Pisa's own MIME), and its files from the draft itself (`get_draft`
+        RAW, each file's `attachment_sign`: Google's Draft lists no attachments, and `get_message` does not
+        serve a draft's message). None when the answer doesn't carry the draft."""
         body = await self._client.call("get_draft", {"draftId": draft_id, "messageFormat": "PLAIN_TEXT"})
         if not any(body.get(k) for k in ("toRecipients", "ccRecipients", "bccRecipients", "subject",
                                          "plaintextBody")):  # fmt: skip
             return None
         to, cc, bcc = (_plain(body.get(k)) for k in ("toRecipients", "ccRecipients", "bccRecipients"))
-        files: tuple[str, ...] | None = None
-        message_id = body.get("messageId")
-        if isinstance(message_id, str) and message_id:
-            found = await self._client.call(
-                "get_message", {"messageId": message_id, "messageFormat": "PLAIN_TEXT"}
-            )
-            files = tuple(
-                str(a.get("filename") or "") for a in found.get("attachments") or [] if isinstance(a, dict)
-            )
         return HeldDraft(
-            to, cc, str(body.get("subject") or ""), str(body.get("plaintextBody") or ""), files,
-            whole=not bcc, quoted=True,
+            to, cc, str(body.get("subject") or ""), str(body.get("plaintextBody") or ""),
+            await self._files(draft_id), signed=True, whole=not bcc, quoted=True,
         )  # fmt: skip
+
+    async def _files(self, draft_id: str) -> tuple[str, ...] | None:
+        """The draft's files, each its `attachment_sign` (name and SHA-256 of its bytes), from the MIME
+        message Google holds (`get_draft` RAW: the one draft, at most `DRAFT_MAX_BYTES`). None when they
+        can't be read: a draft with files then never matches."""
+        try:
+            found = await self._client.call(
+                "get_draft", {"draftId": draft_id, "messageFormat": "RAW"},
+                limit=DRAFT_MAX_BYTES * 4 // 3 + 64 * 1024,
+            )  # fmt: skip
+        except TooLarge:
+            return None
+        raw = found.get("raw")
+        if not isinstance(raw, str) or not raw:
+            return None
+        try:
+            message = _decode(raw)
+        except (ValueError, TypeError):
+            return None
+        files: list[str] = []
+        for part in message.walk():
+            if part.is_multipart() or not part.get_filename():
+                continue
+            data = part.get_payload(decode=True)
+            files.append(attachment_sign(str(part.get_filename()), data if isinstance(data, bytes) else b""))
+        return tuple(files)
 
     async def send(self, draft_id: str) -> str:
         """Asks Google to send the draft. Google answers with its approval prompt (`ApprovalRequired`, raised

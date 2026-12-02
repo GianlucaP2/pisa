@@ -29,6 +29,7 @@ def test_target_and_canonical(case):
     pid = json.loads(case["body"]).get("id") or case["path"].rsplit("/", 1)[1]
     assert case["challenge"]["target"] == f"{pid}:{case['bodySha256']}"
     assert case["canonical"] == "\n".join(["pisa-device", "op=model_server", f"target={case['challenge']['target']}",
+                                          f"policy={case['policy']}", f"floor={case['floor']}",
                                           f"nonce={case['nonce']}", f"expires_at={case['expires_at']}"])
     assert jsonschema.Draft202012Validator(schema_of("DeviceChallengeRequest")).is_valid(case["challenge"])
 
@@ -41,7 +42,7 @@ def test_bytes_as_sent_not_a_reserialisation():
 def test_target_is_put_on_one_line():
     for t in FX["targetLine"]:
         assert device_ops.target_line(t["target"]) == t["line"]
-        assert device_ops.canonical("model_server", t["target"], "n", "e").count("\n") == 4
+        assert device_ops.canonical("model_server", t["target"], "n", "e").count("\n") == 6  # 2.8: policy, floor
 
 
 @pytest.mark.parametrize("name", ["ServerCreate", "ServerUpdate"])

@@ -274,11 +274,11 @@ def test_a_recipient_outside_the_thread_needs_face_id(client, db, google, auth) 
     said = run(
         client, actions.edit_draft, None, None, "marco@z.example", None, said="aggiungi anche marco@z.example"
     )
-    assert "Outside the thread (Face ID to send): marco@z.example" in said
+    assert "Outside the thread (a signed yes to send): marco@z.example" in said
     run(client, actions.send_draft, None)
     (approval,) = pending(client, auth)
     assert approval["requires_biometric"] is True
-    assert "Fuori dal thread (serve Face ID): marco@z.example" in approval["details"]
+    assert "Fuori dal thread (serve un sì firmato): marco@z.example" in approval["details"]
     refused = decide(client, auth, approval["id"], how="tap")
     assert refused.status_code == 401 and refused.json()["error"]["code"] == "biometric_required"
     assert not google.sent and pending(client, auth)[0]["status"] == "pending"
@@ -566,11 +566,11 @@ def test_a_reply_to_outside_the_thread_needs_face_id(client, db, google, auth) -
                    **{"Reply-To": "paola.y@evil.example"})  # fmt: skip
     actions = client.app.state.runtime.actions
     said = run(client, actions.draft_reply, "Paola cena", "Ci sono.")
-    assert "Outside the thread (Face ID to send): paola.y@evil.example" in said
+    assert "Outside the thread (a signed yes to send): paola.y@evil.example" in said
     run(client, actions.send_draft, None)
     (approval,) = pending(client, auth)
     assert approval["requires_biometric"] is True
-    assert "Fuori dal thread (serve Face ID): paola.y@evil.example" in approval["details"]
+    assert "Fuori dal thread (serve un sì firmato): paola.y@evil.example" in approval["details"]
     assert decide(client, auth, approval["id"]).status_code == 401
 
 
@@ -631,7 +631,7 @@ def test_a_second_draft_does_not_vouch_for_its_reply_to(client, db, google, auth
     actions = client.app.state.runtime.actions
     run(client, actions.draft_reply, "Paola cena", "Ci sono.")
     said = run(client, actions.draft_reply, "Paola cena", "Ci sono, porto il vino.")  # "riscrivila"
-    assert "Outside the thread (Face ID to send): paola.y@evil.example" in said
+    assert "Outside the thread (a signed yes to send): paola.y@evil.example" in said
     run(client, actions.send_draft, None)
     (approval,) = pending(client, auth)
     assert approval["requires_biometric"] is True
@@ -939,7 +939,7 @@ def test_an_address_counts_as_said_only_whole(client, db, google) -> None:  # ty
         said = run(client, actions.edit_draft, None, None, "bob@x.example", None, said=words)
         assert feedback(said).startswith("Refused: bob@x.example is not in the thread"), words
     said = run(client, actions.edit_draft, None, None, "bob@x.example", None, said="aggiungi Bob@x.example.")
-    assert "Outside the thread (Face ID to send): bob@x.example" in said
+    assert "Outside the thread (a signed yes to send): bob@x.example" in said
 
 
 def test_half_past_and_quarters_are_read(client, db, google, auth) -> None:  # type: ignore[no-untyped-def]

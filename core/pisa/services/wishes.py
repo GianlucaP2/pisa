@@ -3,7 +3,7 @@
 A wish (their own words this turn, never outside text) becomes a skill: 2-5 checks from their sentence, a view
 recipe over the read-only allowlist (`domain.views.validate`), a trial on their data now (reads
 only: no write, no push), its sheet shown with "Lo accendo?". It is turned on only with the phone's signature
-after Face ID (the key store), and only when the trial passed every check.
+after a signature (the key store), and only when the trial passed every check.
 
 The garden: uses are counted; an `on` skill unused for 30 days withers (no schedule; a call brings it back);
 schedules they gave run it as a notify (an initiative step: a stop pauses it, quiet hours hold it).
@@ -123,10 +123,10 @@ class WishService:
                 await conn.execute("SELECT id, status FROM pisa_skills WHERE name_key = %s", (key,))
             ).fetchone()
             if old is not None and old[1] not in ("proposed", "trial"):
-                return f'Not made: Pisa already has a skill called "{name}". Ask for another name.', None
+                return f'Not made: pisa already has a skill called "{name}". Ask for another name.', None
             count = (await (await conn.execute("SELECT count(*) FROM pisa_skills")).fetchone() or (0,))[0]
             if old is None and count >= rules.SKILLS_MAX:
-                return f"Not made: Pisa keeps {rules.SKILLS_MAX} of these at most. Ask which to delete.", None
+                return f"Not made: pisa keeps {rules.SKILLS_MAX} of these at most. Ask which to delete.", None
             trial = {"at": now.isoformat(), "sheet": sheet, "passed": passed}
             await conn.execute(
                 "INSERT INTO pisa_skills (id, name, name_key, kind, status, made_from, checks, recipe, job, "
@@ -171,7 +171,7 @@ class WishService:
             ), sheet
         return (
             f'Tried on their data: "{name}" passed all {len(checked)} checks. Show it and ask "Lo accendo?": '
-            "their yes, then Face ID on the phone, turns it on."
+            "their yes, then a signed confirmation in pisa, turns it on."
         ), sheet
 
     # --- the app ------------------------------------------------------------------------------------------
@@ -254,7 +254,7 @@ class WishService:
     async def enable(
         self, skill_id: str, nonce: str, signature: str, key_id: str, *, device_id: uuid.UUID | None = None
     ) -> dict[str, Any]:
-        """RAIL: on only with a signature over this skill (a Face ID key's, or the asking device's own key,
+        """RAIL: on only with a signature over this skill (a phone key's, or the asking device's own key,
         `device_id`), and only a view whose trial passed every check."""
         async with self._pool.connection() as conn:
             row = await self._row(conn, skill_id)
@@ -275,7 +275,7 @@ class WishService:
                 (now, now, row["id"], row["digest"]),
             )
             if not done.rowcount:
-                raise _invalid("The skill changed since it was signed: ask for Face ID again.")
+                raise _invalid("The skill changed since it was signed: sign it again.")
             what = f"Ho imparato: {row['name']}." if lang == "it-IT" else f"I learned: {row['name']}."
             await decision_log.store(
                 conn,

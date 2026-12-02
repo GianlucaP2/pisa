@@ -54,6 +54,7 @@ async def get_draft(draft_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[st
     response_model=schemas.CollectedRun,
     responses={
         202: {"model": schemas.RunAccepted, "description": "Still running after 8 s"},
+        403: {"model": schemas.ErrorResponse, "description": "signature_kind_required"},
         410: {"model": schemas.ErrorResponse},
     },
 )
@@ -67,9 +68,12 @@ async def resume(
     """Contract 2: decide an approval outside the socket (a notification's action, the watch's reject), with
     the same `ApprovalResume` payload the socket's resume carries (CONTRACT-2 §6.1). When nothing runs, the
     error envelope: 404 not_found, 409 approval_decided or approval_changed, 410 approval_expired, 401
-    biometric_required. When the decision is taken, 200 with the resuming run collected (`events`:
-    RUN_STARTED, `pisa.action_done` when it ran, RUN_FINISHED; RUN_ERROR `action_failed` when it ran and
-    failed). 202 with `runId` when the action still runs after 8 s: its outcome is in the Approvals list.
+    biometric_required; contract 2.8: 403 signature_kind_required (`required`: the kind the signing policy
+    asks), for a signature by a weaker key and for an unsigned approve from a device that holds no key of that
+    kind (a reject needs none), and 409 policy_changed (the policy changed after the challenge: sign a new
+    one). When the decision is taken, 200 with the resuming run collected (`events`: RUN_STARTED,
+    `pisa.action_done` when it ran, RUN_FINISHED; RUN_ERROR `action_failed` when it ran and failed). 202
+    with `runId` when the action still runs after 8 s: its outcome is in the Approvals list.
     `X-Pisa-Origin: notification` names a notification action; `watch` the watch (it only rejects)."""
     by = "notification" if from_notification(request) else None
     run_id = new_run_id()
@@ -94,7 +98,29 @@ async def resume(
     return {"events": events}
 
 
-@router.post("/approvals/{approval_id}/undo", response_model=schemas.Approval)
-async def undo(approval_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
-    """Calendar kinds, before `undo_until`: the event is as it was."""
-    return await runtime.approvals.undo(approval_id)
+@router.post("/approvals/{approval_id}/retry", response_model=schemas.Approval)
+async def retry(approval_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+    """Contract 2.8 (feature `approvals.one_yes`): the one Retry of a failed action, with the yes already
+    given, while `retry_available` (a failure that proves nothing happened, not retried yet, the approval
+    unexpired, the action unchanged). The approval after it ran: done, or failed again (no second Retry). An
+    action whose outcome nobody knows (`outcome_unknown`) is never run again: it is read back from the
+    provider and returned as it is now (done, handed_over, or still failed). 409 approval_decided (nothing to
+    retry, or retried already), 409 approval_changed, 410 approval_expired."""
+    try:
+        return await runtime.approvals.retry(approval_id)
+    except PisaError as err:
+        if err.code == "approval_expired":
+            raise PisaError(err.code, err.message, err.action, status=410) from None
+        raise
+
+
+@router.post(
+    "/approvals/{approval_id}/undo",
+    response_model=schemas.Approval,
+    responses={403: {"model": schemas.ErrorResponse, "description": "signature_kind_required"}},
+)
+async def undo(approval_id: str, device: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+    """Calendar kinds, before `undo_until`: the event is as it was. Contract 2.8: an undo Google tells the
+    attendees about (the change notified them) is a send: 403 signature_kind_required (`required`: the kind
+    the signing policy asks for `send`) from a device that holds no key of that kind, and nothing is sent."""
+    return await runtime.approvals.undo(approval_id, device=device.id)

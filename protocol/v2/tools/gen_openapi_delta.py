@@ -69,7 +69,7 @@ DEVICE_OPS = ["revoke_device", "provider_key", "google_connect", "google_disconn
               "google_credentials", "messages_retention", "erase", "connector", "connector_credential", "connector_consent",
               "model_server", "pairing_offer", "pairing_confirm", "paid_ack",
               "conversation", "alias_confirm", "google_ai_tier", "ai_slot", "voice_budget_guard", "ai_caps_raise",
-              "google_saved_approval"]
+              "google_saved_approval", "signing_policy", "signing_policy_cancel"]
 PAIRING_OPS = ["pairing_offer", "pairing_confirm"]  # pairing a new device from an already-paired phone (§4.3.1)
 CAPS = ["tools", "json_schema", "json_object", "tool_choice", "vision", "audio", "embeddings"]
 CREF = lambda name: {"$ref": f"#/components/schemas/{name}"}  # noqa: E731
@@ -82,9 +82,12 @@ MODEL_PARAM = {"name": "model", "in": "query", "required": False, "schema": {"ty
 def signed(op_name: str, target: str) -> dict[str, Any]:
     """The marks of a signed device op: what to sign, and the refusals that go with it."""
     return {"x-pisa-signed-op": {"op": op_name, "target": target},
-            "x-pisa-signing-rule": "As provider_key: once the server holds a Face ID key, a request without a valid signature for "
-                                   "this op and target (or a nonce used twice) gets 403 biometric_required. Before the first key "
-                                   "exists, the session token alone is enough."}
+            "x-pisa-signing-rule": "As provider_key: a request without a valid signature for this op and target (or a nonce "
+                                   "used twice) gets 403 biometric_required; a signature by a key below the kind the signing "
+                                   "policy asks for the op's class gets 403 signature_kind_required with `required`, and one over "
+                                   "a challenge issued under another policy version 409 policy_changed (contract 2.8). Only "
+                                   "before the server holds any key, and while the policy asks `device`, is the session token "
+                                   "alone enough."}
 
 
 def path_param(name: str) -> dict[str, Any]:
@@ -131,20 +134,22 @@ def build(schema: dict[str, Any]) -> dict[str, Any]:
                                                             "recipients": {"type": "array", "items": STR, "description": "Exactly as hashed."}},
                                              "description": "v1's approval object plus these two fields, so the phone can recompute the digest (§6.3)."},
                                             "The approval."), op_id="getApproval", status="changed", params=[path_param("id")])},
-        "/v1/phone/challenge": {"post": op("A single-use nonce, and the canonical text the phone signs after Face ID", "approvals",
+        "/v1/phone/challenge": {"post": op("A single-use nonce, and the canonical text a device signs", "approvals",
                                            {**ok(CREF("Challenge"), "The challenge (5 minutes)."),
                                             "501": {"description": "unsupported: this server does not offer that device op (allowed for "
                                                                    "model_server). Nothing was issued.", "content": {"application/json": {"schema": {
                                                                        "$ref": "../openapi.json#/components/schemas/ErrorResponse"}}}}},
                                            op_id="phoneChallenge", status="changed",
                                            request=body({"oneOf": [CREF("ApprovalChallengeRequest"), CREF("DeviceChallengeRequest")]}),
-                                           desc="The approval challenge gains interrupt_id and returns the pisa-approval/2 canonical text. "
-                                                "The device challenge's canonical becomes pisa-device: 'pisa-device\\nop=<op>\\ntarget=<target>"
-                                                "\\nnonce=<nonce>\\nexpires_at=<iso>' (v1's j-device with the prefix renamed), and its op "
-                                                "enum gains model_server. The signed request carries X-Pisa-Nonce, X-Pisa-Signature (DER, "
-                                                "base64) and X-Pisa-Key-Id.")},
+                                           desc="The approval challenge gains interrupt_id and returns the pisa-approval/3 canonical text "
+                                                "(contract 2.8: with the signing policy's version and the kind it asks, `policy` and `floor`, "
+                                                "also returned beside it). The device challenge's canonical becomes pisa-device: "
+                                                "'pisa-device\\nop=<op>\\ntarget=<target>\\npolicy=<version>\\nfloor=<kind>\\nnonce=<nonce>"
+                                                "\\nexpires_at=<iso>' (v1's j-device with the prefix renamed), and its op enum gains "
+                                                "model_server. The signed request carries X-Pisa-Nonce, X-Pisa-Signature (DER, base64) and "
+                                                "X-Pisa-Key-Id.")},
         "/v1/ai/providers": {"post": op("Add an OpenAI-compatible model server", "ai",
-                                        {**ok(CREF("Provider"), "The server as stored.", code="201"), "403": {"description": "biometric_required"},
+                                        {**ok(CREF("Provider"), "The server as stored.", code="201"), "403": {"description": "biometric_required, signature_kind_required"},
                                          "501": {"description": "unsupported: this server does not let the user add model servers."}},
                                         op_id="createModelServer", status="new", params=SIGNED_HEADERS, request=body(CREF("ServerCreate")),
                                         desc="Signed (device op model_server, target '<id>:<SHA-256 hex of the body as sent>', id from "
@@ -237,7 +242,7 @@ def build(schema: dict[str, Any]) -> dict[str, Any]:
                                                 "new nonce. /v2/live and /v2/runs take a session token only. CONTRACT-2 §4.3; vectors "
                                                 "fixtures/pairing/vectors.json.")},
         "/v1/pair/offers": {"post": op("A paired phone offers to pair a new device: it shows the QR", "pairing",
-            {**ok(CREF("PairingOffer"), "The offer, with its QR and typed fallback.", code="201"), "403": {"description": "biometric_required"},
+            {**ok(CREF("PairingOffer"), "The offer, with its QR and typed fallback.", code="201"), "403": {"description": "biometric_required, signature_kind_required"},
              "400": {"description": "validation_failed: a body that does not match PairingOfferRequest, for example one carrying "
                                     "signer (E1 P1: a signer key is host-only, made with the CLI on the server)"},
              "404": {"description": "the server has no TLS pin and addresses configured"}},
@@ -247,8 +252,8 @@ def build(schema: dict[str, Any]) -> dict[str, Any]:
                  "pisa://pair link; the new device scans it and uses POST /v1/pair/begin and POST /v1/pair unchanged. The token "
                  "counts against the 5 open tokens; {} is a valid body (name defaults to 'device'); offerId is 'offer_' and 16 "
                  "random bytes, base64url. The confirming side is this phone: the server's CLI neither lists nor confirms an "
-                 "offered pairing. A device paired from an offer (paired_via app) never registers the first approval (Face ID) "
-                 "key. No signer: a signer key is host-only (E1 P1).",
+                 "offered pairing. A device paired from an offer (paired_via app) never registers the first phone key without "
+                 "a vouch. No signer: a signer key is host-only (E1 P1).",
             **signed("pairing_offer", "<SHA-256 hex of the request body, as sent>"))},
         "/v1/pair/offers/{offerId}": {
             "get": op("The offering phone polls its offer", "pairing", ok(CREF("PairingOffer"), "The offer's state."),
@@ -264,11 +269,11 @@ def build(schema: dict[str, Any]) -> dict[str, Any]:
                               "204 also when there is nothing left to withdraw. 404 for any device but the offering one."),
         },
         "/v1/pair/offers/{offerId}/confirm": {"post": op("Confirm the new device after comparing the SAS", "pairing",
-            {**ok(CREF("PairingOffer"), "confirmed, with the new device's id."), "403": {"description": "biometric_required"},
+            {**ok(CREF("PairingOffer"), "confirmed, with the new device's id."), "403": {"description": "biometric_required, signature_kind_required"},
              "409": {"description": "pairing_code_invalid: the pairing is not this offer's, not awaiting confirmation, or the "
                                     "SAS is not the server's (nothing is confirmed)"}},
             op_id="confirmPairingOffer", status="new", params=[path_param("offerId"), *SIGNED_HEADERS], request=body(CREF("PairingConfirm")),
-            desc="Signed: device op pairing_confirm, target '<pairingId>:<sas>', so the Face ID approval names the exact device the "
+            desc="Signed: device op pairing_confirm, target '<pairingId>:<sas>', so the signature names the exact device the "
                  "user compared. The server checks that the SAS it derived for that pairing equals the one sent.",
             **signed("pairing_confirm", "<pairingId>:<the 6-digit SAS>"))},
         "/v1/sheets/{id}": {"get": op("A sheet as a Ring 1 surface", "surfaces", ok(ref("A2UISurfaceActivity"), "The same content as the activity."),
@@ -297,7 +302,8 @@ def build(schema: dict[str, Any]) -> dict[str, Any]:
                 "XPisaNonce": {"name": "X-Pisa-Nonce", "in": "header", "required": False, "schema": STR,
                                "description": "A device challenge's nonce (single use, 5 minutes)."},
                 "XPisaSignature": {"name": "X-Pisa-Signature", "in": "header", "required": False, "schema": STR,
-                                   "description": "The Face ID key's signature over the pisa-device canonical text: DER, base64."},
+                                   "description": "The signing key's signature over the pisa-device canonical text: DER, base64. "
+                                                  "The key must be of a kind the signing policy accepts (contract 2.8)."},
                 "XPisaKeyId": {"name": "X-Pisa-Key-Id", "in": "header", "required": False, "schema": STR, "description": "The signing key."},
             },
             "schemas": {
@@ -325,8 +331,12 @@ def build(schema: dict[str, Any]) -> dict[str, Any]:
                                               ["action", "op", "target"], description="A signed device op (v1 CORE-SEC). The server puts "
                                               "the target on one line: control characters become spaces."),
                 "Challenge": obj({"action": {"type": "string", "enum": ["approval", "device"]}, "nonce": STR,
-                                  "canonical": {"type": "string", "description": "pisa-approval/2 (§6.2), or pisa-device for a device op."},
-                                  "expires_at": TS}, ["action", "nonce", "canonical", "expires_at"]),
+                                  "canonical": {"type": "string", "description": "pisa-approval/3 (§6.2), or pisa-device for a device op."},
+                                  "expires_at": TS,
+                                  "policy": {"type": "integer", "minimum": 1, "description": "The signing policy's version (2.8)."},
+                                  "floor": {"type": "string", "enum": ["device", "presence", "biometric"],
+                                            "description": "The kind of key the policy asks for this action (2.8)."}},
+                                 ["action", "nonce", "canonical", "expires_at", "policy", "floor"]),
                 "ServerCreate": obj({"type": {"const": "openai_compatible"},
                                      "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$",
                                             "description": "The provider part of its models' references (<id>:<model id>)."},

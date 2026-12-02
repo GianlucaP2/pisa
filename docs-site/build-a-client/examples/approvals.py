@@ -95,22 +95,23 @@ async def may_offer_approve(session: Session, interrupt: dict[str, Any]) -> bool
 
 # [guide:canonical]
 CANONICAL_KEYS = ("server", "device", "approval_id", "interrupt_id", "decision", "kind", "digest",
-                  "recipients_count", "nonce", "expires_at")  # fmt: skip
+                  "recipients_count", "policy", "floor", "nonce", "expires_at")  # fmt: skip
+FLOORS = ("device", "presence", "biometric")
 
 
 def canonical_text(fields: dict[str, Any]) -> str:
-    """`pisa-approval/2`: the exact bytes signed for a yes. The server sends this text as the challenge's
+    """`pisa-approval/3`: the exact bytes signed for a yes. The server sends this text as the challenge's
     `canonical`; a client parses it, checks every line against the interrupt it shows, and refuses anything
     else (an extra line, another order, another header)."""
-    return "\n".join(["pisa-approval/2", *(f"{k}={fields[k]}" for k in CANONICAL_KEYS)])
+    return "\n".join(["pisa-approval/3", *(f"{k}={fields[k]}" for k in CANONICAL_KEYS)])
 
 
 def parse_canonical(text: str) -> dict[str, str]:
     lines = text.split("\n")
-    if lines[0] != "pisa-approval/2" or [line.partition("=")[0] for line in lines[1:]] != list(
+    if lines[0] != "pisa-approval/3" or [line.partition("=")[0] for line in lines[1:]] != list(
         CANONICAL_KEYS
     ):
-        raise ValueError("not a pisa-approval/2 text: do not sign it")
+        raise ValueError("not a pisa-approval/3 text: do not sign it")
     return dict(line.partition("=")[::2] for line in lines[1:])
 
 
@@ -119,8 +120,9 @@ def parse_canonical(text: str) -> dict[str, str]:
 
 # [guide:sign]
 async def signed_yes(session: Session, interrupt: dict[str, Any], server_id: str) -> dict[str, Any]:
-    """The decision for a yes that needs a signature: the server's `pisa-approval/2` text, checked line by line
-    against the interrupt shown, signed with this client's own device key."""
+    """The decision for a yes that needs a signature: the server's `pisa-approval/3` text, checked line by line
+    against the interrupt shown, signed with this client's own device key (when the server's signing policy
+    accepts a device key for it: otherwise 403 `signature_kind_required`)."""
     meta = interrupt["metadata"]["pisa"]
     challenge = await session.request(
         "POST", "/v1/phone/challenge",
@@ -130,10 +132,10 @@ async def signed_yes(session: Session, interrupt: dict[str, Any], server_id: str
     mine = {
         "server": server_id, "device": session.state.device_id, "approval_id": meta["approvalId"],
         "interrupt_id": interrupt["id"], "decision": "approve", "kind": meta["kind"], "digest": meta["digest"],
-        "recipients_count": str(meta["recipientsCount"]), "nonce": challenge["nonce"],
-        "expires_at": challenge["expires_at"],
+        "recipients_count": str(meta["recipientsCount"]), "policy": str(challenge["policy"]),
+        "floor": challenge["floor"], "nonce": challenge["nonce"], "expires_at": challenge["expires_at"],
     }  # fmt: skip
-    if canonical_text(mine) != challenge["canonical"] or fields != mine:
+    if challenge["floor"] not in FLOORS or canonical_text(mine) != challenge["canonical"] or fields != mine:
         raise ValueError("the server's text is not the approval shown: do not sign it")
     signature = session.state.key.sign(challenge["canonical"].encode(), ec.ECDSA(hashes.SHA256()))
     return {"decision": "approve", "auth": "biometric", "digest": meta["digest"], "nonce": challenge["nonce"],

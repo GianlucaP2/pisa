@@ -402,12 +402,12 @@ def test_14_pisa_describes_its_own_screen() -> None:
     text = app_help.text("it-IT")
     # the build 64+ layout: three tabs, the oval to talk, no drawer and no "Classico" look
     for part in (
-        "Pisa, Oggi e Impostazioni",
-        "«Scrivi a Pisa»",
+        "pisa, Oggi e Impostazioni",
+        "«Scrivi a pisa»",
         "l'ovale per parlare",
         "AI e privacy",
         "Approva / Rifiuta",
-        "Face ID",
+        "un sì firmato in pisa",
     ):
         assert part in text, part
     for gone in ("menu laterale (", "Classico", "Essenziale", "In alto a sinistra"):

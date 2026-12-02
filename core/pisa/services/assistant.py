@@ -115,7 +115,7 @@ class AssistantDataService:
                 except ValueError:
                     known = None
                 if known is None:
-                    raise PisaError("not_found", "No place has that id.", "Use a place id from Pisa's tools")
+                    raise PisaError("not_found", "No place has that id.", "Use a place id from pisa's tools")
             lang = await self._tasks.owner.lang(conn)
             await conn.execute(
                 "INSERT INTO pisa_promises (id, what, condition, due_at, place_id, purpose, lang, "
@@ -354,7 +354,7 @@ class AssistantDataService:
         made = await options.adjustments()
         if adjustment_id.strip().casefold() == "last":
             if not made:
-                raise PisaError("not_found", "Pisa hasn't changed today's plan.", "Nothing to undo")
+                raise PisaError("not_found", "pisa hasn't changed today's plan.", "Nothing to undo")
             chosen = made[-1]
         else:
             chosen = next((a for a in made if a["id"] == adjustment_id.strip()), None)
@@ -362,7 +362,7 @@ class AssistantDataService:
                 raise PisaError(
                     "not_found", f"There is no adjustment {adjustment_id[:40]!r} today.", "Say which one"
                 )
-        actions = await options.undo(chosen["id"])  # with the other changes of its option
+        actions = await options.undo(chosen["id"], device=turn_device())  # with its option's other changes
         return f"{' + '.join(actions)} {chosen['title']}"
 
     async def answer_check_in(self, check_in_id: str, choice: str) -> dict[str, Any]:
@@ -487,7 +487,7 @@ class AssistantDataService:
                         line += f" ({word} " + ", ".join(f"«{o['title']}»" for o in these) + ")"
             if moved := item.get("moved_from"):
                 line += (
-                    f" (moved by Pisa from {datetime.fromisoformat(moved).astimezone(tz):%H:%M}: the calendar"
+                    f" (moved by pisa from {datetime.fromisoformat(moved).astimezone(tz):%H:%M}: the calendar"
                 )
                 line += " keeps that time)"
             seen.append(line)
@@ -495,7 +495,7 @@ class AssistantDataService:
         if not seen and not pool:
             return None
         return (
-            "Today in Pisa's plan, as the user sees it in Today: "
+            "Today in pisa's plan, as the user sees it in Today: "
             + ("; ".join(seen[:PLAN_SEEN_MAX]) or "nothing")
             + "."
             + pool

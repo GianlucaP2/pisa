@@ -69,6 +69,14 @@ class Settings(CatalogSettings):
     # which signs with the same team id) fail with a message naming PISA_APNS_TEAM_ID / PISA_APNS_TOPIC.
     apns_team_id: str | None = None
     apns_topic: str | None = None
+    # App Attest (contract 2.8): the App ID is `<apns_team_id>.<apns_topic>`; the environment the app's keys
+    # are
+    # attested in (`production`: the App Store and TestFlight; `development`: a build run from Xcode).
+    app_attest_env: Literal["production", "development"] = "production"
+    # A device that is not a phone or a watch, unseen this many days, is signed out (it pairs again); never
+    # the
+    # device holding the only presence-or-better key (contract 2.8).
+    device_idle_days: int = Field(default=30, ge=1, le=3650)
 
     # The push relay (contract 2, "relay" push mode): its https origin, e.g. https://relay.example.net. Empty:
     # the relay is off, and a device registered for it gets no pushes (only its live connection).

@@ -194,11 +194,12 @@ def canonical_fixture() -> dict[str, Any]:
     it = next(f["event"]["outcome"]["interrupts"][0] for f in frames
               if f["event"]["type"] == "RUN_FINISHED" and f["event"]["outcome"]["type"] == "interrupt")
     p = it["metadata"]["pisa"]
-    nonce, expires = "bm9uY2UtMQ==", "2026-11-18T10:05:00Z"
-    return {"interrupt": it, "device": DEVICE, "nonce": nonce, "expiresAt": expires,
+    nonce, expires, policy, floor = "bm9uY2UtMQ==", "2026-11-18T10:05:00Z", 3, "presence"
+    return {"interrupt": it, "device": DEVICE, "nonce": nonce, "expiresAt": expires, "policy": policy, "floor": floor,
             "canonical": canonical(server=p["server"], device=DEVICE, approval_id=p["approvalId"], interrupt_id=it["id"],
                                    decision="approve", kind=p["kind"], digest_hex=p["digest"],
-                                   recipients_count=p["recipientsCount"], nonce=nonce, expires_at=expires)}
+                                   recipients_count=p["recipientsCount"], policy=policy, floor=floor, nonce=nonce,
+                                   expires_at=expires)}
 
 
 def main() -> None:

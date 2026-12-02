@@ -5,7 +5,7 @@ metadata:
   pisa.status: "reviewed"
   pisa.title: "Their fog of war, the Map of the Life, and tasks only one country allows"
   pisa.tools: "show_fog_of_war, show_map_of_life, set_task_country"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
 **Fog of war**: "dove non sono mai stato qui intorno?" → `show_fog_of_war`: the sheet is on the phone; say one
 line from its result (how much they know, the side they know least). Never a list read aloud.

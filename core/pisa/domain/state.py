@@ -248,13 +248,13 @@ class ConversationState:
         Pisa's data (titles may come from an invite) as data."""
         lines: list[str] = []
         if self.goal and follows(self.goal_words, words):
-            lines.append(f"- The user's goal, as Pisa's reflex read it: {self.goal}")
+            lines.append(f"- The user's goal, as pisa's reflex read it: {self.goal}")
         if voice := self.voice_since_brain():
             lines.append(
-                "- Pisa's voice already said, since your last answer: " + " / ".join(f'"{v}"' for v in voice)
+                "- pisa's voice already said, since your last answer: " + " / ".join(f'"{v}"' for v in voice)
             )
         if promised := self.kept_promises(now):
-            lines.append("- Pisa promised: " + " / ".join(f'"{p.text}"' for p in promised))
+            lines.append("- pisa promised: " + " / ".join(f'"{p.text}"' for p in promised))
         if self.waiting:
             lines.append("- Waits for the user's yes: " + "; ".join(self.waiting))
         facts = [f for f in self.fresh_facts(now) if follows(f.words, words)]
@@ -264,9 +264,9 @@ class ConversationState:
         if facts:
             data = [f"{f.read}: {f.text}" for f in facts]
             if ready is not None:
-                data.append(f'Pisa\'s reflex drafted from it: "{ready.text}"')
+                data.append(f'pisa\'s reflex drafted from it: "{ready.text}"')
             lines.append(
-                "- Pisa's own data, read for these words just now (the same as the tools' results: don't "
+                "- pisa's own data, read for these words just now (the same as the tools' results: don't "
                 "read it again unless you need more). If the reflex's draft answers the user, say it in your "
                 "words; if they asked for more or a change, do that:\n"
                 + (wrap_outside or wrap if any(f.outside for f in facts) else wrap)("\n".join(data))
@@ -274,7 +274,7 @@ class ConversationState:
         if not lines:
             return ""
         return (
-            "\n\nThe conversation now (shared with Pisa's voice; Pisa's own record, not the user's words):\n"
+            "\n\nThe conversation now (shared with pisa's voice; pisa's own record, not the user's words):\n"
             + ("\n".join(lines))
         )
 
@@ -290,7 +290,7 @@ class ConversationState:
                 "Waiting for the user's yes (NOT done): " + "; ".join(f"«{w}»" for w in self.waiting)
             )
         for f in self.fresh_facts(now):
-            lines.append(f"Pisa's data ({f.read}): «{f.text}»")
+            lines.append(f"pisa's data ({f.read}): «{f.text}»")
         return "\n".join(lines)
 
 

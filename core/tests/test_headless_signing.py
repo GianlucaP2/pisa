@@ -87,8 +87,10 @@ def make_approval(client: Any, device_id: str) -> str:
     approvals = client.app.state.runtime.approvals
     view = client.portal.call(
         lambda: approvals.create(
-            "calendar_create", "Add «Lunch» on Wednesday?", ["Wednesday 12:30"], PAYLOAD,
-            requires_biometric=True, device_id=uuid.UUID(device_id), lang="en-US",
+            # each its own act (an event's own id, as Pisa's are): the same act asked again is the same card
+            "calendar_create", "Add «Lunch» on Wednesday?", ["Wednesday 12:30"],
+            PAYLOAD | {"event": str(uuid.uuid4())}, requires_biometric=True, device_id=uuid.UUID(device_id),
+            lang="en-US",
         )
     )  # fmt: skip
     return str(view["id"])
@@ -242,7 +244,8 @@ def test_a_device_key_vouches_for_another_device_s_key_never_its_own(
     _, public = new_key()
 
     def add(by_token: str, signer: Any, signer_id: str, to_token: str, key_id: str) -> Any:
-        made = challenge(client, auth(by_token), action="add_key", key_id=key_id, public_key=public)
+        assert by_token  # 2.8: the new device asks the challenge naming itself; the voucher signs it
+        made = challenge(client, auth(to_token), action="add_key", key_id=key_id, public_key=public)
         body = {"key_id": key_id, "public_key": public, "nonce": made["nonce"],
                 "signature": sign(signer, made["canonical"]), "signer_key_id": key_of(signer_id)}  # fmt: skip
         return client.post("/v1/phone/keys", headers=auth(to_token), json=body)
@@ -251,7 +254,7 @@ def test_a_device_key_vouches_for_another_device_s_key_never_its_own(
     assert add(token, key, cli_id, new_token, "k-new").status_code == 201  # for the new iPhone
     on_db(db, lambda c: revoke_device(c, uuid.UUID(cli_id)))
     _, other_token, _ = pair_v2_key(db, "Tablet", "ios")
-    made = challenge(client, auth(new_token), action="add_key", key_id="k-late", public_key=public)
+    made = challenge(client, auth(other_token), action="add_key", key_id="k-late", public_key=public)
     late = client.post("/v1/phone/keys", headers=auth(other_token), json={
         "key_id": "k-late", "public_key": public, "nonce": made["nonce"],
         "signature": sign(key, made["canonical"]), "signer_key_id": key_of(cli_id)})  # fmt: skip

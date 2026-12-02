@@ -5,8 +5,10 @@ with the server once. Pairing gives the device its own key; afterwards it proves
 token it signs with that key on every connection. There is no long-lived token to copy or leak.
 
 The same key signs the operations that need a signature: deleting your data, approving an action, changing a
-connector or a provider key. Any paired client can do all of these with its own key; none of them needs the
-iPhone app or Face ID (see [Signed operations](#signed-operations)).
+connector or a provider key. On a server without the iPhone app, any paired client does all of these with its own
+key. Once the pisa app holds a key that needs you present (Face ID or the passcode), the server's **signing
+policy** decides which kind of key each operation needs, and by default a computer's key then signs none of
+them (see [Signed operations](#signed-operations)).
 
 ## What the server needs
 
@@ -138,30 +140,73 @@ Never use it for a phone or any other machine: set up [HTTPS](self-hosting.md#3-
 ## Signed operations
 
 Some requests need a signature on top of the session token, so that a copied session token alone cannot do
-them: deleting data (`POST /v1/data/erase`, always), approving an action that needs a signature, and, once the
-server holds a Face ID key, every account-level change (a connector, a provider key, a model server, revoking
-another device, a pairing offer, an autonomy level, a skill).
+them: deleting data (`POST /v1/data/erase`, always), approving an action that needs a signature, and every
+account-level change (a connector, a provider key, a model server, revoking another device, a pairing offer, an
+autonomy level, a skill, the signing policy itself).
 
-A client signs with **its own device key**, the P-256 key it registered at pairing, under the key id
-`device-<its device id>`:
+**Which key may sign is the server's signing policy** (`GET /v1/signing/policy`). A key has a kind, proven by the
+server and never taken on a client's word:
+
+- `device`: a software key. Every paired client's own key (the P-256 key it registered at pairing, key id
+  `device-<its device id>`), and any key with no proof.
+- `presence`: a key in the iPhone's Secure Enclave that needs you present (Face ID or the passcode).
+- `biometric`: a Secure Enclave key that needs Face ID (or Touch ID).
+
+The pisa app proves its key's kind with Apple's App Attest (the server checks Apple's attestation, which carries
+the kind the app declared), or a key of at least that kind vouches for a new one. The policy has a minimum and a
+floor per kind of operation (sends and autonomy levels, money, egress (where your words and data go: a model
+server, a slot's model, a provider key, a places provider's key, a connector, Google's client and connection), raising the AI caps, the
+Google AI tier, Google's saved approvals, keys, the policy, deleting data), and an operation needs the higher of the two. A key below it gets 403
+`signature_kind_required` with `required`.
+
+- **A server without the pisa app** (headless) starts at `device` everywhere: any paired client signs, as
+  before. `/readyz` says `"signing": "device"`. When an iPhone registers a key that needs you present, pisa tells
+  you once that you can raise the minimum; it never raises it by itself.
+- **A server where the pisa app held a Face ID key** when it was updated to 0.1.10 starts at `presence`, with
+  sends, money, egress, keys, the policy and deleting data at `presence` too: **a computer's key (`pisa client`) signs
+  nothing there**. Its token still reads and does what needs no signature.
+- **The way back** for a computer: from the phone, set the minimum to `device` (`PUT /v1/signing/policy
+  {"minimum": "device"}`, Settings → Devices → Signing in the app). It is a lowering: it waits 24 hours, every
+  device is told, and any key at the current minimum can cancel it. Sends, money, egress, keys, the policy and
+  deleting data keep their own `presence` floor unless you lower those too, the same way: a computer can then
+  sign account changes, but it still can't add a model server or a connector and send your conversations
+  elsewhere.
+- **Raising** applies at once. It is refused above the strongest kind any key holds, so you can't lock yourself
+  out.
+
+A client signs with its own key, under the key id `device-<its device id>` (the iPhone app with its Secure
+Enclave key):
 
 1. `POST /v1/phone/challenge` with what is to be signed (`{"action": "device", "op": "erase", "target":
    "messages:2026-11-18"}`; for an approval, `{"action": "approval", "approval_id", "interrupt_id"}`). The answer
-   holds a `nonce`, the exact `canonical` text and its `expires_at` (5 minutes).
+   holds a `nonce`, the exact `canonical` text, its `expires_at` (5 minutes), and the policy's `policy` version
+   and the `floor` kind it asks, which the text names too.
 2. Sign the canonical text (ECDSA P-256, SHA-256, DER, base64). For an approval, first rebuild the text
-   yourself (CONTRACT-2 §6.2) and sign only if it is byte for byte the server's.
+   yourself (`pisa-approval/3`, CONTRACT-2 §6.2) and sign only if it is byte for byte the server's.
 3. Send the request with `X-Pisa-Nonce`, `X-Pisa-Signature` and `X-Pisa-Key-Id: device-<device id>` headers;
    an approval's resume carries them in its body: `{"decision": "approve", "auth": "biometric", "digest",
-   "nonce", "signature", "keyId"}` (`biometric` is the contract's word for a signed approval).
+   "nonce", "signature", "keyId"}` (`biometric` is the contract's word for a signed approval, whatever the key).
 
-The rules are the same as for the PISA app's Face ID key: a nonce works once and for 5 minutes; the signature
-covers the exact operation; a revoked device's key signs nothing. A device key signs only its own device's
-requests, except that it may vouch for another device's new key (`add_key`), never its own. A key a device
-key vouched for is a device key too, never a Face ID key: it signs for its own device only, and it goes when
-the device that vouched for it is revoked. A device that registered a Face ID key (the PISA app) signs with
-Face ID. A watch only rejects: whatever key it holds, it approves nothing, sets no autonomy level, offers no
-pairing, and neither vouches for nor gets a key. `pisa pair --signer` is no longer needed and changes nothing
-a client can do.
+A nonce works once and for 5 minutes; the signature covers the exact operation; a challenge issued before the
+policy changed is refused (409 `policy_changed`); a revoked device's key signs nothing. A key signs only its own
+device's requests, except that a key may vouch for another device's new key (`add_key`), never a device key for
+its own device, and never for a stronger kind than its own. A key a device key vouched for is a device key too:
+it signs for its own device only, and it goes when the device that vouched for it is revoked. A device that holds
+a key that needs you present signs with that key. A watch only rejects: whatever key it holds, it approves
+nothing, sets no autonomy level, offers no pairing, and neither vouches for nor gets a key. `pisa pair --signer`
+is no longer needed and changes nothing a client can do.
+
+Revoking another device needs a key at least as strong as that device's strongest key, and pisa refuses to
+revoke the last key that needs you present while the policy asks for one (409 `last_strong_key`; the host's
+`pisa devices revoke` always works). A device can always leave by itself. A computer you haven't used for 30
+days (`PISA_DEVICE_IDLE_DAYS`) is signed out and pairs again; never the device that holds the only key that
+needs you present. Every change of the policy, every new key (the first one too) and every revoked device is a
+notice on every device, naming the device.
+
+**When nothing can sign any more** (the phone is lost and no other key needs you present, so nobody can sign the
+policy back down), the server's host resets it: `pisa phone-keys reset --keep <the iPhone's device id>` removes
+every key, signs every other device out, and puts the signing policy back to `device` everywhere. The kept
+iPhone is told; open pisa on it to register its key again, then raise the policy from it.
 
 ## Limits
 
@@ -172,7 +217,8 @@ a client can do.
 ## Managing devices
 
 - `pisa devices list`, `pisa devices revoke <id>`: cut a device off (also from a paired client).
-- `pisa phone-keys reset --keep <device id>`: remove every Face ID key and revoke every device but one.
+- `pisa phone-keys reset --keep <device id>`: remove every phone key, revoke every device but one and put the
+  signing policy back to `device` everywhere (every device left is told).
 
 API: `POST /v1/pair/begin`, `POST /v1/pair`, `/v1/pair/offers`, `/v1/devices`, `/v1/devices/session`,
 `/v1/phone/challenge` (see [API](api.md)).

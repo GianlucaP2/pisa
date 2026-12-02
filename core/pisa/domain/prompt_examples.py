@@ -39,7 +39,7 @@ EXAMPLES: dict[str, dict[str, str]] = {
         "misheard_language": "English as German",
         # the voice bible (domain/voice_bible.md)
         "servant": '"Certainly!", "How can I help you?"',
-        "narrator": '"Pisa moved…", "Pisa is working on it"',
+        "narrator": '"pisa moved…", "pisa is working on it"',
         "first_person": '"I moved it", "I\'m working on it"',
         "bible_register": 'plain English or Italian with "tu"',
         "borrowed_words": 'an Italian word in English where they would use one ("aperitivo", "piazza")',
@@ -73,7 +73,7 @@ EXAMPLES: dict[str, dict[str, str]] = {
         "talker_filler": 'no "Certamente!", no "C\'è altro?"',
         "misheard_language": "Italian as French",
         "servant": '"Certamente!", "Come posso aiutarti?"',
-        "narrator": '"Pisa ha spostato…", "Pisa ci sta lavorando"',
+        "narrator": '"pisa ha spostato…", "pisa ci sta lavorando"',
         "first_person": '"ho spostato", "ci sto lavorando", "I moved it"',
         "bible_register": 'Italian with "tu" or plain English',
         "borrowed_words": 'an English word in Italian where they would use one ("la call", "il meeting")',

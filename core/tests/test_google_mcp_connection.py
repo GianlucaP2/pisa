@@ -30,30 +30,14 @@ TOKEN_HOST = "oauth2.googleapis.com"
 
 class GoogleDrafts(FakeMcp):
     """Google's draft tools as documented: an attachment's bytes are its `content` (required); one without
-    them carries nothing, and the mail goes out without it. A sent draft becomes a mail of the mailbox, its
-    attachments listed as `get_thread` lists them (metadata, no bytes)."""
+    them carries nothing, and the mail goes out without it (the fake's sent draft becomes a mail of the
+    mailbox, its attachments listed as `get_thread` lists them: metadata, no bytes)."""
 
     def tool_create_draft(self, args: dict[str, Any]) -> dict[str, Any]:
         kept = [
             a for a in args.get("attachments") or [] if isinstance(a.get("content"), str) and a["content"]
         ]
         return super().tool_create_draft(args | {"attachments": kept})
-
-    def tool_send_message(self, args: dict[str, Any]) -> dict[str, Any]:
-        sent = super().tool_send_message(args)
-        draft = self.drafts[str(args["draftId"])]
-        self.add_message(f"t-{sent['id']}", {
-            "id": sent["id"], "subject": draft.get("subject", ""), "sender": "owner@example.org",
-            "toRecipients": list(draft.get("to") or []), "ccRecipients": [], "date": "2026-10-20",
-            "snippet": "", "plaintextBody": draft.get("body", ""), "htmlBody": "",
-            "attachments": [
-                {"id": f"ANGjdJ-{n}", "partId": str(n + 1), "mimeType": a.get("mimeType", ""),
-                 "filename": a.get("filename", ""), "_data": base64.b64decode(a["content"])}
-                for n, a in enumerate(draft.get("attachments") or [])
-            ],
-            "labelIds": ["SENT", "INBOX"], "_epoch": T0.timestamp() - 600,
-        })  # fmt: skip
-        return sent
 
 
 def mail_with_a_pdf() -> str:

@@ -57,5 +57,7 @@
   "device": "00000000-0000-4000-8000-0000000000d1",
   "nonce": "bm9uY2UtMQ==",
   "expiresAt": "2026-11-18T10:05:00Z",
-  "canonical": "pisa-approval/2\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-33333333-3333-4333-8333-333333333333\ndecision=approve\nkind=email_send\ndigest=305b4add67d0bbc45673988e8944f6f88fabedcc24ac9aa912a2b3457c994bb7\nrecipients_count=1\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
+  "policy": 3,
+  "floor": "presence",
+  "canonical": "pisa-approval/3\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-33333333-3333-4333-8333-333333333333\ndecision=approve\nkind=email_send\ndigest=305b4add67d0bbc45673988e8944f6f88fabedcc24ac9aa912a2b3457c994bb7\nrecipients_count=1\npolicy=3\nfloor=presence\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
 }

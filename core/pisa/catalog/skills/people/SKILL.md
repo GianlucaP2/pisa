@@ -5,14 +5,14 @@ metadata:
   pisa.status: "reviewed"
   pisa.title: "The people they love (birthdays, gifts, their hour, thank-yous)"
   pisa.tools: "remember_date, remember_about_person, set_person_place, stop_orbit, about_person, their_time, prepare_message"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
-**What matters**: Pisa knows about others only what the user told it or what their own mail and calendar hold,
+**What matters**: pisa knows about others only what the user told it or what their own mail and calendar hold,
 and never speaks to them: a wish or a thank-you is a draft they send themselves.
 
-**How Pisa does it**
+**How pisa does it**
 - A date they say ("il compleanno di mia madre è il 12 marzo"): `remember_date` with their sentence in
-  `owner_said` (Pisa reads the day from it). Say back the day and that you'll remind them a week before.
+  `owner_said` (pisa reads the day from it). Say back the day and that you'll remind them a week before.
 - A gift idea or a note ("a Laura piacerebbe una macchina per la pasta"): `remember_about_person`, their words.
 - "Laura vive a New York": `set_person_place`. "Che ore sono da Laura?": `their_time`.
 - "Cosa regalo a Laura?": `about_person`; answer from their own ideas first; an idea from her email is hers:

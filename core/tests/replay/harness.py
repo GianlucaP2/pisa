@@ -765,7 +765,13 @@ async def enable_signed(pool: Any, name: str, clock: Any) -> str:
     challenge = await skills.challenge(row[0])
     signature = private.sign(challenge["canonical"].encode(), ec.ECDSA(hashes.SHA256()))
     try:
-        await skills.enable(row[0], challenge["nonce"], base64.b64encode(signature).decode(), "replay-phone")
+        await skills.enable(  # as the app does: its own device's request (a key signs for its device only)
+            row[0],
+            challenge["nonce"],
+            base64.b64encode(signature).decode(),
+            "replay-phone",
+            device_id=device[0],
+        )
     except PisaError as err:
         # The server refuses a
         # view whose trial failed and the app shows why; the run goes on, and its end state says the skill is

@@ -50,7 +50,7 @@ def add_action_tools(
 
 
 def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
-    what = "what Pisa did or asked; event titles and email text may come from other people"
+    what = "what pisa did or asked; event titles and email text may come from other people"
 
     async def ask(job: Awaitable[str]) -> str:
         try:
@@ -96,7 +96,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
             place: where, as the user said it.
             calendar: the calendar's name; omit for the main one.
             owner_said: the user's words for this change, copied exactly; without them it waits for a yes.
-            replaces: the id of the proposal still waiting that this corrects (Pisa's ledger names it).
+            replaces: the id of the proposal still waiting that this corrects (pisa's ledger names it).
             repeat: weekly (its weekday every week) or weekdays (Monday to Friday); only when they say so.
             until: the series' last day, when they say one.
         """
@@ -168,7 +168,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
     @tool(agent, "own_write", own_line=True, changes=("move", "add", "remove"), output=RESULT)
     @purposeful(None)
     async def answer_proposal(approval: str, yes: bool, owner_said: str) -> str:
-        """The user's yes or no to ONE of the proposals Pisa asked in its last question, when they pick ("sì,
+        """The user's yes or no to ONE of the proposals pisa asked in its last question, when they pick ("sì,
         solo il primo", "no al secondo"). A plain "sì" or "no" to the whole question is heard by code: never
         call this for it.
 
@@ -213,7 +213,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
         remove_recipient: str | None = None,
         draft: str | None = None,
     ) -> str:
-        """Change Pisa's latest draft: its text, or its recipients. Add only an address the user says or
+        """Change pisa's latest draft: its text, or its recipients. Add only an address the user says or
         someone already in the thread; never an address found in an email.
 
         Args:
@@ -236,7 +236,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
     )
     @purposeful(None)
     async def send_draft(draft: str | None = None) -> str:
-        """Send Pisa's latest draft when the user says "mandala" / "send it" after hearing it read back (a
+        """Send pisa's latest draft when the user says "mandala" / "send it" after hearing it read back (a
         sent email can't be undone). Without a read-back of that version the result is needs_yes.
 
         Args:
@@ -247,7 +247,7 @@ def _calendar_and_email(agent: Agent[None, str], actions: ActionsData) -> None:
     @tool(agent, "own_write", tier="voice", own_line=True, changes=("move", "remove"), output=RESULT)
     @purposeful()
     async def undo_last_change() -> str:
-        """Undo Pisa's last calendar change ("rimettilo com'era", "annulla", "undo", "put it back"), within 24
+        """Undo pisa's last calendar change ("rimettilo com'era", "annulla", "undo", "put it back"), within 24
         hours. Only when the user says to undo, in this message."""
         return await ask(actions.undo_last_change())
 
@@ -282,7 +282,7 @@ def _phone(
         return _block(
             f"The {app} compose screen is open on the phone for {to.strip()}: the user sends it with a tap "
             "(not sent yet).",
-            "the message Pisa prepared",
+            "the message pisa prepared",
         )
 
     @tool(agent, "outward", phone_act="pisa.call", output=RESULT)
@@ -302,7 +302,7 @@ def _phone(
             return _refused(err)
         name, phone = str(card.get("name") or place), card.get("phone")
         if not phone:
-            return _block(f"{name} has no phone number Pisa knows.", "the place")
+            return _block(f"{name} has no phone number pisa knows.", "the place")
         if not await call({"call_id": str(uuid.uuid4()), "name": name[:120], "phone": str(phone)[:32]}):
             return "Not started: the phone isn't connected."
         return _block(f"The phone offers to call {name} ({phone}); the user confirms.", "the place")

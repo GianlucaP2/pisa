@@ -1,11 +1,13 @@
 """Request dependencies: the runtime and the authenticated device."""
 
 import uuid
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from typing import Annotated, Any, overload
 
 from fastapi import Depends, Header, Query, Request
+from fastapi.routing import APIRoute
 
 from pisa.domain import experimental, wrist
 from pisa.domain.errors import ErrorCode, PisaError
@@ -129,7 +131,7 @@ async def require_ai_consent(runtime: Runtime, device: Device, lang: str, words:
 class Signed:
     """A signature over a `device` challenge, sent in headers (the routes keep their bodies; a DELETE has
     none), and the device sending it (whose own key, `device-<its id>`, may sign). Missing parts are None: the
-    guard refuses them once Pisa has a Face ID key."""
+    guard refuses them unless pisa holds no key yet and the signing policy asks only `device`."""
 
     nonce: str | None
     signature: str | None
@@ -151,3 +153,34 @@ async def signed_headers(
 
 
 SignedDep = Annotated[Signed, Depends(signed_headers)]
+
+SIGNED_403: dict[str, Any] = {
+    "model": "ErrorResponse",
+    "description": "biometric_required, signature_kind_required",
+}
+
+
+def _calls(dependant: Any) -> Iterator[Any]:
+    for sub in dependant.dependencies:
+        yield sub.call
+        yield from _calls(sub)
+
+
+def signed_routes(routes: Iterable[Any]) -> Iterator[APIRoute]:
+    """Every route that takes a signature (`SignedDep`, at any depth), through included routers."""
+    for route in routes:
+        if isinstance(route, APIRoute):
+            if signed_headers in set(_calls(route.dependant)):
+                yield route
+        elif (inner := getattr(route, "original_router", None)) is not None:
+            yield from signed_routes(inner.routes)
+        elif (inner := getattr(route, "routes", None)) is not None:
+            yield from signed_routes(inner)
+
+
+def document_signed(routes: Iterable[Any], error_model: type) -> None:
+    """Contract 2.8: every route that takes a signature can answer 403 (`biometric_required`,
+    `signature_kind_required`) when the signing policy refuses the key; the contract says so for all of them,
+    not only for the ones that wrote it by hand."""
+    for route in signed_routes(routes):
+        route.responses.setdefault(403, {**SIGNED_403, "model": error_model})

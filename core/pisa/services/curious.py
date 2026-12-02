@@ -518,7 +518,7 @@ class CuriousService:
                     night,
                     "leap",
                     brain.LEAP,
-                    brain.block("understanding", listed, "Pisa's open questions"),
+                    brain.block("understanding", listed, "pisa's open questions"),
                     brain.Leap,
                 )
                 if leap is None or not 0 <= leap.index < len(live):

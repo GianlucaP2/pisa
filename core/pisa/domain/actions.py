@@ -5,7 +5,7 @@ reply itself. Pure rules, no I/O.
   attendees; `sendUpdates` = all when there are any). Only events the user organises change.
 - **Email**: a reply goes to the thread's people only (an email's content never chooses recipients):
   the answered message's sender (or Reply-To) and its To, with its Cc, without the user. Anyone else is an
-  outsider, named in the approval, and needs Face ID.
+  outsider, named in the approval, and needs a signed yes.
 - **Pisa acts** (`decide_mode`): a change whose values are in the user's own words this turn (the time,
   the title, the cancel verb: "grounded"), on the user's own event with nobody else to notify, in a turn that
   read no outside text, is done at once (`words`, with Undo for 24 h). Other attendees: one yes that names
@@ -53,7 +53,13 @@ WORDS = {
         "more": "(+{n} caratteri)",
         "maybe_email": "Potrebbe essere stata inviata: Google non ha risposto. Controlla la posta inviata.",
         "maybe_calendar": "Potrebbe essere stato fatto: Google non ha risposto. Controlla il calendario.",
-        "outside": "Fuori dal thread (serve Face ID)",
+        "probably_sent": "Probabilmente è stata inviata: la bozza non è più in Gmail. Controlla la posta "
+        "inviata.",
+        "check_then_send": "Google non ha risposto: controlla la posta inviata e, se non c'è, apri la bozza "
+        "in Gmail e premi Invia ({url}).",
+        "found_done": "Fatto: Google conferma la modifica nel calendario.",
+        "cards": "Ci sono {n} richieste in attesa: rispondi a ciascuna sulla sua scheda nel telefono.",
+        "outside": "Fuori dal thread (serve un sì firmato)",
         "attached": "Allegati",
         "create": "Aggiungo «{title}» {when}?",
         "repeats": "Si ripete",
@@ -76,7 +82,7 @@ WORDS = {
         "notify": "e avviso {names}",
         "undo_hint": "Se vuoi lo annullo.",
         "kept": "Ok, lascio com'è.",
-        "face_id": "Serve Face ID: è sul telefono.",
+        "face_id": "Serve un sì firmato in pisa: è sul telefono.",
         "not_applied": "Non ho fatto {items}: aspetta ancora il tuo sì sulla scheda.",
         "which": "Quale? {options}",
         "nothing_to_undo": "Non c'è una modifica mia da annullare.",
@@ -102,7 +108,12 @@ WORDS = {
         "more": "(+{n} characters)",
         "maybe_email": "It may have been sent: Google didn't answer. Check the sent mail.",
         "maybe_calendar": "It may have been done: Google didn't answer. Check the calendar.",
-        "outside": "Outside the thread (needs Face ID)",
+        "probably_sent": "It was probably sent: the draft is no longer in Gmail. Check your sent mail.",
+        "check_then_send": "Google didn't answer: check your sent mail and, if it isn't there, open the "
+        "draft in Gmail and press Send ({url}).",
+        "found_done": "Done: Google confirms the change in the calendar.",
+        "cards": "{n} requests are waiting: answer each one on its card on the phone.",
+        "outside": "Outside the thread (needs a signed yes)",
         "attached": "Attachments",
         "create": "Add «{title}» {when}?",
         "repeats": "Repeats",
@@ -123,7 +134,7 @@ WORDS = {
         "notify": "and notify {names}",
         "undo_hint": "Say undo to put it back.",
         "kept": "OK, I'll leave it as it is.",
-        "face_id": "It needs Face ID: it's on your phone.",
+        "face_id": "It needs a signed yes in pisa: it's on your phone.",
         "not_applied": "I haven't done {items}: it still waits for your yes on the card.",
         "which": "Which one? {options}",
         "nothing_to_undo": "There's no change of mine to undo.",
@@ -546,19 +557,24 @@ VOICE_MARGIN_WORDS = 25  # a body this many words past the user's dictated words
 QUOTE_WORDS = 8  # … or one that repeats this many words in a row of outside text the turn read
 
 
-def voice_sendable(body: str, owner_words: str, outside: list[str]) -> bool:
+def voice_sendable(body: str, owner_words: str, outside: list[str], own: list[str] | None = None) -> bool:
     """The stronger fix: a spoken yes may send only a body close to what the user
     dictated: never much longer than their words, never carrying a run of outside text (an email, a page) the
-    turn read. Otherwise the card (a tap, the whole text in front of them) sends it."""
+    turn read. Otherwise the card (a tap, the whole text in front of them) sends it. `own`: Pisa's own drafts'
+    texts, never outside text where an outside read carries them (a thread lists its drafts)."""
     if len(_flat(body).split()) > len(_flat(owner_words).split()) + VOICE_MARGIN_WORDS:
         return False
-    return not quotes_outside(body, outside)
+    return not quotes_outside(body, outside, own)
 
 
-def quotes_outside(body: str, outside: list[str]) -> bool:
-    """The text repeats QUOTE_WORDS words in a row of outside text the turn read."""
+def quotes_outside(body: str, outside: list[str], own: list[str] | None = None) -> bool:
+    """The text repeats QUOTE_WORDS words in a row of outside text the turn read. `own`: texts of Pisa's own
+    (its drafts) taken out of the outside text first: the outside-text rule never fires on Pisa's own
+    words."""
     words = _flat(body).split()
     seen = [f" {_flat(text)} " for text in outside]
+    for mine in (f" {_flat(t)} " for t in own or [] if _flat(t)):
+        seen = [text.replace(mine, " | ") for text in seen]
     for i in range(len(words) - QUOTE_WORDS + 1):
         run = " " + " ".join(words[i : i + QUOTE_WORDS]) + " "
         if any(run in text for text in seen):

@@ -6,13 +6,18 @@
   sha256_hex(JCS(payload)) + "\\n" + recipients)`. JCS is RFC 8785, so the phone can recompute it from what it
   shows (`GET /v1/approvals/{id}` returns `payload` and `recipients` exactly as hashed). `recipients`: every
   address the action writes to or notifies, lowercased and trimmed, once each, sorted, joined by `,`.
-- **The canonical text** (`pisa-approval/2`): the exact bytes the phone's key signs. No line holds outside
-  text: every value is a server id, an enum, a count, a time or a hex digest. Outside text reaches the
-  signature only through the digest.
+- **The canonical text** (`pisa-approval/3`, contract 2.8): the exact bytes the phone's key signs. No line
+  holds outside text: every value is a server id, an enum, a count, a time or a hex digest. Outside text
+  reaches
+  the signature only through the digest. `policy` is the signing policy's version the challenge was issued
+  under and `floor` the kind of key it asks (`domain.signing`): a signature over an older version is refused
+  (`policy_changed`).
 - **The checks on a resume**, in order, the first failure wins: decided, expired, a reject (never signed), the
-  digest recomputed now from the stored row, a tap or voice yes on an approval that needs Face ID, then the
-  challenge (unknown, spent, late, another device's) and the signature over the canonical text the server
-  rebuilds from its own row. The nonce is spent at the first try of a signature, success or not.
+  digest recomputed now from the stored row, a tap or voice yes on an approval that needs a signed yes, then
+  the
+  challenge (unknown, spent, late, another device's), the signature over the canonical text the server
+  rebuilds from its own row, and the policy version the challenge names. The nonce is spent at the first try
+  of a signature, success or not.
 - **The interrupt** (`$defs/ApprovalInterrupt`): its `message` is templated from the kind and a count, never
   outside text.
 """
@@ -25,7 +30,7 @@ from typing import Any, Literal
 
 from pisa.domain import approvals
 
-CANONICAL_HEADER = "pisa-approval/2"
+CANONICAL_HEADER = "pisa-approval/3"
 DIGEST_HEADER = "pisa-approval-digest/2"
 KINDS = approvals.KINDS
 CANONICAL_KEYS = (
@@ -37,12 +42,17 @@ CANONICAL_KEYS = (
     "kind",
     "digest",
     "recipients_count",
+    "policy",
+    "floor",
     "nonce",
     "expires_at",
 )
+FLOORS = ("device", "presence", "biometric")
 INTERRUPT_REASON = "pisa.approval"
 # what a resume can be refused with (CONTRACT-2 §6.1 step 6)
-Refusal = Literal["approval_decided", "approval_expired", "approval_changed", "biometric_required"]
+Refusal = Literal[
+    "approval_decided", "approval_expired", "approval_changed", "biometric_required", "policy_changed"
+]
 # the pure checks' verdict: done ("ok"), refused, or the challenge and the signature are next
 Precheck = Literal["ok", "signature"] | Refusal
 
@@ -136,6 +146,8 @@ def canonical(
     kind: str,
     digest_hex: str,
     recipients_count: int,
+    policy: int,
+    floor: str,
     nonce: str,
     expires_at: str,
 ) -> str:
@@ -144,13 +156,15 @@ def canonical(
         raise ValueError("only an approve is signed; a reject never needs a signature")
     if kind not in KINDS or len(digest_hex) != 64 or any(c not in "0123456789abcdef" for c in digest_hex):
         raise ValueError("bad kind or digest")
+    if floor not in FLOORS or int(policy) < 1:
+        raise ValueError("bad policy or floor")
     values = (server, device, approval_id, interrupt_id, decision, kind, digest_hex)
-    values += (str(int(recipients_count)), nonce, expires_at)
+    values += (str(int(recipients_count)), str(int(policy)), floor, nonce, expires_at)
     return "\n".join([CANONICAL_HEADER, *(_line(k, v) for k, v in zip(CANONICAL_KEYS, values, strict=True))])
 
 
 def parse_canonical(text: str) -> dict[str, str]:
-    """What the phone does before Face ID: refuse anything that is not exactly this shape."""
+    """What the phone does before it signs: refuse anything that is not exactly this shape."""
     lines = text.split("\n")
     if lines[0] != CANONICAL_HEADER:
         raise ValueError("challenge_mismatch: header")
@@ -260,7 +274,7 @@ def precheck(
     *, decided: bool, expired: bool, current_digest: str, requires_biometric: bool, payload: dict[str, Any]
 ) -> Precheck:
     """Checks 1 to 4 (CONTRACT-2 §6.4), from the row as it is now: `ok` (a reject, or a yes that needs no
-    Face ID), a refusal, or `signature` (the challenge and the signature are checked next)."""
+    a signature), a refusal, or `signature` (the challenge and the signature are checked next)."""
     if decided:
         return "approval_decided"
     if expired:
@@ -281,10 +295,14 @@ class ApprovalVerifier:
     `precheck`, then the challenge and the signature against its database (`PhoneKeys.verify_approval`)."""
 
     def __init__(
-        self, verify_signature: Callable[[str | None, bytes, str], bool], now_iso: Callable[[], str]
+        self,
+        verify_signature: Callable[[str | None, bytes, str], bool],
+        now_iso: Callable[[], str],
+        policy: int = 1,
     ) -> None:
         self.verify_signature = verify_signature  # (key id, canonical bytes, signature base64) -> bool
         self.now_iso = now_iso
+        self.policy = policy  # the signing policy's version in force
         self.used_nonces: set[str] = set()
         self.decided: set[str] = set()
 
@@ -329,6 +347,8 @@ class ApprovalVerifier:
             kind=row["kind"],
             digest_hex=current,
             recipients_count=len(normalise_recipients(row["recipients"])),
+            policy=int(challenge["policy"]),
+            floor=str(challenge["floor"]),
             nonce=nonce,
             expires_at=challenge["expires_at"],
         )
@@ -337,5 +357,7 @@ class ApprovalVerifier:
             resume_payload.get("keyId"), text.encode("utf-8"), resume_payload["signature"]
         ):
             return "biometric_required"
+        if int(challenge["policy"]) != self.policy:  # issued under another policy: never spent after a change
+            return "policy_changed"
         self.decided.add(row["approval_id"])
         return "ok"

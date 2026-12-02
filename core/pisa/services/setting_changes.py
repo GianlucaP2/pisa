@@ -105,7 +105,7 @@ class SettingChangesService:
             return results.error(*LOCKED)
         if setting not in LABELS:
             return results.error(
-                f"propose_setting_change: {setting[:40]!r} isn't one Pisa changes",
+                f"propose_setting_change: {setting[:40]!r} isn't one pisa changes",
                 "Only the briefing's rules and the reminders' lead times: the rest is in Settings.",
             )
         current = await self._settings.get()

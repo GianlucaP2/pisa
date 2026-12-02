@@ -91,7 +91,7 @@ def test_the_first_talk_end_to_end(client, db, secrets_key, auth) -> None:  # ty
         ],
         "Vuoi che ne tenga sempre conto?",
     )
-    assert t.words("remember_about_me").startswith("Not stored yet: it is sensitive, so Pisa asks")
+    assert t.words("remember_about_me").startswith("Not stored yet: it is sensitive, so pisa asks")
     assert t.reply.endswith("Vuoi che ne tenga sempre conto: «È allergico alle noci»?")  # the server asks
     assert claims(db) == [("goal", "Vuole non arrivare tardi", "said", False, False, 0.33)]
     t = turn("sì", [("confirm_remember", {})])
@@ -117,7 +117,7 @@ def test_the_first_talk_end_to_end(client, db, secrets_key, auth) -> None:  # ty
         ],
     )
     assert t.words("remember_about_me") == (
-        "Nothing stored: the user asked Pisa never to learn about «politica». Don't mention it."
+        "Nothing stored: the user asked pisa never to learn about «politica». Don't mention it."
     )
     readback = t.words("first_talk", 2)
     assert "Vuole non arrivare tardi" in readback and "allergic" not in readback  # never a sensitive item
@@ -140,7 +140,7 @@ def test_a_sensitive_claim_is_asked_once(db, secrets_key) -> None:  # type: igno
     again = said(db, secrets_key, "sono celiaco", step, device=t.device)
     assert (
         again.words("remember_about_me")
-        == "Nothing stored: the user didn't say yes when Pisa asked. Don't ask again."
+        == "Nothing stored: the user didn't say yes when pisa asked. Don't ask again."
     )
     assert claims(db) == []
 

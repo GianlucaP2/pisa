@@ -1,7 +1,7 @@
 """They delete, Pisa never does. Their deletion by family and age: `preview` counts what would go, `start`
 records the signed deletion and runs it in the background (the phone never waits on it), once the API has
 checked the phone's signature (`device` challenge, op `erase`, the target `<family>:<YYYY-MM-DD>`, like
-shortening `messages_retention`). `job` reads its state and counts (no second Face ID for a retry).
+shortening `messages_retention`). `job` reads its state and counts (no second signature for a retry).
 
 one job at a time (a lock held for the whole job), keyset batches, a table finished only when
 nothing still qualifies, counts that survive a resume. The preview counts what the delete
@@ -431,7 +431,7 @@ async def _work(conn: AsyncConnection, erase_id: uuid.UUID, clock: Callable[[], 
 
 
 # SQLSTATE classes a resume outlives: the connection (08), a deadlock or serialization (40), the server going
-# down (57P01-57P03). The job stays `running`; the 15-minute resume picks it up, no second Face ID
+# down (57P01-57P03). The job stays `running`; the 15-minute resume picks it up, no second signature
 _TRANSIENT = ("08", "40", "57P01", "57P02", "57P03")
 
 

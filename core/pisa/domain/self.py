@@ -63,6 +63,22 @@ def asked_words(text: str) -> list[str]:
     return [w for question in re.findall(r"[^.!?…]+\?", text) for w in form.echo_words(question)]
 
 
+def said_by_pisa(heard: str, lines: Iterable[str], *, bare: Callable[[str], bool]) -> bool:
+    """Their bare yes or no (`bare`) is how a sentence of one of Pisa's own lines still live opens ("Va
+    bene, ho preparato…", "Ok."): it may be Pisa's own speech heard back (the speaker, an echo, Pisa's own
+    transcript), so it never answers an approval. Only the user's own turn does; the card on the phone still
+    takes their yes. A yes Pisa names inside a sentence ("aspetta il tuo sì") is not Pisa's own."""
+    words = form.echo_words(heard)
+    if not words or not bare(heard):
+        return False
+    for line in lines:
+        for sentence in re.split(r"(?<=[.!?…:;])\s+", line):
+            opens = form.echo_words(sentence)[: len(words)]
+            if len(opens) == len(words) and all(same_word(w, o) for w, o in zip(words, opens, strict=True)):
+                return True
+    return False
+
+
 def recent(lines: Iterable[Line], now: float) -> list[Line]:
     """Pisa's lines whose echo can still come back at `now`."""
     return [line for line in lines if line.until() >= now]

@@ -242,9 +242,11 @@ def _cmd_devices_revoke(args: argparse.Namespace) -> int:
 
 
 def _cmd_phone_keys_reset(args: argparse.Namespace) -> int:
-    """re-pairing the iPhone revokes the device its Face ID key lives on, so that key signs
+    """re-pairing the iPhone revokes the device its phone key lives on, so that key signs
     nothing and a new one can't join (a later key needs a live signer). On the host only (like pairing): the
-    phone keys and their open challenges go; the iPhone registers its key again as the first one.
+    phone keys and their open challenges go, and the signing policy goes back to `device` everywhere (contract
+    2.8: with no key left, nothing could sign a stricter one); the iPhone registers its key again as the first
+    one.
 
     `--keep <device_id>` is required and every other device is revoked, so the first key goes
     to the device the user named, never to whoever asks first (a copied token's device would). The push relay
@@ -257,7 +259,12 @@ def _cmd_phone_keys_reset(args: argparse.Namespace) -> int:
     from pisa.services.devices import end
 
     async def go(conn: Any, settings: Settings) -> int:
+        from psycopg.types.json import Jsonb
+
+        from pisa.domain import locale
+        from pisa.domain import signing as signing_rules
         from pisa.infra.keys import KeyStore
+        from pisa.services import signing_policy
 
         row = await (
             await conn.execute(
@@ -289,14 +296,28 @@ def _cmd_phone_keys_reset(args: argparse.Namespace) -> int:
             ).fetchall()
             keys.extend(await (await conn.execute("DELETE FROM phone_keys RETURNING key_id")).fetchall())
             await conn.execute("DELETE FROM phone_challenges WHERE used_at IS NULL")
+            # contract 2.8: no key is left, so the signing policy goes back to a headless server's (`device`
+            # everywhere, a new version, nothing pending): the host's recovery, never a lockout
+            await conn.execute(
+                "UPDATE signing_policy SET minimum = 'device', floors = %s, version = version + 1, "
+                "pending_id = NULL, pending_change = NULL, pending_by = NULL, pending_at = NULL, "
+                "pending_effective_at = NULL, raise_offered_at = NULL, updated_at = now() WHERE id = 1",
+                (Jsonb(dict.fromkeys(signing_rules.FLOORED, "device")),),
+            )
             return [other for (other,) in others]
 
         # committed first, then the relay forgets each handle
         async with _http_client() as http:
             others = await end(conn, reset, keys=KeyStore(settings.secrets_key), relay=_relay(settings, http))
+        # the event and its time only (the logger stamps it); every device left (the kept one) is told
+        get_logger("pisa.phone_keys").info("phone_keys_reset")
+        await signing_policy.tell_as(
+            conn, locale.TAGS[settings.language], settings.timezone, datetime.now(UTC), "host_reset", keep
+        )
         print(
             f"Phone keys removed: {len(keys)}; other devices revoked: {len(others)} (pair them again). "
-            f"Open Pisa on the iPhone ({row[0]}): it registers its Face ID key again."
+            "The signing policy is back to device keys everywhere. "
+            f"Open pisa on the iPhone ({row[0]}): it registers its key again; then raise the policy from it."
         )
         return 0
 
@@ -799,7 +820,7 @@ def main(argv: list[str] | None = None) -> int:
     add_consent_parser(sub, lambda a: cmd_consent(a, get_settings()))
     add_google_parser(sub, lambda a: cmd_google_setup(a, get_settings()))
 
-    phone_keys = sub.add_parser("phone-keys", help="the iPhone's Face ID keys").add_subparsers(
+    phone_keys = sub.add_parser("phone-keys", help="the phone's signing keys").add_subparsers(
         dest="phone_keys_command", required=True
     )
     reset = phone_keys.add_parser(

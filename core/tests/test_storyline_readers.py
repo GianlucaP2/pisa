@@ -507,7 +507,7 @@ def test_storyline_progress_after_outside_text_needs_owner_words(db, secrets_key
     assert said.startswith("Not recorded") and story_state(db) == "sold"
     # the user's own words repeating a key only the email holds: they must carry it themselves
     said = Chat(db).call("Ho già spedito", "ORD-12345", "shipped", "Ho già spedito", outside=email)
-    assert said.startswith("Not recorded: ") and "from what Pisa read" in said and story_state(db) == "sold"
+    assert said.startswith("Not recorded: ") and "from what pisa read" in said and story_state(db) == "sold"
     # the user's own words, with a ref from the card, after outside text: it moves
     ref = cards_now(db).cards[0].ref
     ok = Chat(db).call("Ho già spedito", ref, "shipped", "Ho già spedito", outside=email)

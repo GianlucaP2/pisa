@@ -40,7 +40,7 @@ class ApprovalResumeIn(BaseModel):
         default=None, description="biometric: the challenge's nonce (POST /v1/phone/challenge)"
     )
     signature: Annotated[str, Field(max_length=200)] | None = Field(
-        default=None, description="biometric: the signature of the `pisa-approval/2` text, DER, base64"
+        default=None, description="biometric: the signature of the `pisa-approval/3` text, DER, base64"
     )
     keyId: Annotated[str, Field(min_length=1, max_length=80)] | None = Field(
         default=None, description="biometric: the signing key"
@@ -52,6 +52,11 @@ THREAD_PREFIX = "pisa-approval:"
 ERROR_CODES = frozenset(
     {"approval_changed", "approval_expired", "approval_decided", "biometric_required", "action_failed"}
 )
+
+
+# the signing policy's refusals (contract 2.8): on an approval's thread they are `biometric_required` (the
+# closed set), the message saying which
+SIGNATURE_CODES = frozenset({"signature_kind_required", "policy_changed"})
 
 
 def thread_of(approval_id: str) -> str:
@@ -67,7 +72,7 @@ def interrupt_of(approval: OutgoingApproval) -> dict[str, Any] | None:
     if approval.digest is None or approval.server is None:
         return None
     approval_id = approval.id.lower()
-    return approval_sign.interrupt_for(
+    interrupt = approval_sign.interrupt_for(
         interrupt_id=approval_sign.interrupt_id_for(approval_id),
         approval_id=approval_id,
         kind=approval.kind,
@@ -79,6 +84,12 @@ def interrupt_of(approval: OutgoingApproval) -> dict[str, Any] | None:
         server=approval.server,
         lang=approval.lang,
     )
+    if approval.draft_ref:  # contract 2.8: an email's draft; not part of the digest
+        pisa = interrupt["metadata"]["pisa"]
+        pisa["draftRef"] = approval.draft_ref
+        if approval.gmail_url:
+            pisa["gmailUrl"] = approval.gmail_url
+    return interrupt
 
 
 def state_value(state: dict[str, Any]) -> dict[str, Any]:
@@ -91,6 +102,13 @@ def state_value(state: dict[str, Any]) -> dict[str, Any]:
     }
     if state.get("by"):
         value["by"] = state["by"]
+    # contract 2.8: a failure's code and its Retry; the key kind a yes needs now (`signature_needed`)
+    if state.get("failure_code"):
+        value["failureCode"] = state["failure_code"]
+    if "retry" in state:
+        value["retry"] = bool(state["retry"])
+    if state.get("required"):
+        value["required"] = state["required"]
     return value
 
 

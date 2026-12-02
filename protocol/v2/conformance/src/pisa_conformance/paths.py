@@ -36,6 +36,7 @@ ROOT = data_root()
 SCHEMA = ROOT / "schema" / "pisa-contract-2.schema.json"
 CATALOG = ROOT / "catalog" / "pisa-core.catalog.v1.json"
 CATALOG_V2 = ROOT / "catalog" / "pisa-core.catalog.v2.json"  # core:2: core:1 and WeatherSummary
+CATALOG_V3 = ROOT / "catalog" / "pisa-core.catalog.v3.json"
 VENDOR = ROOT / "vendor"
 FIXTURES = ROOT / "fixtures"
 EXAMPLES = ROOT / "examples"

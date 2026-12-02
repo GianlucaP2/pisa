@@ -140,7 +140,7 @@ def payload(
 ) -> dict[str, Any]:  # fmt: skip
     """The `drawing` object's data on the wire (protocol: present.object kind drawing)."""
     body = {
-        "drawing_id": drawing_id, "title": " ".join(title.split())[: rules.TITLE_MAX] or "Pisa",
+        "drawing_id": drawing_id, "title": " ".join(title.split())[: rules.TITLE_MAX] or "pisa",
         "summary": " ".join(summary.split())[: rules.SUMMARY_MAX], "kind": kind,
         "html": rules.seal(html), "data": data, "libraries": rules.libraries(html),
     }  # fmt: skip
@@ -163,7 +163,7 @@ def outside_before_drawing() -> list[str]:
 WORDS_ONLY = 'Not drawn: they asked for words only ("disegna meno"). Say it in words.'
 AFTER_OUTSIDE = (
     "Not drawn: this turn read outside text (mail, the web, the map, reviews, public feeds, a drawing's "
-    "tapped text): Pisa never draws after it. Show it with show_sheet, or say it in words."
+    "tapped text): pisa never draws after it. Show it with show_sheet, or say it in words."
 )
 
 
@@ -195,7 +195,7 @@ def add_drawing_tools(
         if turn.kept is None:
             return ""
         return (
-            f"\nPisa's last drawing of this conversation ({turn.kept_at}, a "
+            f"\npisa's last drawing of this conversation ({turn.kept_at}, a "
             f"{turn.kept.get('kind', 'other')}) "
             "is "
             "kept: for another view of it, my_drawing, then show_drawing."
@@ -211,7 +211,7 @@ def add_drawing_tools(
         focus: Focus = "take",
     ) -> str:
         """Draw the answer live on their phone when a picture serves better than words (a flow, a schema, a
-        chart, a comparison, a timeline, a small explorer). You write a self-contained page; Pisa checks it,
+        chart, a comparison, a timeline, a small explorer). You write a self-contained page; pisa checks it,
         seals it and sends it. Read the drawing skill first.
 
         Args:
@@ -295,7 +295,7 @@ def add_drawing_tools(
         if kept is None:
             return "No drawing is kept in this conversation."
         code = data_block(
-            "drawing-code", str(kept.get("html", "")), what="Pisa's own code of the last drawing"
+            "drawing-code", str(kept.get("html", "")), what="pisa's own code of the last drawing"
         )
         values = data_block(
             "drawing-data", json.dumps(kept.get("data", {}), ensure_ascii=False),
@@ -314,8 +314,8 @@ def add_drawing_tools(
     async def save_drawing(
         name: str, description: str, reads: list[DrawingReadIn], data: dict[str, Any]
     ) -> str:
-        """Keep the last drawing as one of Pisa's views ("salvalo come <nome>"), ONLY when their words this
-        turn ask to keep it. Its code is kept as it is; `reads` (Pisa's read-only tools, as save_view's) run
+        """Keep the last drawing as one of pisa's views ("salvalo come <nome>"), ONLY when their words this
+        turn ask to keep it. Its code is kept as it is; `reads` (pisa's read-only tools, as save_view's) run
         again each time and `data` maps their results into PISA_DATA: each value a placeholder {{n.path}}
         (read n's result, dotted; a whole list or object too) or a value the drawing's data already had.
 
@@ -336,7 +336,7 @@ def add_drawing_tools(
         # a saved drawing never reads outside text again (mail, the web, the map, feeds)
         if any(r.tool in OUTSIDE_READS for r in reads):
             return (
-                "Not saved: a drawing's reads are Pisa's own lists only (time, agenda, tasks, plan, "
+                "Not saved: a drawing's reads are pisa's own lists only (time, agenda, tasks, plan, "
                 "weather): mail, the web, the map and public feeds never fill a drawing. Save a sheet with "
                 "save_view instead."
             )

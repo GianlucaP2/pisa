@@ -28,12 +28,15 @@ row up to the moment of the request, today's too. A day after tomorrow: 400 `val
 
 It always needs a signed device operation, carried in three headers: get the text to sign with
 `POST /v1/phone/challenge {"action": "device", "op": "erase", "target": "<family>:<before>"}` →
-`{nonce, canonical, expires_at}`, where `canonical` is
+`{nonce, canonical, expires_at, policy, floor}`, where `canonical` is (contract 2.8: the server's signing
+policy version and the kind of key it asks are named in it)
 
 ```text
 pisa-device
 op=erase
 target=messages:2026-01-01
+policy=1
+floor=device
 nonce=0ND6Jy9zSby1QOXYM_335Be3jPWJbknf
 expires_at=2026-11-18T22:05:38.799864+01:00
 ```
@@ -100,6 +103,8 @@ headers with the request. `pisa client delete-conversation` does it for the comm
 pisa-device
 op=conversation
 target=conversation:5b0c3f2a-1d4e-4f7a-8b6c-5d4e3f2a1b0c
+policy=1
+floor=device
 nonce=0ND6Jy9zSby1QOXYM_335Be3jPWJbknf
 expires_at=2026-11-18T22:05:38.799864+01:00
 ```
@@ -119,5 +124,5 @@ the job: done, 0 rows
 The other signed device operations (`provider_key`, `model_server`, `connector`, `revoke_device`,
 `pairing_offer`, `pairing_confirm`...) use the same challenge and headers with your device key,
 with their own `op` and `target` (each endpoint's description names them). Unlike the deletes (and the paid OK,
-`paid_ack`), those are checked
-only once the server holds a Face ID key (the PISA app's); until then they pass unsigned.
+`paid_ack`), those pass unsigned only before the server holds any phone key and while its signing policy asks a
+device key; every signature must come from a key of a kind the policy accepts ([Pairing](../pairing.md#signed-operations)).

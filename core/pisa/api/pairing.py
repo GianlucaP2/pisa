@@ -22,13 +22,17 @@ from pisa.api.deps import DeviceDep, RuntimeDep, SignedDep
 from pisa.api.rest import ERROR_RESPONSES
 from pisa.domain import proxies as proxies_rules
 from pisa.logging import get_logger
-from pisa.services import devices, disclosure, endpoints, pairing
+from pisa.services import devices, disclosure, endpoints, pairing, signing_policy
 from pisa.services.phone_keys import digest
 from pisa.services.session import FrameError
 
 _log = get_logger("pisa.api.pairing")
 router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 NO_AUTH: dict[str, Any] = {"security": []}
+SIGNED_403: dict[str, Any] = {
+    "model": schemas.ErrorResponse,
+    "description": "biometric_required, signature_kind_required",
+}
 
 
 @router.post(
@@ -68,7 +72,7 @@ async def pair(body: schemas.QrPairRequest, request: Request, runtime: RuntimeDe
 
 @router.post(
     "/pair/offers", status_code=201, response_model=schemas.PairingOffer, tags=["pairing"],
-    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    responses={403: SIGNED_403},
 )  # fmt: skip
 async def pair_offer(
     body: schemas.PairingOfferRequest,
@@ -80,7 +84,9 @@ async def pair_offer(
     """A paired phone offers to pair a new device (CONTRACT-2 §4.3.1, proposed): a token as `pisa pair` makes
     it, with its QR and typed fallback. The new device pairs with `POST /v1/pair/begin` and `POST /v1/pair` as
     usual; this phone, not the server's CLI, confirms it. Signed device op `pairing_offer`, target the SHA-256
-    hex of the body as sent, once Pisa has a Face ID key. There is no `signer` field: a body carrying one is
+    hex of the body as sent, by a key of this device that the signing policy accepts for `keys` (contract 2.8;
+    unsigned only before pisa holds any key, while the policy asks `device`). There is no `signer` field: a
+    body carrying one is
     400 `validation_failed` (`PairingOfferRequest`), as a key that signs device ops is made only on the server
     (`pisa pair --signer`). A watch offers nothing (WATCH-1: 403 `biometric_required`)."""
     target = digest((await request.body()).decode())
@@ -116,7 +122,7 @@ async def pair_offer_withdraw(offerId: str, device: DeviceDep, runtime: RuntimeD
 
 @router.post(
     "/pair/offers/{offerId}/confirm", response_model=schemas.PairingOffer, tags=["pairing"],
-    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    responses={403: SIGNED_403},
 )  # fmt: skip
 async def pair_offer_confirm(
     offerId: str,
@@ -126,7 +132,8 @@ async def pair_offer_confirm(
     signed: SignedDep,
 ) -> dict[str, Any]:
     """Confirm the new device after comparing the SAS. Signed device op `pairing_confirm`, target
-    `<pairingId>:<sas>`, so Face ID approves exactly the device whose digits the user compared. 409 when the
+    `<pairingId>:<sas>` (class `keys`), so the signature approves exactly the device whose digits the user
+    compared. 409 when the
     pairing is not this offer's one awaiting confirmation, or the digits are not the server's."""
     target = f"{body.pairingId}:{body.sas}"
     await runtime.autopilot.keys.guard(
@@ -186,9 +193,14 @@ async def session_nonce(
 async def session(body: schemas.SessionRequest, runtime: RuntimeDep) -> dict[str, str]:
     """A 1 h session token for REST and `/v2/live`, for the device key's signature over
     `pisa-session/1\\n<deviceId>\\n<nonce>`. The nonce is spent even when this fails. 401 `auth_failed` for a
-    nonce or signature that does not hold, 401 `device_revoked` for a revoked device."""
+    nonce or signature that does not hold, 401 `device_revoked` for a revoked device, and for a device that is
+    not a phone or a watch and was not seen for PISA_DEVICE_IDLE_DAYS (30) days: it is signed out then, and
+    pairs again (contract 2.8; never the device holding the only presence-or-better key)."""
     async with runtime.pool.connection() as conn:
-        return await pairing.create_session(conn, body.deviceId, body.nonce, body.signature)
+        return await pairing.create_session(
+            conn, body.deviceId, body.nonce, body.signature,
+            idle_days=runtime.settings.device_idle_days, owner=runtime.owner,
+        )  # fmt: skip
 
 
 @router.delete("/devices/me", status_code=204, tags=["devices"])
@@ -199,6 +211,7 @@ async def unpair(device: DeviceDep, runtime: RuntimeDep) -> Response:
     async with runtime.pool.connection() as conn:
         # unpaired, then the relay forgets the handle (best effort)
         await devices.end(conn, [device.id], keys=runtime.push.keys, relay=runtime.push.relay, how="unpair")
+        await signing_policy.tell(conn, runtime.owner, runtime.clock(), "device_revoked", device.id)
     return Response(status_code=204)
 
 

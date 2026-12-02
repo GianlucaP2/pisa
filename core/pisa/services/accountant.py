@@ -2,7 +2,7 @@
 lists the year's documents it holds (bills, receipts, the residency count, the vault) and drafts **one**
 email to the accountant they name, with the attachments: the bills' and receipts' PDFs (Gmail still holds
 them; at most `MAX_FILES`, `MAX_BYTES` together) and two summaries Pisa writes. It is sent only through the
-approval path: the card, with Face ID (`ActionsService.draft_package`). The draft stays a draft.
+approval path: the card, with a signed yes (`ActionsService.draft_package`). The draft stays a draft.
 
 Logs carry counts only.
 """

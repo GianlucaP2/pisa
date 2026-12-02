@@ -63,6 +63,11 @@ class ErrorBody(BaseModel):
         description="409 provider_in_use: the feature slots the key still serves; 400 model_incompatible "
         "(a key's replacement): the slots no model of the replacement can serve",
     )
+    required: Literal["device", "presence", "biometric"] | None = Field(
+        default=None,
+        description="403 signature_kind_required (contract 2.8): the kind of key the signing policy asks for "
+        "this action; the key that signed is weaker",
+    )
     reason: Literal["paid_ack_required"] | None = Field(
         default=None,
         description="409 place_provider_not_configured: `paid_ack_required` when a paid provider is set up "
@@ -363,8 +368,10 @@ class GoogleTierSet(BaseModel):
 class GoogleTierBy(BaseModel):
     device_id: str | None = Field(description="the declaring device; null for the server's operator")
     device_name: str | None = Field(description="its name when it declared; null for the operator")
-    via: Literal["face_id", "device_key", "session", "host"] = Field(
-        description="`face_id`: the phone's Face ID key signed it; `device_key`: a device's own key; "
+    via: Literal["face_id", "presence_key", "device_key", "session", "host"] = Field(
+        description="`face_id`: a biometric key signed it (contract 2.8: proven by App Attest or a vouch); "
+        "`presence_key`: a key that needs the user present (Face ID or the passcode); `device_key`: a device "
+        "key (a client's own, or a key with no proof); "
         "`session`: a lowering, which needs no signature; `host`: the operator's own `pisa setup`"
     )
 
@@ -2238,7 +2245,10 @@ class Approval(BaseModel):
     )
     result: str | None = Field(description="done: what was done; failed: the cause")
     undo_until: DateTime | None = Field(description="Calendar kinds: POST …/undo works until then (24 h)")
-    requires_biometric: bool = Field(description="Approve only with auth=biometric (Face ID)")
+    requires_biometric: bool = Field(
+        description="Approve only signed (`auth=biometric`, the contract's word for a signed approval), by a "
+        "key the signing policy accepts for the approval's class (contract 2.8; Face ID is one way to sign)"
+    )
     origin: Literal["words", "proposal", "held"] = Field(
         description="words = done at once on the user's own words (no question); proposal = Pisa's "
         "proposal, one yes (other attendees, or an option chosen); held = not in the user's words or after "
@@ -2252,12 +2262,50 @@ class Approval(BaseModel):
     tier: Literal[0, 1, 2] = Field(
         default=1,
         description="0 information; 1 send, book, contact (one yes); 2 money or Pisa's own code "
-        "(Face ID, signed by the phone's key)",
+        "(signed, by a key the signing policy accepts for `money`)",
     )
     verified: Literal["verified", "not_verified"] | None = Field(
         default=None,
         description="After it ran, whether the provider's own state confirmed it (read back); "
         "null before it ran",
+    )
+    draft_ref: str | None = Field(
+        default=None,
+        description="Contract 2.8 (feature `approvals.draft_link`): an email approval's draft, as "
+        "the draft's `id` (`GET /v1/drafts/{id}`), once the draft exists and is still kept (90 days); null "
+        "for every other approval",
+    )
+    gmail_url: str | None = Field(
+        default=None,
+        description="Contract 2.8 (feature `approvals.draft_link`): where the email approval's draft "
+        "opens in Gmail (the same as the draft's `gmail_url`); null when the approval has no draft or none is"
+        " stored for it",
+    )
+    end_state: Literal["done", "failed", "handed_over"] | None = Field(
+        default=None,
+        description="Contract 2.8 (feature `approvals.one_yes`): how the approved action ended: done; failed "
+        "(`failure_code` says why); handed_over (the user finishes it in the provider's own app: `result` "
+        "says how, e.g. open the draft in Gmail). Null while it waits or runs, and when it was rejected or "
+        "expired",
+    )
+    failure_code: Literal["not_done", "auth", "changed", "outcome_unknown"] | None = Field(
+        default=None,
+        description="Contract 2.8 (feature `approvals.one_yes`), with `end_state` failed: not_done (the "
+        "provider refused it: nothing happened), auth (Google's authorization lapsed: nothing happened), "
+        "changed (it changed after the yes: nothing happened), outcome_unknown (nothing proves it didn't "
+        "happen: pisa reads it back, never runs it again). Null otherwise",
+    )
+    retry_available: bool = Field(
+        default=False,
+        description="Contract 2.8 (feature `approvals.one_yes`): `POST /v1/approvals/{id}/retry` runs the "
+        "action once more with the yes already given: a failure that proves nothing happened (not_done, "
+        "auth), not retried yet, while the approval is unexpired. The app shows one Retry, never a new "
+        "question",
+    )
+    latched: bool = Field(
+        default=False,
+        description="Contract 2.8 (feature `approvals.one_yes`): the user's yes was given for this action: a "
+        "second ask for the same action (its digest) gets this approval's state, never a second card",
     )
 
 

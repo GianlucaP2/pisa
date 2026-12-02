@@ -22,7 +22,10 @@ CASES = [
 def test_the_canonical_text_matches_the_vector(case: dict) -> None:
     challenge = case["challenge"]
     subject = {"op": challenge["op"], "target": challenge["target"]}
-    assert canonical(challenge["action"], subject, case["nonce"], case["expires_at"]) == case["canonical"]
+    text = canonical(
+        challenge["action"], subject, case["nonce"], case["expires_at"], case["policy"], case["floor"]
+    )
+    assert text == case["canonical"]
     if case.get("body") is not None:
         digest = hashlib.sha256(case["body"].encode()).hexdigest()
         assert digest == case["bodySha256"]

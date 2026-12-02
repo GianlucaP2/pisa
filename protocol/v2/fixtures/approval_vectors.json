@@ -1,9 +1,9 @@
 {
-  "description": "PISA contract 2 approval vectors (CONTRACT-2 §6). Synthetic. Each verifier case runs on a fresh verifier holding usedNonces; payload is submitted once per entry of expect, in order.",
+  "description": "PISA contract 2 approval vectors (CONTRACT-2 §6; pisa-approval/3 since contract 2.8). Synthetic. Each verifier case runs on a fresh verifier holding usedNonces, with the signing policy's version in force `policy`; payload is submitted once per entry of expect, in order.",
   "signature": {
     "algorithm": "ECDSA P-256 SHA-256, DER, base64",
     "keyId": "phone-key-1",
-    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtfPlVrbXFPLRPE8IwL2kpW7DMlskwrSVN/gGys1WHyFzFfdYjP6mZ7ogyYzwfFjKgLw6eK/M6DWyw+FRT1wl/A=="
+    "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExL87QALcFjpp3AAuVGLmpvgvkNSZp4YH5PzJ8RWtzb4LrUm/7BmbTsVnNWe15IpEhCPy9sIOONdrYzV3+LLTHg=="
   },
   "jcs": [
     {
@@ -211,10 +211,12 @@
         "kind": "email_send",
         "digest_hex": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "recipients_count": 1,
+        "policy": 3,
+        "floor": "presence",
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z"
       },
-      "text": "pisa-approval/2\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
+      "text": "pisa-approval/3\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\npolicy=3\nfloor=presence\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
     },
     {
       "fields": {
@@ -226,28 +228,34 @@
         "kind": "calendar_move",
         "digest_hex": "fea3988b86ec0824727523d1b541ac067aa74db37987b2b312e9a28f5117c38f",
         "recipients_count": 0,
+        "policy": 3,
+        "floor": "presence",
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z"
       },
-      "text": "pisa-approval/2\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-2\ndecision=approve\nkind=calendar_move\ndigest=fea3988b86ec0824727523d1b541ac067aa74db37987b2b312e9a28f5117c38f\nrecipients_count=0\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
+      "text": "pisa-approval/3\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-2\ndecision=approve\nkind=calendar_move\ndigest=fea3988b86ec0824727523d1b541ac067aa74db37987b2b312e9a28f5117c38f\nrecipients_count=0\npolicy=3\nfloor=presence\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
     }
   ],
   "phoneRejects": [
     {
       "why": "an extra line",
-      "text": "pisa-approval/2\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z\nsummary=hello"
+      "text": "pisa-approval/3\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\npolicy=3\nfloor=presence\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z\nsummary=hello"
     },
     {
       "why": "lines reordered",
-      "text": "pisa-approval/2\ndevice=00000000-0000-4000-8000-0000000000d1\nserver=srv_synthetic0001_Qm7Zr2Xc\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
+      "text": "pisa-approval/3\ndevice=00000000-0000-4000-8000-0000000000d1\nserver=srv_synthetic0001_Qm7Zr2Xc\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\npolicy=3\nfloor=presence\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
     },
     {
       "why": "wrong header",
-      "text": "pisa-approval/1\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
+      "text": "pisa-approval/2\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\npolicy=3\nfloor=presence\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
+    },
+    {
+      "why": "no policy lines (a pisa-approval/2 text)",
+      "text": "pisa-approval/2\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z"
     },
     {
       "why": "a trailing newline",
-      "text": "pisa-approval/2\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z\n"
+      "text": "pisa-approval/3\nserver=srv_synthetic0001_Qm7Zr2Xc\ndevice=00000000-0000-4000-8000-0000000000d1\napproval_id=33333333-3333-4333-8333-333333333333\ninterrupt_id=int-1\ndecision=approve\nkind=email_send\ndigest=5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6\nrecipients_count=1\npolicy=3\nfloor=presence\nnonce=bm9uY2UtMQ==\nexpires_at=2026-11-18T10:05:00Z\n"
     }
   ],
   "verifier": [
@@ -273,18 +281,21 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEQCIAFNACv5i1NTr0ooaB31S0wXFYl4dvcWgt0zCft8bfbPAiBtKKyBHYHjeusibfromNfHZYG4GFhc+1R/1xqE61IOgQ==",
+        "signature": "MEUCIBJ2YsM73MojAK9wzweJDg3blZB1m7c+aPBdKX+bO2vuAiEA9AcSnT+B0XHedlkZDj4QSVI7t6inS3vVgw1cMii9Ef0=",
         "keyId": "phone-key-1"
       },
       "expect": [
@@ -314,7 +325,9 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
@@ -322,12 +335,13 @@
       "usedNonces": [
         "bm9uY2UtMQ=="
       ],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEQCIAFNACv5i1NTr0ooaB31S0wXFYl4dvcWgt0zCft8bfbPAiBtKKyBHYHjeusibfromNfHZYG4GFhc+1R/1xqE61IOgQ==",
+        "signature": "MEUCIBJ2YsM73MojAK9wzweJDg3blZB1m7c+aPBdKX+bO2vuAiEA9AcSnT+B0XHedlkZDj4QSVI7t6inS3vVgw1cMii9Ef0=",
         "keyId": "phone-key-1"
       },
       "expect": [
@@ -356,18 +370,21 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEQCIAFNACv5i1NTr0ooaB31S0wXFYl4dvcWgt0zCft8bfbPAiBtKKyBHYHjeusibfromNfHZYG4GFhc+1R/1xqE61IOgQ==",
+        "signature": "MEUCIBJ2YsM73MojAK9wzweJDg3blZB1m7c+aPBdKX+bO2vuAiEA9AcSnT+B0XHedlkZDj4QSVI7t6inS3vVgw1cMii9Ef0=",
         "keyId": "phone-key-1"
       },
       "expect": [
@@ -397,18 +414,21 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEQCIAFNACv5i1NTr0ooaB31S0wXFYl4dvcWgt0zCft8bfbPAiBtKKyBHYHjeusibfromNfHZYG4GFhc+1R/1xqE61IOgQ==",
+        "signature": "MEUCIBJ2YsM73MojAK9wzweJDg3blZB1m7c+aPBdKX+bO2vuAiEA9AcSnT+B0XHedlkZDj4QSVI7t6inS3vVgw1cMii9Ef0=",
         "keyId": "phone-key-1"
       },
       "expect": [
@@ -437,18 +457,21 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEYCIQDQ9d74dJLc/5Ni1qyijRd54MhTZ3YyT+6+Qft8tZSoxwIhAP0EISCWirKEMLeITuzqvUizUKPizfiRrjUaiu5HsKXT",
+        "signature": "MEUCIQCi9h2JW0blWhXjPbWhtB1B36Y7XMa79rMSaCw19L001wIgGw0QzGyAiDcemGOg128rW2nJh9W2tAzL3f2pbb0p5RY=",
         "keyId": "phone-key-1"
       },
       "expect": [
@@ -477,18 +500,21 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_other_install_9Tq4LmWx2p",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEQCIAFNACv5i1NTr0ooaB31S0wXFYl4dvcWgt0zCft8bfbPAiBtKKyBHYHjeusibfromNfHZYG4GFhc+1R/1xqE61IOgQ==",
+        "signature": "MEUCIBJ2YsM73MojAK9wzweJDg3blZB1m7c+aPBdKX+bO2vuAiEA9AcSnT+B0XHedlkZDj4QSVI7t6inS3vVgw1cMii9Ef0=",
         "keyId": "phone-key-1"
       },
       "expect": [
@@ -517,18 +543,21 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "other-device"
+        "device": "other-device",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEQCIAFNACv5i1NTr0ooaB31S0wXFYl4dvcWgt0zCft8bfbPAiBtKKyBHYHjeusibfromNfHZYG4GFhc+1R/1xqE61IOgQ==",
+        "signature": "MEUCIBJ2YsM73MojAK9wzweJDg3blZB1m7c+aPBdKX+bO2vuAiEA9AcSnT+B0XHedlkZDj4QSVI7t6inS3vVgw1cMii9Ef0=",
         "keyId": "phone-key-1"
       },
       "expect": [
@@ -557,12 +586,15 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "tap",
@@ -594,12 +626,15 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "reject",
         "auth": "tap",
@@ -631,18 +666,21 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEQCIAFNACv5i1NTr0ooaB31S0wXFYl4dvcWgt0zCft8bfbPAiBtKKyBHYHjeusibfromNfHZYG4GFhc+1R/1xqE61IOgQ==",
+        "signature": "MEUCIBJ2YsM73MojAK9wzweJDg3blZB1m7c+aPBdKX+bO2vuAiEA9AcSnT+B0XHedlkZDj4QSVI7t6inS3vVgw1cMii9Ef0=",
         "keyId": "phone-key-1"
       },
       "expect": [
@@ -671,18 +709,21 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEQCIAFNACv5i1NTr0ooaB31S0wXFYl4dvcWgt0zCft8bfbPAiBtKKyBHYHjeusibfromNfHZYG4GFhc+1R/1xqE61IOgQ==",
+        "signature": "MEUCIBJ2YsM73MojAK9wzweJDg3blZB1m7c+aPBdKX+bO2vuAiEA9AcSnT+B0XHedlkZDj4QSVI7t6inS3vVgw1cMii9Ef0=",
         "keyId": "phone-key-1"
       },
       "expect": [
@@ -711,12 +752,15 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "tap",
@@ -748,23 +792,69 @@
       "challenge": {
         "nonce": "bm9uY2UtMQ==",
         "expires_at": "2026-11-18T10:05:00Z",
-        "device": "00000000-0000-4000-8000-0000000000d1"
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
       },
       "interruptId": "int-1",
       "server": "srv_synthetic0001_Qm7Zr2Xc",
       "device": "00000000-0000-4000-8000-0000000000d1",
       "usedNonces": [],
+      "policy": 3,
       "payload": {
         "decision": "approve",
         "auth": "biometric",
         "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
         "nonce": "bm9uY2UtMQ==",
-        "signature": "MEQCIAxkQhuIYtSi1jq8dmbtUlTrr2C/4qnv+kYUafHt4fd/AiAYZf2dLmjxgAc2xsS0EYFfgY1s+ZF8s51H1k0DTKu/ew==",
+        "signature": "MEUCIEn4kZmZ7UfhlivgUOX6vHySkURuvIQvLQEKwsD44JzGAiEAonkfmM7b3yEzwrtax/Un1v+dK4L8Mb/V0pfUSpWNz/Q=",
         "keyId": "phone-key-1"
       },
       "expect": [
         "biometric_required",
         "biometric_required"
+      ]
+    },
+    {
+      "name": "challenge issued under an older signing policy (the policy changed since)",
+      "now": "2026-11-18T10:00:00Z",
+      "row": {
+        "approval_id": "33333333-3333-4333-8333-333333333333",
+        "kind": "email_send",
+        "requires_biometric": true,
+        "payload": {
+          "to": [
+            "sam@example.org"
+          ],
+          "subject": "Dinner\ndecision=approve",
+          "body": "See you at 8."
+        },
+        "recipients": [
+          "Sam@Example.org "
+        ],
+        "expires_at": "2026-11-18T10:10:00Z"
+      },
+      "challenge": {
+        "nonce": "bm9uY2UtMQ==",
+        "expires_at": "2026-11-18T10:05:00Z",
+        "device": "00000000-0000-4000-8000-0000000000d1",
+        "policy": 3,
+        "floor": "presence"
+      },
+      "interruptId": "int-1",
+      "server": "srv_synthetic0001_Qm7Zr2Xc",
+      "device": "00000000-0000-4000-8000-0000000000d1",
+      "usedNonces": [],
+      "policy": 4,
+      "payload": {
+        "decision": "approve",
+        "auth": "biometric",
+        "digest": "5ff647901c4d2155fc5572a5e716e6256e620a5cde22dac535727b5ce9b877f6",
+        "nonce": "bm9uY2UtMQ==",
+        "signature": "MEUCIBJ2YsM73MojAK9wzweJDg3blZB1m7c+aPBdKX+bO2vuAiEA9AcSnT+B0XHedlkZDj4QSVI7t6inS3vVgw1cMii9Ef0=",
+        "keyId": "phone-key-1"
+      },
+      "expect": [
+        "policy_changed"
       ]
     }
   ],

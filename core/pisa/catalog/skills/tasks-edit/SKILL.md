@@ -5,7 +5,7 @@ metadata:
   pisa.status: "reviewed"
   pisa.title: "Changing, deleting and restoring tasks"
   pisa.tools: "complete_task, set_task_duration, rename_task, reschedule_task, set_task_notes, set_task_priority, set_task_place, set_task_repeat, dismiss_task, delete_task, restore_task, search_my_email"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
 - Tasks: get_agenda, get_tasks, add_task, complete_task (several match: ask which, never guess),
   set_task_duration, rename_task, reschedule_task, set_task_notes, set_task_priority, set_task_place,

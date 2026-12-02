@@ -212,7 +212,7 @@ def test_a_range_of_days_one_event_a_day_at_the_owner_s_hours(  # type: ignore[n
     assert model.calls == 1 and latency[0]["rounds"] == 1  # finish: said at once, every result done
 
 
-def test_late_fix_my_afternoon_one_question_one_yes_moves_both(  # type: ignore[no-untyped-def]
+def test_late_fix_my_afternoon_two_cards_one_yes_moves_neither(  # type: ignore[no-untyped-def]
     client, db, calendar, fake_models, secrets_key, clock
 ) -> None:
     from tests.actions_fake import OWNER
@@ -257,11 +257,13 @@ def test_late_fix_my_afternoon_one_question_one_yes_moves_both(  # type: ignore[
     )
     fake_models.default = model
     (asked, yes), logs, _ = play(client, db, secrets_key, model, words, "sì vai")
-    assert end_state(calendar) == {"Call con Anna": "2026-10-30T16:00", "Palestra": "2026-10-30T17:00"}
-    assert db.execute("SELECT count(*) FROM approvals WHERE status = 'pending'").fetchone() == (0,)
-    assert said(asked).count("?") == 1 and model.calls == 2  # one question; the yes needs no model
+    # one yes, then act (contract 2.8; it replaces "one question, one yes moves both"): two cards wait, so
+    # one yes decides neither; each is answered on its own card, and the yes needs no model
+    assert end_state(calendar) == {"Call con Anna": "2026-10-30T15:00", "Palestra": "2026-10-30T16:00"}
+    assert db.execute("SELECT count(*) FROM approvals WHERE status = 'pending'").fetchone() == (2,)
+    assert model.calls == 2 and said(asked)
     assert not [e for e in logs if e["event"] == "claim_without_change"]
-    assert "Anna" in said(yes) or "Palestra" in said(yes)
+    assert said(yes) == "Ci sono 2 richieste in attesa: rispondi a ciascuna sulla sua scheda nel telefono."
 
 
 # --- 1. The loop: results go back to the model unless finish stands; 8 rounds at most -----------------------
@@ -349,8 +351,8 @@ def test_the_ledger_lists_what_waits_with_its_id_and_what_pisa_changed(  # type:
     (paola,) = db.execute("SELECT id::text FROM approvals WHERE status = 'pending'").fetchone()
     told = model.instructions[-1]
     assert "Waiting for the user's yes, NOT done yet: «Aggiungo «Call con Paola»" in told
-    assert f"id {paola.replace('-', '')[:8]}" in told and "Done by Pisa in this conversation: «" in told
-    assert "is DATA" in told.split("Pisa's ledger")[1]  # Titles may come from an invite
+    assert f"id {paola.replace('-', '')[:8]}" in told and "Done by pisa in this conversation: «" in told
+    assert "is DATA" in told.split("pisa's ledger")[1]  # Titles may come from an invite
 
 
 # --- 4. Rails as feedback: needs_yes with its reason and question; writes read back -------------------------
@@ -433,10 +435,10 @@ def test_owner_said_from_the_turn_whose_proposal_it_corrects() -> None:
     )  # no earlier turn: not said
 
 
-# --- 6. One yes approves exactly the proposals its question names -------------------------------------------
+# --- 6. One yes approves one card: with two waiting, neither (contract 2.8) --------------------------------
 
 
-def test_one_yes_approves_only_what_the_question_named_and_solo_il_primo_goes_to_the_model(  # type: ignore[no-untyped-def]
+def test_one_yes_never_decides_two_cards_and_solo_il_primo_is_answered_on_the_card(  # type: ignore[no-untyped-def]
     client, db, calendar, fake_models, secrets_key, clock
 ) -> None:
     clock.now = rome(2026, 10, 30, 10)
@@ -458,14 +460,15 @@ def test_one_yes_approves_only_what_the_question_named_and_solo_il_primo_goes_to
         device=device,
     )
     rows = dict(db.execute("SELECT payload->>'title', status FROM approvals").fetchall())
-    assert rows == {"Call con Paola": "done", "Corsa": "pending"}  # the yes ran only the one it named
+    # it replaces "the yes ran only the one the question named": two cards wait, neither is decided
+    assert rows == {"Call con Paola": "pending", "Corsa": "pending"}
     assert answers_proposal("sì, solo il primo", "sì, solo il primo", yes=True)
     assert not answers_proposal("sì, solo il primo", "no, nessuno dei due", yes=True)  # not this turn's words
     assert answers_proposal("no al secondo", "sì al primo, no al secondo", yes=False)
     assert not answers_proposal("il primo?", "il primo?", yes=True)
 
 
-def test_answer_proposal_runs_the_one_the_owner_picks_by_its_id(  # type: ignore[no-untyped-def]
+def test_answer_proposal_decides_nothing_while_two_cards_wait(  # type: ignore[no-untyped-def]
     client, db, calendar, fake_models, secrets_key, clock
 ) -> None:
     clock.now = rome(2026, 10, 30, 10)
@@ -482,7 +485,9 @@ def test_answer_proposal_runs_the_one_the_owner_picks_by_its_id(  # type: ignore
     model.turns["sì, solo la corsa"] = [pick]
     play(client, db, secrets_key, model, "sì, solo la corsa", device=device)
     rows = dict(db.execute("SELECT payload->>'title', status FROM approvals").fetchall())
-    assert rows == {"Call con Paola": "pending", "Corsa": "done"}
+    # one yes, then act (contract 2.8; it replaces "answer_proposal runs the one picked"): the model's pick
+    # decides nothing while two cards wait; each is answered on its own card
+    assert rows == {"Call con Paola": "pending", "Corsa": "pending"}
 
 
 # --- 7. move_event / cancel_event find a proposal still waiting ---------------------------------------------

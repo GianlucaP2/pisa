@@ -1,7 +1,7 @@
 """Their deletion by family and age. GET the preview (how many rows, per table, and the rows that go
 with them), then POST the delete with a signature (`device` challenge, op `erase`, target
-`<family>:<YYYY-MM-DD>`) by a Face ID key or the device's own key (`device-<its id>`), always, even before
-Pisa holds a Face ID key. The delete runs in the background:
+`<family>:<YYYY-MM-DD>`) by a key of this device that the signing policy accepts for `erase` (contract
+2.8), always, even before pisa holds any key. The delete runs in the background:
 POST answers 202 with the job at once, GET /v1/data/erase/{erase_id} its state and counts (no second
 signature). The POST answers the job `queued` at once and counts inside it; the same family and day
 while one is queued or running answers that job (the same `erase_id`); GET /v1/data/erase lists their latest
@@ -36,8 +36,9 @@ async def preview(
 async def erase(
     body: schemas.EraseIn, device: DeviceDep, runtime: RuntimeDep, signed: SignedDep
 ) -> dict[str, Any]:
-    """Delete the family's rows older than `before` (in the background, batched). Needs a signature (a
-    Face ID key's, or this device's own key `device-<its id>`): 403 `biometric_required` otherwise; a day
+    """Delete the family's rows older than `before` (in the background, batched). Needs a signature by a key
+    of this device that the signing policy accepts for `erase`: 403 `biometric_required` or
+    `signature_kind_required` otherwise; a day
     after tomorrow: 400 `validation_failed` (tomorrow reads as all of it, up to now). The same family and
     day while a job is queued or running: that job, not a second."""
     await runtime.autopilot.keys.guard(

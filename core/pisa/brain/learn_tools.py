@@ -22,7 +22,7 @@ from pisa.ports.learn import LearnData
 
 # this turn's line, after the cached prefix, only on a course turn (never in the fixed part)
 TURN_LINE = (
-    "Pisa Learn: their questions about their course's papers and sources go to learn_ask (one question each, "
+    "pisa Learn: their questions about their course's papers and sources go to learn_ask (one question each, "
     "their "
     "words); say its answer as it is: its tiers (the sources say / my inference / none of my sources) and "
     "its "
@@ -51,12 +51,12 @@ def add_learn_tools(agent: Agent[None, str], learn: LearnData, turn: ProfileTurn
         return block(
             "learn-answer",
             _spoken(found),
-            "Pisa Learn's checked answer, written from their papers' text: say it as it is",
+            "pisa Learn's checked answer, written from their papers' text: say it as it is",
         )
 
     @tool(agent, "read", outside="learn-sources", output=TEXT)
     async def learn_sources() -> str:
-        """The user's Pisa Learn sources (papers, pages, files) and the state of each: ready, still being
+        """The user's pisa Learn sources (papers, pages, files) and the state of each: ready, still being
         read, needing their copy, or several papers matching a title for them to choose."""
         rows = await learn.sources()
         if not rows:

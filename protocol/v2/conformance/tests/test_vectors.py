@@ -58,7 +58,7 @@ def test_phone_rejects(case):
 
 @pytest.mark.parametrize("case", VECTORS["verifier"], ids=lambda c: c["name"])
 def test_verifier(case):
-    v = ApprovalVerifier(verify, lambda: case["now"])
+    v = ApprovalVerifier(verify, lambda: case["now"], policy=case["policy"])
     v.used_nonces.update(case["usedNonces"])
     got = [v.check(row=case["row"], challenge=case["challenge"], resume_payload=case["payload"], interrupt_id=case["interruptId"],
                    server=case["server"], device=case["device"]) for _ in case["expect"]]
@@ -69,4 +69,4 @@ def test_vectors_hold_no_private_key_and_the_canonical_matches_the_swift_fixture
     text = json.dumps(VECTORS)
     assert "PRIVATE" not in text and "privateKey" not in text
     swift = json.loads((V2 / "fixtures" / "approval_canonical.json").read_text())
-    assert swift["canonical"].startswith("pisa-approval/2\n")
+    assert swift["canonical"].startswith("pisa-approval/3\n")

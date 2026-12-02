@@ -26,8 +26,9 @@ _WHY = {
 
 async def _all_to_ask(conn: AsyncConnection, now: datetime, lang: str) -> None:
     """ "ferma tutto" puts every type back on ask, its history kept; a proposal
-    waits 14 days (`autonomy.STOP_FREEZE`); they can still raise one themselves, with Face ID. Each change is
-    a ledger line, without an Undo (raising a level again takes their Face ID)."""
+    waits 14 days (`autonomy.STOP_FREEZE`); they can still raise one themselves, with a signed yes. Each
+    change is
+    a ledger line, without an Undo (raising a level again takes their signed yes)."""
     changed = await (
         await conn.execute(
             "UPDATE autonomy_levels a SET level = 'ask', since = %s, changed_by = 'default', "

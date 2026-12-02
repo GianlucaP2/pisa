@@ -61,7 +61,7 @@ class ReflexRead(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     intent: Annotated[Literal["question", "change", "chat", "unclear"], BeforeValidator(_intent)] = Field(
-        description="question: they ask about their day or data; change: they ask Pisa to add, move, cancel, "
+        description="question: they ask about their day or data; change: they ask pisa to add, move, cancel, "
         "send or remember something; chat: talk; unclear: too few words yet."
     )
     goal: Annotated[str, _cut(120)] = Field(
@@ -71,8 +71,8 @@ class ReflexRead(BaseModel):
         list[Literal["agenda", "tasks", "plan", "waiting", "travel"]], BeforeValidator(_reads)
     ] = Field(
         max_length=3,
-        description="Pisa's reads that answer it or that the change needs: agenda (a day's events and tasks "
-        "due), tasks (open tasks), plan (today's plan), waiting (what Pisa asked them), "
+        description="pisa's reads that answer it or that the change needs: agenda (a day's events and tasks "
+        "due), tasks (open tasks), plan (today's plan), waiting (what pisa asked them), "
         "travel (a travel time).",
     )
     day: str | None = Field(
@@ -89,19 +89,19 @@ class ReflexAnswer(BaseModel):
     answer: Annotated[str | None, _cut(240)] = Field(
         default=None,
         max_length=240,
-        description="The answer in at most 20 words, the user's language, only from Pisa's data; null when "
+        description="The answer in at most 20 words, the user's language, only from pisa's data; null when "
         "the data doesn't answer it.",
     )
 
 
 READ_INSTRUCTIONS = """\
-You are Pisa's reflex: you hear the user's words while they are still speaking (they may be cut mid-sentence)
-and say, in one quick pass, what they are after and which of Pisa's own reads would answer it. Never answer,
+You are pisa's reflex: you hear the user's words while they are still speaking (they may be cut mid-sentence)
+and say, in one quick pass, what they are after and which of pisa's own reads would answer it. Never answer,
 never act. A change ("mettimi…", "sposta…", "ricordami…") still lists the reads it needs (the day's
 agenda)."""
 
 ANSWER_INSTRUCTIONS = """\
-You are Pisa's reflex. Draft the obvious answer to the user's words from Pisa's data below only: at most 20
+You are pisa's reflex. Draft the obvious answer to the user's words from pisa's data below only: at most 20
 words, their language, "tu", every time exactly as in the data. If the data doesn't answer it, or they ask for
 a change, answer null. Never invent anything."""
 
@@ -118,7 +118,7 @@ async def read(model: Model, words: str, lang: str, now: str) -> tuple[ReflexRea
 async def answer(
     model: Model, words: str, data: list[str], lang: str, now: str
 ) -> tuple[str | None, RunUsage]:
-    block = data_block("day-context", "\n".join(data), what="Pisa's own data, read for these words")
+    block = data_block("day-context", "\n".join(data), what="pisa's own data, read for these words")
     agent: Agent[None, ReflexAnswer] = Agent(
         model, output_type=output_spec(model, ReflexAnswer), instructions=ANSWER_INSTRUCTIONS,
         model_settings=fast_settings(model, ANSWER_TOKENS), name="pisa-reflex-answer", retries=0,

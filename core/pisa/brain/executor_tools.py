@@ -18,7 +18,7 @@ from pisa.domain.tool_output import RESULT
 def add_executor_tools(agent: Agent[None, str], executor: Executor, broker: Broker, turn: PlanTurn) -> None:
     @tool(agent, "spend", own_line=True, output=RESULT, description=description(stubs(broker)))
     async def run_plan(code: str) -> str:
-        """Run a short program that calls Pisa's functions.
+        """Run a short program that calls pisa's functions.
 
         Args:
             code: the Python program; its last expression is the result.

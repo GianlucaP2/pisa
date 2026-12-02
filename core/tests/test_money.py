@@ -517,7 +517,7 @@ def test_the_cancel_page_is_a_button_he_taps_pisa_never_cancels(client, db, owne
     _receipts(db, "info@account.netflix.com", "Netflix", ["12.99"] * 3)
     turn = ProfileTurn(words="come disdico netflix?", lang="it-IT")
     out = in_turn(client, tools(rt(client).money_back, turn)["show_cancel_page"], "Netflix")
-    assert "Pisa never does" in out
+    assert "pisa never does" in out
     ((url,),) = db.execute("SELECT url FROM handoffs").fetchall()
     assert url == "https://www.netflix.com/cancelplan" and handoff_rules.safe_url(url, money=True)
     hosts = {sv.url.split("/")[2] for sv in links.SERVICES if sv.url}

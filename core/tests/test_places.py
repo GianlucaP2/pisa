@@ -66,14 +66,14 @@ def test_near_here_needs_a_location_at_most_15_minutes_old(client, auth, db, fak
     missing = client.get("/v1/places/search", headers=auth, params=params)
     assert missing.status_code == 409 and missing.json()["error"] == {
         "code": "location_unknown",
-        "message": "Pisa doesn't know where you are: no device has sent a location yet.",
+        "message": "pisa doesn't know where you are: no device has sent a location yet.",
         "action": "Open the Pisa app with location access on",
     }
     at_location(db, HERE_MILAN, NOW - timedelta(minutes=16))
     stale = client.get("/v1/places/search", headers=auth, params=params).json()["error"]
     assert (
         stale["message"]
-        == "Pisa doesn't know where you are now: the last location is 16 minutes old (the limit is 15)."
+        == "pisa doesn't know where you are now: the last location is 16 minutes old (the limit is 15)."
     )
     at_location(db, HERE_MILAN, NOW - timedelta(minutes=15))
     results = client.get("/v1/places/search", headers=auth, params=params).json()["results"]

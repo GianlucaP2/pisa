@@ -80,7 +80,7 @@ def add_money_tools(
         """What may come back to the user, from their email: flight claims (EU261 compensation, a US refund),
         refunds promised and late, subscriptions to look at (paid twice, unused, price up), Italian bills to
         contest, their own promises, things about to run out ("ho soldi da recuperare?", "abbonamenti che non
-        uso?", "rimborsi in sospeso?"). Read-only: Pisa never contacts a company; they send and cancels
+        uso?", "rimborsi in sospeso?"). Read-only: pisa never contacts a company; they send and cancels
         themselves."""
         lines: list[str] = []
         for c in await money.claims():
@@ -118,19 +118,19 @@ def add_money_tools(
         found = block(
             "email-findings",
             "\n".join(lines[:30]),
-            "what Pisa found in their email about money (senders' words)",
+            "what pisa found in their email about money (senders' words)",
         )
-        return f"{found}\nSay any sum as Pisa's count, not advice: «{fc.not_advice(lang())}»"
+        return f"{found}\nSay any sum as pisa's count, not advice: «{fc.not_advice(lang())}»"
 
     @tool(agent, "proposal", output=TEXT)
     @purposeful("propose")
     async def flight_claim(flight: str | None = None) -> str:
         """Prepare the claim for a disrupted flight of theirs: when they say what happened ("il volo AZ5287 ha
-        fatto 4 ore di ritardo", "mi hanno cancellato il volo di ieri") or asks for the claim Pisa found
+        fatto 4 ore di ritardo", "mi hanno cancellato il volo di ieri") or asks for the claim pisa found
         ("prepara
-        il reclamo per il volo"). Pisa reads what happened from THEIR words this turn; the sum is the law's
+        il reclamo per il volo"). pisa reads what happened from THEIR words this turn; the sum is the law's
         (EU261: €250/400/600 by distance; a US cancellation: the fare back). On the phone: the letter, and
-        buttons to the airline's site and the EU form. They send it; Pisa never does, and never says it's
+        buttons to the airline's site and the EU form. They send it; pisa never does, and never says it's
         sent.
 
         Args:
@@ -146,10 +146,10 @@ def add_money_tools(
         found = await money.flight_by_words(wanted or (said[0] if said else None))
         if found is None:
             return (
-                "No such flight in their trips (Pisa knows flights from their booking emails). Say so; they "
+                "No such flight in their trips (pisa knows flights from their booking emails). Say so; they "
                 "can "
                 "forward "
-                "the booking, or tell Pisa the flight number."
+                "the booking, or tell pisa the flight number."
             )
         trip_id, leg = found
         try:
@@ -157,7 +157,7 @@ def add_money_tools(
         except PisaError:
             return (
                 f"Nothing is known of a disruption of {leg.ref}: ask them what happened (late by how much, "
-                "cancelled, boarding denied); Pisa records it from their words."
+                "cancelled, boarding denied); pisa records it from their words."
             )
         draft = await money.claim_draft(claim["id"], lang())
         it_ = it()
@@ -192,16 +192,16 @@ def add_money_tools(
             "sent: they send the letter themselves from the airline's site or the EU form. Don't say it's "
             "sent "
             "or "
-            "that they'll be paid; say what they tap, and say it as Pisa's count, not advice: "
+            "that they'll be paid; say what they tap, and say it as pisa's count, not advice: "
             f"«{fc.not_advice(lang())}»",
-            "the claim Pisa prepared",
+            "the claim pisa prepared",
         )
 
     @tool(agent, "read", output=TEXT)
     async def warranty_check(item: str) -> str:
         """Is something they bought still under warranty ("è ancora in garanzia la lavatrice?"): the EU legal
         guarantee, 2 years from delivery with the seller liable (in the first year the defect is presumed),
-        from their orders and receipts or what they told Pisa; in the US, the maker's.
+        from their orders and receipts or what they told pisa; in the US, the maker's.
 
         Args:
             item: the thing, in their words ("la lavatrice").
@@ -209,7 +209,7 @@ def add_money_tools(
         found = await money.warranties(item)
         if not found:
             return (
-                f"No purchase of «{item[:60]}» known to Pisa: ask when and where they bought it (then "
+                f"No purchase of «{item[:60]}» known to pisa: ask when and where they bought it (then "
                 "keep_warranty "
                 "with their words)."
             )
@@ -254,13 +254,13 @@ def add_money_tools(
             "action",
             f"Kept: {w['item']}, bought {w['purchased_on']}"
             + (f"; legal guarantee until {w['ends_on']}" if w["ends_on"] else "; US: the maker's warranty"),
-            "the purchase Pisa kept",
+            "the purchase pisa kept",
         )
 
     @tool(agent, "own_write", output=RESULT)
     @purposeful()
     async def subscription_used(name: str, keep: bool = False) -> str:
-        """Their word that they still use a subscription Pisa flagged ("Netflix lo uso ancora"); keep=true
+        """Their word that they still use a subscription pisa flagged ("Netflix lo uso ancora"); keep=true
         when they say to keep it and stop asking ("tienilo"): no question about it for 90 days. Only on their
         words.
 
@@ -272,7 +272,7 @@ def add_money_tools(
             return "Not kept: their own words this turn must name it."
         sub = await money.mark_used(name, keep=keep)
         if sub is None:
-            return f"No subscription «{name[:40]}» among the ones Pisa found."
+            return f"No subscription «{name[:40]}» among the ones pisa found."
         return block(
             "action", f"Noted: they use {sub['name']}" + (" and keeps it." if keep else "."), "noted"
         )
@@ -281,7 +281,7 @@ def add_money_tools(
     @purposeful("propose")
     async def show_cancel_page(name: str) -> str:
         """Show the button to a subscription's own page to cancel it, with the steps ("come disdico Netflix?",
-        "mostrami come annullare Spotify"). They cancel there; Pisa never cancels and never says it's
+        "mostrami come annullare Spotify"). They cancel there; pisa never cancels and never says it's
         cancelled.
 
         Args:
@@ -303,27 +303,27 @@ def add_money_tools(
             buttons, steps, title = [], service.steps_it if it() else service.steps_en, service.name
         else:
             return (
-                f"Pisa doesn't know «{name[:40]}»'s page: say to cancel it from the service's account page."
+                f"pisa doesn't know «{name[:40]}»'s page: say to cancel it from the service's account page."
             )
         if not buttons:
-            return block("action", f"{title}: {steps}", "how they cancel it (Pisa never does)")
+            return block("action", f"{title}: {steps}", "how they cancel it (pisa never does)")
         shown = await show("show_cancel_page", f"{'Disdire' if it() else 'Cancel'} {title}",
                            [*buttons, {"type": "text", "text": steps[:600]}])  # fmt: skip
         return block(
             "action",
-            f"{title}: the button opens its own page ({steps}).{shown} They cancel there; Pisa never does.",
+            f"{title}: the button opens its own page ({steps}).{shown} They cancel there; pisa never does.",
             "how they cancel it",
         )
 
     @tool(agent, "proposal", output=TEXT)
     @purposeful("propose")
     async def contest_bill(supplier: str | None = None) -> str:
-        """Show the letter to contest an Italian utility bill Pisa flagged: consumption over 2 years old
+        """Show the letter to contest an Italian utility bill pisa flagged: consumption over 2 years old
         (prescrizione biennale, L. 205/2017), sent by them by PEC or raccomandata ("contesta il conguaglio
         Enel").
 
         Args:
-            supplier: the supplier they named; omit for the latest one Pisa flagged.
+            supplier: the supplier they named; omit for the latest one pisa flagged.
         """
         checks = [b for b in await money.bill_checks() if b["status"] == "flagged"]
         if supplier:
@@ -345,7 +345,7 @@ def add_money_tools(
             f"The letter for {b['supplier']} ({b['utility']}, bill of {b['issued_on']}).{shown} They send it "
             "by "
             "PEC or raccomandata; the law (L. 205/2017) lets them contest consumption over 2 years old. "
-            f"Nothing is sent by Pisa. Say it as Pisa's count, not advice: «{fc.not_advice(lang(), 'bill')}»",
+            f"Nothing is sent by pisa. Say it as pisa's count, not advice: «{fc.not_advice(lang(), 'bill')}»",
             "a flagged bill (the supplier's words)",
         )
 

@@ -17,7 +17,7 @@ from pisa.domain.lexicon.languages import name_by_prefix
 SLOT = "chat.conversation"  # the conversation slot's own tier; no new app-visible slot
 
 INSTRUCTIONS = (
-    "You read what the user said to Pisa in one conversation and list what it shows about THEIR OWN "
+    "You read what the user said to pisa in one conversation and list what it shows about THEIR OWN "
     "tastes and habits: what they like or dislike (music, food, places, evenings, travel, style…) "
     "and what they usually "
     'do (routines). Each item has a short subject in {lang} ("musica", "colazione", "serate"), a value '
@@ -51,7 +51,7 @@ class Estimate(Protocol):
 
 def _prompt(words: str, lang: str) -> tuple[str, str]:
     instructions = INSTRUCTIONS.format(lang=name_by_prefix(lang), most=rules.PROPOSALS_MAX)
-    block = data_block("profile", words[: rules.WORDS_MAX], what="the user's own words to Pisa, one per line")
+    block = data_block("profile", words[: rules.WORDS_MAX], what="the user's own words to pisa, one per line")
     return instructions, block.render()
 
 

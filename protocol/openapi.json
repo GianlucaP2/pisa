@@ -495,11 +495,70 @@
             "title": "Details",
             "type": "array"
           },
+          "draft_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.8 (feature `approvals.draft_link`): an email approval's draft, as the draft's `id` (`GET /v1/drafts/{id}`), once the draft exists and is still kept (90 days); null for every other approval",
+            "title": "Draft Ref"
+          },
+          "end_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "done",
+                  "failed",
+                  "handed_over"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.8 (feature `approvals.one_yes`): how the approved action ended: done; failed (`failure_code` says why); handed_over (the user finishes it in the provider's own app: `result` says how, e.g. open the draft in Gmail). Null while it waits or runs, and when it was rejected or expired",
+            "title": "End State"
+          },
           "expires_at": {
             "description": "10 minutes after creation",
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_done",
+                  "auth",
+                  "changed",
+                  "outcome_unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.8 (feature `approvals.one_yes`), with `end_state` failed: not_done (the provider refused it: nothing happened), auth (Google's authorization lapsed: nothing happened), changed (it changed after the yes: nothing happened), outcome_unknown (nothing proves it didn't happen: pisa reads it back, never runs it again). Null otherwise",
+            "title": "Failure Code"
+          },
+          "gmail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.8 (feature `approvals.draft_link`): where the email approval's draft opens in Gmail (the same as the draft's `gmail_url`); null when the approval has no draft or none is stored for it",
+            "title": "Gmail Url"
           },
           "id": {
             "title": "Id",
@@ -516,6 +575,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "latched": {
+            "default": false,
+            "description": "Contract 2.8 (feature `approvals.one_yes`): the user's yes was given for this action: a second ask for the same action (its digest) gets this approval's state, never a second card",
+            "title": "Latched",
+            "type": "boolean"
+          },
           "origin": {
             "description": "words = done at once on the user's own words (no question); proposal = Pisa's proposal, one yes (other attendees, or an option chosen); held = not in the user's words or after outside text, one yes",
             "enum": [
@@ -527,7 +592,7 @@
             "type": "string"
           },
           "requires_biometric": {
-            "description": "Approve only with auth=biometric (Face ID)",
+            "description": "Approve only signed (`auth=biometric`, the contract's word for a signed approval), by a key the signing policy accepts for the approval's class (contract 2.8; Face ID is one way to sign)",
             "title": "Requires Biometric",
             "type": "boolean"
           },
@@ -542,6 +607,12 @@
             ],
             "description": "done: what was done; failed: the cause",
             "title": "Result"
+          },
+          "retry_available": {
+            "default": false,
+            "description": "Contract 2.8 (feature `approvals.one_yes`): `POST /v1/approvals/{id}/retry` runs the action once more with the yes already given: a failure that proves nothing happened (not_done, auth), not retried yet, while the approval is unexpired. The app shows one Retry, never a new question",
+            "title": "Retry Available",
+            "type": "boolean"
           },
           "status": {
             "description": "expired also for an email's question replaced by the read-back of a newer version (B6; `result` says so)",
@@ -562,7 +633,7 @@
           },
           "tier": {
             "default": 1,
-            "description": "0 information; 1 send, book, contact (one yes); 2 money or Pisa's own code (Face ID, signed by the phone's key)",
+            "description": "0 information; 1 send, book, contact (one yes); 2 money or Pisa's own code (signed, by a key the signing policy accepts for `money`)",
             "enum": [
               0,
               1,
@@ -652,11 +723,58 @@
             "title": "Details",
             "type": "array"
           },
+          "draft_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.8 (feature `approvals.draft_link`): an email approval's draft, as the draft's `id` (`GET /v1/drafts/{id}`), once the draft exists and is still kept (90 days); null for every other approval",
+            "title": "Draft Ref"
+          },
+          "end_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "done",
+                  "failed",
+                  "handed_over"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.8 (feature `approvals.one_yes`): how the approved action ended: done; failed (`failure_code` says why); handed_over (the user finishes it in the provider's own app: `result` says how, e.g. open the draft in Gmail). Null while it waits or runs, and when it was rejected or expired",
+            "title": "End State"
+          },
           "expires_at": {
             "description": "10 minutes after creation",
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_done",
+                  "auth",
+                  "changed",
+                  "outcome_unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.8 (feature `approvals.one_yes`), with `end_state` failed: not_done (the provider refused it: nothing happened), auth (Google's authorization lapsed: nothing happened), changed (it changed after the yes: nothing happened), outcome_unknown (nothing proves it didn't happen: pisa reads it back, never runs it again). Null otherwise",
+            "title": "Failure Code"
           },
           "field_provenance": {
             "additionalProperties": {
@@ -665,6 +783,18 @@
             "description": "Contract 2.6: where each field of `payload` came from, by the payload's own path (`body.summary` is the key `summary` of `body`). It has an entry for each of these paths that the payload holds, and for no other. email_send: `to`, `cc`, `subject`, `body`, `attachments`. calendar_create: `calendar_id`, `body.summary`, `body.start`, `body.end`, `body.location`, `body.recurrence`. calendar_move: `calendar_id`, `event_id`, `start`, `end`, `notified`. calendar_cancel: `calendar_id`, `event_id`, `notified`. setting_change: `setting`, `value`. Origins: owner (from the user's words), pisa (written by Pisa), records (from the user's Pisa records), thread (from this email thread), outside (from an outside source, `label` names it), derived (worked out from outside text or by a program, `label` names it), system (set by Pisa's rules). It is set by the server when the approval is made, never changes and is not part of the digest. `to`, `cc`, `attachments`, `event_id` and `calendar_id` are never `outside` or `derived`: if one is, do not offer Approve. An origin you do not know: do not offer Approve either.",
             "title": "Field Provenance",
             "type": "object"
+          },
+          "gmail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.8 (feature `approvals.draft_link`): where the email approval's draft opens in Gmail (the same as the draft's `gmail_url`); null when the approval has no draft or none is stored for it",
+            "title": "Gmail Url"
           },
           "id": {
             "title": "Id",
@@ -680,6 +810,12 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "latched": {
+            "default": false,
+            "description": "Contract 2.8 (feature `approvals.one_yes`): the user's yes was given for this action: a second ask for the same action (its digest) gets this approval's state, never a second card",
+            "title": "Latched",
+            "type": "boolean"
           },
           "origin": {
             "description": "words = done at once on the user's own words (no question); proposal = Pisa's proposal, one yes (other attendees, or an option chosen); held = not in the user's words or after outside text, one yes",
@@ -730,7 +866,7 @@
             "type": "array"
           },
           "requires_biometric": {
-            "description": "Approve only with auth=biometric (Face ID)",
+            "description": "Approve only signed (`auth=biometric`, the contract's word for a signed approval), by a key the signing policy accepts for the approval's class (contract 2.8; Face ID is one way to sign)",
             "title": "Requires Biometric",
             "type": "boolean"
           },
@@ -745,6 +881,12 @@
             ],
             "description": "done: what was done; failed: the cause",
             "title": "Result"
+          },
+          "retry_available": {
+            "default": false,
+            "description": "Contract 2.8 (feature `approvals.one_yes`): `POST /v1/approvals/{id}/retry` runs the action once more with the yes already given: a failure that proves nothing happened (not_done, auth), not retried yet, while the approval is unexpired. The app shows one Retry, never a new question",
+            "title": "Retry Available",
+            "type": "boolean"
           },
           "status": {
             "description": "expired also for an email's question replaced by the read-back of a newer version (B6; `result` says so)",
@@ -765,7 +907,7 @@
           },
           "tier": {
             "default": 1,
-            "description": "0 information; 1 send, book, contact (one yes); 2 money or Pisa's own code (Face ID, signed by the phone's key)",
+            "description": "0 information; 1 send, book, contact (one yes); 2 money or Pisa's own code (signed, by a key the signing policy accepts for `money`)",
             "enum": [
               0,
               1,
@@ -913,7 +1055,7 @@
                 "type": "null"
               }
             ],
-            "description": "biometric: the signature of the `pisa-approval/2` text, DER, base64",
+            "description": "biometric: the signature of the `pisa-approval/3` text, DER, base64",
             "title": "Signature"
           }
         },
@@ -1967,13 +2109,14 @@
               "add_key",
               "skill",
               "approval",
-              "device"
+              "device",
+              "attest"
             ],
             "title": "Action",
             "type": "string"
           },
           "canonical": {
-            "description": "What the phone shows and signs (UTF-8) after Face ID",
+            "description": "What the device shows and signs (UTF-8). For `attest`: App Attest's client data; its SHA-256 is the clientDataHash of the attestation",
             "title": "Canonical",
             "type": "string"
           },
@@ -1982,16 +2125,33 @@
             "title": "Expires At",
             "type": "string"
           },
+          "floor": {
+            "description": "The kind of key the policy asks for this action now (2.8)",
+            "enum": [
+              "device",
+              "presence",
+              "biometric"
+            ],
+            "title": "Floor",
+            "type": "string"
+          },
           "nonce": {
             "title": "Nonce",
             "type": "string"
+          },
+          "policy": {
+            "description": "The signing policy's version this challenge was issued under (2.8)",
+            "title": "Policy",
+            "type": "integer"
           }
         },
         "required": [
           "nonce",
           "canonical",
           "expires_at",
-          "action"
+          "action",
+          "policy",
+          "floor"
         ],
         "title": "Challenge",
         "type": "object"
@@ -2004,7 +2164,8 @@
               "add_key",
               "skill",
               "approval",
-              "device"
+              "device",
+              "attest"
             ],
             "title": "Action",
             "type": "string"
@@ -2021,6 +2182,19 @@
             "description": "approval: the approval to approve",
             "title": "Approval Id"
           },
+          "device_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "add_key: the device the new key is for (default: this device)",
+            "title": "Device Id"
+          },
           "interrupt_id": {
             "anyOf": [
               {
@@ -2032,7 +2206,7 @@
                 "type": "null"
               }
             ],
-            "description": "approval (required): the approval's interrupt (`int-<approval_id>`); the canonical is `pisa-approval/2` (server, this device, the interrupt, the digest of `pisa-approval-digest/2`)",
+            "description": "approval (required): the approval's interrupt (`int-<approval_id>`); the canonical is `pisa-approval/3` (server, this device, the interrupt, the digest of `pisa-approval-digest/2`, the signing policy's version and the kind it asks)",
             "title": "Interrupt Id"
           },
           "key_id": {
@@ -2047,6 +2221,23 @@
               }
             ],
             "title": "Key Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "add_key: the kind the voucher vouches for (default `device`; never above the voucher's own); attest: the kind the app declares for its Secure Enclave key, `presence` or `biometric`",
+            "title": "Kind"
           },
           "level": {
             "anyOf": [
@@ -2090,7 +2281,9 @@
                   "voice_budget_guard",
                   "ai_caps_raise",
                   "google_saved_approval",
-                  "ai_slot"
+                  "ai_slot",
+                  "signing_policy",
+                  "signing_policy_cancel"
                 ],
                 "type": "string"
               },
@@ -2136,7 +2329,7 @@
                 "type": "null"
               }
             ],
-            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, `free_eea_own_use` or `paid`; voice_budget_guard: the new value, `on` or `off`; ai_caps_raise: `<daily>:<monthly>`, the new caps in euros with two decimals (e.g. `1.50:20.00`); google_saved_approval: `<product>:<prompt id>`, `gmail` or `calendar` and the id GET /v1/connectors/google/prompts gives; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`)",
+            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, `free_eea_own_use` or `paid`; voice_budget_guard: the new value, `on` or `off`; ai_caps_raise: `<daily>:<monthly>`, the new caps in euros with two decimals (e.g. `1.50:20.00`); google_saved_approval: `<product>:<prompt id>`, `gmail` or `calendar` and the id GET /v1/connectors/google/prompts gives; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`; signing_policy: the change, sorted `name=kind` pairs joined by `,` (e.g. `minimum=device` or `minimum=presence,send=biometric`); signing_policy_cancel: the pending change's id)",
             "title": "Target"
           },
           "type": {
@@ -5389,7 +5582,11 @@
                   "other_device",
                   "secrets_key_missing",
                   "notice_delivered",
-                  "forse_decided"
+                  "forse_decided",
+                  "signature_kind_required",
+                  "policy_changed",
+                  "policy_pending",
+                  "last_strong_key"
                 ],
                 "type": "string"
               }
@@ -5453,6 +5650,23 @@
             ],
             "description": "409 place_provider_not_configured: `paid_ack_required` when a paid provider is set up but waits for the user's OK of its monthly cap (`PUT /v1/connections/paid/{provider}`)",
             "title": "Reason"
+          },
+          "required": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "403 signature_kind_required (contract 2.8): the kind of key the signing policy asks for this action; the key that signed is weaker",
+            "title": "Required"
           },
           "slots": {
             "anyOf": [
@@ -6074,6 +6288,159 @@
           "at"
         ],
         "title": "FlaggedOut",
+        "type": "object"
+      },
+      "Floors": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Tier"
+          },
+          "caps_raise": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caps Raise"
+          },
+          "egress": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the user's words and data go: model servers, slots, provider keys, places provider keys, connectors, Google's client and connection",
+            "title": "Egress"
+          },
+          "erase": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erase"
+          },
+          "keys": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys"
+          },
+          "money": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Money"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy"
+          },
+          "saved_approval": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved Approval"
+          },
+          "send": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An approval that writes to someone; autonomy levels",
+            "title": "Send"
+          }
+        },
+        "title": "Floors",
         "type": "object"
       },
       "ForseAnswer": {
@@ -6898,9 +7265,10 @@
             "title": "Device Name"
           },
           "via": {
-            "description": "`face_id`: the phone's Face ID key signed it; `device_key`: a device's own key; `session`: a lowering, which needs no signature; `host`: the operator's own `pisa setup`",
+            "description": "`face_id`: a biometric key signed it (contract 2.8: proven by App Attest or a vouch); `presence_key`: a key that needs the user present (Face ID or the passcode); `device_key`: a device key (a client's own, or a key with no proof); `session`: a lowering, which needs no signature; `host`: the operator's own `pisa setup`",
             "enum": [
               "face_id",
+              "presence_key",
               "device_key",
               "session",
               "host"
@@ -11211,6 +11579,59 @@
         "title": "PairingOfferRequest",
         "type": "object"
       },
+      "PendingChange": {
+        "properties": {
+          "change": {
+            "additionalProperties": {
+              "enum": [
+                "device",
+                "presence",
+                "biometric"
+              ],
+              "type": "string"
+            },
+            "description": "`minimum` or a class, and the kind it goes to",
+            "title": "Change",
+            "type": "object"
+          },
+          "effective_at": {
+            "description": "When it applies, unless cancelled (24 hours on)",
+            "format": "date-time",
+            "title": "Effective At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The device that asked it",
+            "title": "Requested By"
+          }
+        },
+        "required": [
+          "id",
+          "change",
+          "requested_by",
+          "requested_at",
+          "effective_at"
+        ],
+        "title": "PendingChange",
+        "type": "object"
+      },
       "People": {
         "properties": {
           "orbits": {
@@ -11575,6 +11996,16 @@
             "title": "Key Id",
             "type": "string"
           },
+          "kind": {
+            "description": "The kind the key proved (contract 2.8)",
+            "enum": [
+              "device",
+              "presence",
+              "biometric"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "label": {
             "anyOf": [
               {
@@ -11585,11 +12016,23 @@
               }
             ],
             "title": "Label"
+          },
+          "proof": {
+            "description": "How it proved it",
+            "enum": [
+              "attest",
+              "vouch",
+              "none"
+            ],
+            "title": "Proof",
+            "type": "string"
           }
         },
         "required": [
           "key_id",
           "label",
+          "kind",
+          "proof",
           "created_at"
         ],
         "title": "PhoneKey",
@@ -11597,11 +12040,70 @@
       },
       "PhoneKeyIn": {
         "properties": {
+          "attest_key_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "App Attest: the attested key's identifier, base64",
+            "title": "Attest Key Id"
+          },
+          "attest_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "App Attest: the nonce of this device's `attest` challenge for this key",
+            "title": "Attest Nonce"
+          },
+          "attestation": {
+            "anyOf": [
+              {
+                "maxLength": 24000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "App Attest: the attestation object (CBOR), base64",
+            "title": "Attestation"
+          },
           "key_id": {
             "maxLength": 128,
             "minLength": 1,
             "title": "Key Id",
             "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kind this key proves (default `device`): `presence` or `biometric` need App Attest (`attestation`) or a vouch (`nonce`, `signature`, `signer_key_id`) by a key at least as strong",
+            "title": "Kind"
           },
           "label": {
             "anyOf": [
@@ -14031,6 +14533,41 @@
           "check_ins"
         ],
         "title": "PlannerSettings",
+        "type": "object"
+      },
+      "PolicyChange": {
+        "additionalProperties": false,
+        "properties": {
+          "floors": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Floors"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A class's floor: it counts only above the minimum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "enum": [
+                  "device",
+                  "presence",
+                  "biometric"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kind every signed action needs at least",
+            "title": "Minimum"
+          }
+        },
+        "title": "PolicyChange",
         "type": "object"
       },
       "Portrait": {
@@ -16618,7 +17155,8 @@
             "a2ui": {
               "catalogIds": [
                 "urn:pisa:a2ui:catalog:core:1",
-                "urn:pisa:a2ui:catalog:core:2"
+                "urn:pisa:a2ui:catalog:core:2",
+                "urn:pisa:a2ui:catalog:core:3"
               ],
               "versions": [
                 "1.0"
@@ -16636,7 +17174,8 @@
                 "2.4",
                 "2.5",
                 "2.6",
-                "2.7"
+                "2.7",
+                "2.8"
               ]
             },
             "features": [
@@ -17059,6 +17598,87 @@
           "blocks"
         ],
         "title": "SheetOut",
+        "type": "object"
+      },
+      "SigningPolicy": {
+        "properties": {
+          "floors": {
+            "additionalProperties": {
+              "enum": [
+                "device",
+                "presence",
+                "biometric"
+              ],
+              "type": "string"
+            },
+            "description": "Each class's floor as set (a floor below the minimum counts as it)",
+            "title": "Floors",
+            "type": "object"
+          },
+          "minimum": {
+            "enum": [
+              "device",
+              "presence",
+              "biometric"
+            ],
+            "title": "Minimum",
+            "type": "string"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The one lowering waiting its 24 hours, or null"
+          },
+          "required": {
+            "additionalProperties": {
+              "enum": [
+                "device",
+                "presence",
+                "biometric"
+              ],
+              "type": "string"
+            },
+            "description": "What each action class asks now: `account` (every other account-level change), `send`, `money`, `egress`, `caps_raise`, `ai_tier`, `saved_approval`, `keys`, `policy`, `erase`",
+            "title": "Required",
+            "type": "object"
+          },
+          "strongest_enrolled": {
+            "description": "The strongest kind a key on this server holds",
+            "enum": [
+              "device",
+              "presence",
+              "biometric"
+            ],
+            "title": "Strongest Enrolled",
+            "type": "string"
+          },
+          "suggest_raise": {
+            "description": "The minimum is `device` while a presence-or-better key exists: offer to raise it (never raised by the server itself)",
+            "title": "Suggest Raise",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "Grows at every change; every signed text names it",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minimum",
+          "floors",
+          "required",
+          "version",
+          "pending",
+          "strongest_enrolled",
+          "suggest_raise"
+        ],
+        "title": "SigningPolicy",
         "type": "object"
       },
       "Skill": {
@@ -21775,7 +22395,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.9"
+    "version": "0.1.10"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -21894,7 +22514,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Ready: the database answers and the schema is up to date. Names the failing check. `push` says\nwhether Pisa can send pushes (APNs is optional: \"off\" until its settings and key are there); it never\nmakes Pisa not ready. `relay` says whether the push relay is set (PISA_PUSH_RELAY_URL: relay mode is\noffered to the app; the experimental `push_relay` on too).",
+        "description": "Ready: the database answers and the schema is up to date. Names the failing check. `push` says\nwhether Pisa can send pushes (APNs is optional: \"off\" until its settings and key are there); it never\nmakes Pisa not ready. `relay` says whether the push relay is set (PISA_PUSH_RELAY_URL: relay mode is\noffered to the app; the experimental `push_relay` on too). `signing` is the signing policy's minimum\n(contract 2.8): `device` on a server with no presence-or-better key (any paired client's key signs),\n`presence` or `biometric` once raised (GET /v1/signing/policy has the whole policy).",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {
@@ -22045,7 +22665,7 @@
     },
     "/v1/ai/caps": {
       "put": {
-        "description": "Set the daily and monthly AI caps. Raising either one is signed by the phone, always, a fresh install\ntoo (`device` challenge, op `ai_caps_raise`, target `<daily>:<monthly>`, the new caps in euros with two\ndecimals, e.g. `1.50:20.00`): Face ID, or this client's own device key. Lowering them needs no\nsignature; a request that raises one and lowers the other is signed.",
+        "description": "Set the daily and monthly AI caps. Raising either one is signed by the phone, always, a fresh install\ntoo (`device` challenge, op `ai_caps_raise`, target `<daily>:<monthly>`, the new caps in euros with two\ndecimals, e.g. `1.50:20.00`), by a key of this device that the signing policy accepts for `caps_raise`\n(contract 2.8). Lowering them needs no\nsignature; a request that raises one and lowers the other is signed.",
         "operationId": "set_caps_v1_ai_caps_put",
         "parameters": [
           {
@@ -22165,7 +22785,7 @@
                 }
               }
             },
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -22533,7 +23153,7 @@
         ]
       },
       "put": {
-        "description": "Declare the Google AI tier: what Google may receive of the user's words (Gemini API terms). A change to\n`free_eea_own_use` (from any tier, `paid` included: it is a declaration) and a change to `paid` from a\nlower tier are signed by the phone, always, a fresh install too (`device` challenge, op `google_ai_tier`,\ntarget the new tier): Face ID, or this client's own device key. A change to `free` or `unknown` needs no\nsignature. Who declared and when are recorded and read back as `declared`. `free_eea_own_use` needs the\n`declaration`, both answers true. The tier is not changed by `PATCH /v1/settings`.",
+        "description": "Declare the Google AI tier: what Google may receive of the user's words (Gemini API terms). A change to\n`free_eea_own_use` (from any tier, `paid` included: it is a declaration) and a change to `paid` from a\nlower tier are signed by the phone, always, a fresh install too (`device` challenge, op `google_ai_tier`,\ntarget the new tier), by a key of this device that the signing policy accepts for `ai_tier` (contract\n2.8). A change to `free` or `unknown` needs no\nsignature. Who declared and when are recorded and read back as `declared`. `free_eea_own_use` needs the\n`declaration`, both answers true. The tier is not changed by `PATCH /v1/settings`.",
         "operationId": "set_google_tier_v1_ai_google_tier_put",
         "parameters": [
           {
@@ -22653,7 +23273,7 @@
                 }
               }
             },
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -22932,7 +23552,7 @@
         ]
       },
       "post": {
-        "description": "Add an OpenAI-compatible server. Signed by the phone (`device` op `model_server`, target\n`<id>:<SHA-256 hex of the body as sent>`) once Pisa has a Face ID key: its address is where the\nuser's words go.",
+        "description": "Add an OpenAI-compatible server. Signed (`device` op `model_server`, target `<id>:<SHA-256 hex of the\nbody as sent>`) by a key of this device that the signing policy accepts (contract 2.8; unsigned only\nbefore pisa holds any key, while the policy asks `device`): its address is where the user's words go.",
         "operationId": "create_server_v1_ai_providers_post",
         "parameters": [
           {
@@ -23043,6 +23663,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -23327,6 +23957,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -23799,7 +24439,7 @@
         ]
       },
       "put": {
-        "description": "Signed by the phone (`device` challenge, op `provider_key`, target\n`<provider_id>:<sha256 hex of the key>`) once Pisa has a Face ID key; 403 `biometric_required`\notherwise.",
+        "description": "Signed (`device` challenge, op `provider_key`, target `<provider_id>:<sha256 hex of the key>`) by a key\nof this device that the signing policy accepts (contract 2.8; unsigned only before pisa holds any key,\nwhile the policy asks `device`); 403 `biometric_required` or `signature_kind_required` otherwise.",
         "operationId": "set_key_v1_ai_providers__provider_id__key_put",
         "parameters": [
           {
@@ -23912,6 +24552,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -24317,7 +24967,7 @@
     },
     "/v1/ai/slots/{slot_id}": {
       "put": {
-        "description": "Which model serves the slot decides which provider receives the user's words, so it is signed by the\nphone (`device` challenge, op `ai_slot`, target `<slot_id>:<SHA-256 hex of the body as sent>`) once Pisa\nhas a Face ID key; 403 `biometric_required` otherwise. An unknown slot (404) is refused before the\nsignature is spent, the signature before any probe reaches the network.",
+        "description": "Which model serves the slot decides which provider receives the user's words, so it is signed by the\nphone (`device` challenge, op `ai_slot`, target `<slot_id>:<SHA-256 hex of the body as sent>`) by a key\nof this device that the signing policy accepts (contract 2.8; unsigned only before pisa holds any key,\nwhile the policy asks `device`); 403 `biometric_required` or `signature_kind_required` otherwise. An\nunknown slot (404) is refused before the\nsignature is spent, the signature before any probe reaches the network.",
         "operationId": "update_slot_v1_ai_slots__slot_id__put",
         "parameters": [
           {
@@ -24446,7 +25096,7 @@
                 }
               }
             },
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -24840,7 +25490,7 @@
     },
     "/v1/approvals/{approval_id}/resume": {
       "post": {
-        "description": "Contract 2: decide an approval outside the socket (a notification's action, the watch's reject), with\nthe same `ApprovalResume` payload the socket's resume carries (CONTRACT-2 §6.1). When nothing runs, the\nerror envelope: 404 not_found, 409 approval_decided or approval_changed, 410 approval_expired, 401\nbiometric_required. When the decision is taken, 200 with the resuming run collected (`events`:\nRUN_STARTED, `pisa.action_done` when it ran, RUN_FINISHED; RUN_ERROR `action_failed` when it ran and\nfailed). 202 with `runId` when the action still runs after 8 s: its outcome is in the Approvals list.\n`X-Pisa-Origin: notification` names a notification action; `watch` the watch (it only rejects).",
+        "description": "Contract 2: decide an approval outside the socket (a notification's action, the watch's reject), with\nthe same `ApprovalResume` payload the socket's resume carries (CONTRACT-2 §6.1). When nothing runs, the\nerror envelope: 404 not_found, 409 approval_decided or approval_changed, 410 approval_expired, 401\nbiometric_required; contract 2.8: 403 signature_kind_required (`required`: the kind the signing policy\nasks), for a signature by a weaker key and for an unsigned approve from a device that holds no key of that\nkind (a reject needs none), and 409 policy_changed (the policy changed after the challenge: sign a new\none). When the decision is taken, 200 with the resuming run collected (`events`: RUN_STARTED,\n`pisa.action_done` when it ran, RUN_FINISHED; RUN_ERROR `action_failed` when it ran and failed). 202\nwith `runId` when the action still runs after 8 s: its outcome is in the Approvals list.\n`X-Pisa-Origin: notification` names a notification action; `watch` the watch (it only rejects).",
         "operationId": "resume_v1_approvals__approval_id__resume_post",
         "parameters": [
           {
@@ -24914,6 +25564,16 @@
             },
             "description": "Payment Required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "signature_kind_required"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -24981,9 +25641,122 @@
         ]
       }
     },
+    "/v1/approvals/{approval_id}/retry": {
+      "post": {
+        "description": "Contract 2.8 (feature `approvals.one_yes`): the one Retry of a failed action, with the yes already\ngiven, while `retry_available` (a failure that proves nothing happened, not retried yet, the approval\nunexpired, the action unchanged). The approval after it ran: done, or failed again (no second Retry). An\naction whose outcome nobody knows (`outcome_unknown`) is never run again: it is read back from the\nprovider and returned as it is now (done, handed_over, or still failed). 409 approval_decided (nothing to\nretry, or retried already), 409 approval_changed, 410 approval_expired.",
+        "operationId": "retry_v1_approvals__approval_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Retry",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
     "/v1/approvals/{approval_id}/undo": {
       "post": {
-        "description": "Calendar kinds, before `undo_until`: the event is as it was.",
+        "description": "Calendar kinds, before `undo_until`: the event is as it was. Contract 2.8: an undo Google tells the\nattendees about (the change notified them) is a send: 403 signature_kind_required (`required`: the kind\nthe signing policy asks for `send`) from a device that holds no key of that kind, and nothing is sent.",
         "operationId": "undo_v1_approvals__approval_id__undo_post",
         "parameters": [
           {
@@ -25036,6 +25809,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "signature_kind_required"
           },
           "404": {
             "content": {
@@ -25197,7 +25980,7 @@
     },
     "/v1/autonomy/{action_type}": {
       "post": {
-        "description": "Change a level: only with a signature over an `autonomy` challenge, by a Face ID key or this device's\nown key (`device-<device id>`); 403 `biometric_required` otherwise. `email_send` stays at ask (400).",
+        "description": "Change a level: only with a signature over an `autonomy` challenge, by a key of this device the\nsigning policy accepts (class `saved_approval`); 403 `biometric_required` or `signature_kind_required`\notherwise. `email_send` stays at ask (400).",
         "operationId": "set_autonomy_v1_autonomy__action_type__post",
         "parameters": [
           {
@@ -26435,7 +27218,7 @@
         ]
       },
       "put": {
-        "description": "The user's OK of a paid maps or web provider (`google`, `tavily`) and its own monthly cap in cents (at\nmost the server's hard monthly limit). Until it, the provider is never called. Always signed, a fresh\ninstall too (`device` op `paid_ack`, target `<provider>:<cap_cents>`, e.g. `google:500`): Face ID, or\nthis client's own device key. A new OK replaces the old one; deleting the provider's key keeps it\n(`DELETE` here withdraws it).",
+        "description": "The user's OK of a paid maps or web provider (`google`, `tavily`) and its own monthly cap in cents (at\nmost the server's hard monthly limit). Until it, the provider is never called. Always signed, a fresh\ninstall too (`device` op `paid_ack`, target `<provider>:<cap_cents>`, e.g. `google:500`), by a key of\nthis device that the signing policy accepts for `money` (contract 2.8). A new OK replaces the old one;\ndeleting the provider's key keeps it\n(`DELETE` here withdraws it).",
         "operationId": "acknowledge_v1_connections_paid__provider__put",
         "parameters": [
           {
@@ -26564,7 +27347,7 @@
                 }
               }
             },
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -26822,6 +27605,16 @@
             },
             "description": "Payment Required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -27076,6 +27869,16 @@
             },
             "description": "Payment Required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -27237,6 +28040,16 @@
             },
             "description": "Payment Required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -27389,7 +28202,7 @@
         ]
       },
       "put": {
-        "description": "Your own Google project's web client (Personal mode): its ID and secret, kept on this server only, the\nsecret sealed. Signed (`device` op `google_credentials`, target the SHA-256 hex of\n`<web_client_id>\\n<web_client_secret>`) once Pisa has a Face ID key.",
+        "description": "Your own Google project's web client (Personal mode): its ID and secret, kept on this server only, the\nsecret sealed. Signed (`device` op `google_credentials`, target the SHA-256 hex of\n`<web_client_id>\\n<web_client_secret>`) by a key of this device that the signing policy accepts\n(contract 2.8; unsigned only before pisa holds any key, while the policy asks `device`).",
         "operationId": "google_credentials_v1_connectors_google_credentials_put",
         "parameters": [
           {
@@ -27493,6 +28306,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -27655,7 +28478,7 @@
     },
     "/v1/connectors/google/prompts/{prompt_id}": {
       "post": {
-        "description": "The user's own answer to one of Google's prompts (their tap; Pisa never answers one), passed on to\nGoogle. `saved`: Google keeps the approval 90 days; Pisa reminds them 7 days before it ends. It is\noffered (in `choices`) only for a background read, and it is signed by the phone, always, a fresh install\ntoo (`device` challenge, op `google_saved_approval`, target `<product>:<prompt id>`, e.g.\n`gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10`): Face ID, or this client's own device key; never from the\nwatch. `once` and `no` need no signature. 404 unknown, 409 already answered.",
+        "description": "The user's own answer to one of Google's prompts (their tap; Pisa never answers one), passed on to\nGoogle. `saved`: Google keeps the approval 90 days; Pisa reminds them 7 days before it ends. It is\noffered (in `choices`) only for a background read, and it is signed by the phone, always, a fresh install\ntoo (`device` challenge, op `google_saved_approval`, target `<product>:<prompt id>`, e.g.\n`gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10`), by a key of this device that the signing policy accepts\nfor `saved_approval` (contract 2.8); never from the watch. `once` and `no` need no signature. 404\nunknown, 409 already answered.",
         "operationId": "google_prompt_answer_v1_connectors_google_prompts__prompt_id__post",
         "parameters": [
           {
@@ -27784,7 +28607,7 @@
                 }
               }
             },
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -27947,7 +28770,7 @@
     },
     "/v1/connectors/google/start": {
       "post": {
-        "description": "Google's consent page for your own web client: open `auth_url` in the browser (an\nASWebAuthenticationSession, callback scheme `pisa`). Google comes back to this server's `redirect_uri`,\nwhich exchanges the code and sends the browser to `pisa://google-connected?status=connected` (or\n`status=error&reason=…`). Signed\n(`device` op `google_connect`, target the SHA-256 hex of the `redirect_uri` read in GET /google) once Pisa\nhas a Face ID key.",
+        "description": "Google's consent page for your own web client: open `auth_url` in the browser (an\nASWebAuthenticationSession, callback scheme `pisa`). Google comes back to this server's `redirect_uri`,\nwhich exchanges the code and sends the browser to `pisa://google-connected?status=connected` (or\n`status=error&reason=…`). Signed\n(`device` op `google_connect`, target the SHA-256 hex of the `redirect_uri` read in GET /google) by a key\nof this device that the signing policy accepts (contract 2.8; unsigned only before pisa holds any key,\nwhile the policy asks `device`).",
         "operationId": "google_start_v1_connectors_google_start_post",
         "parameters": [
           {
@@ -28048,6 +28871,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -28218,7 +29051,7 @@
         ]
       },
       "patch": {
-        "description": "Their switch and their settings. Signed (`device` op `connector`, target `<id>:<SHA-256 hex of the body\nas sent>`) once Pisa has a Face ID key. Switching on a connector with `data_out` needs `data_out_seen`\nonce.",
+        "description": "Their switch and their settings. Signed (`device` op `connector`, target `<id>:<SHA-256 hex of the body\nas sent>`) by a key of this device that the signing policy accepts (contract 2.8; unsigned only before\nPisa holds any key, while the policy asks `device`). Switching on a connector with `data_out` needs\n`data_out_seen`\nonce.",
         "operationId": "change_v1_connectors__connector_id__patch",
         "parameters": [
           {
@@ -28338,6 +29171,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -28508,6 +29351,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -28689,6 +29542,16 @@
             },
             "description": "Payment Required"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -28858,6 +29721,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -29036,6 +29909,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -29474,7 +30357,7 @@
         ]
       },
       "post": {
-        "description": "Delete the family's rows older than `before` (in the background, batched). Needs a signature (a\nFace ID key's, or this device's own key `device-<its id>`): 403 `biometric_required` otherwise; a day\nafter tomorrow: 400 `validation_failed` (tomorrow reads as all of it, up to now). The same family and\nday while a job is queued or running: that job, not a second.",
+        "description": "Delete the family's rows older than `before` (in the background, batched). Needs a signature by a key\nof this device that the signing policy accepts for `erase`: 403 `biometric_required` or\n`signature_kind_required` otherwise; a day\nafter tomorrow: 400 `validation_failed` (tomorrow reads as all of it, up to now). The same family and\nday while a job is queued or running: that job, not a second.",
         "operationId": "erase_v1_data_erase_post",
         "parameters": [
           {
@@ -29585,6 +30468,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -31419,7 +32312,7 @@
     },
     "/v1/devices/session": {
       "post": {
-        "description": "A 1 h session token for REST and `/v2/live`, for the device key's signature over\n`pisa-session/1\\n<deviceId>\\n<nonce>`. The nonce is spent even when this fails. 401 `auth_failed` for a\nnonce or signature that does not hold, 401 `device_revoked` for a revoked device.",
+        "description": "A 1 h session token for REST and `/v2/live`, for the device key's signature over\n`pisa-session/1\\n<deviceId>\\n<nonce>`. The nonce is spent even when this fails. 401 `auth_failed` for a\nnonce or signature that does not hold, 401 `device_revoked` for a revoked device, and for a device that is\nnot a phone or a watch and was not seen for PISA_DEVICE_IDLE_DAYS (30) days: it is signed out then, and\npairs again (contract 2.8; never the device holding the only presence-or-better key).",
         "operationId": "session_v1_devices_session_post",
         "requestBody": {
           "content": {
@@ -31656,7 +32549,7 @@
     },
     "/v1/devices/{device_id}": {
       "delete": {
-        "description": "This device: no signature. Another one: signed by the phone (`device` challenge, op\n`revoke_device`, target its id) once Pisa has a Face ID key.",
+        "description": "This device: no signature (a device may always leave). Another one (contract 2.8): signed (`device`\nchallenge, op `revoke_device`, target its id) by a key of this device that the signing policy accepts for\n`keys` and at least as strong as the strongest key the revoked device holds; 403 `biometric_required` or\n`signature_kind_required` otherwise. 409 `last_strong_key` when it holds the last presence-or-better key\nwhile the policy asks more than a device key; 409 `last_device` for the only paired device. Every device\nis told, by the revoked device's name and id.",
         "operationId": "revoke_v1_devices__device_id__delete",
         "parameters": [
           {
@@ -31760,6 +32653,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -35005,7 +35908,7 @@
     },
     "/v1/ledger/{line_id}/undo": {
       "post": {
-        "description": "The line's own Undo while it lasts (409 `undo_expired` after, or when it never had one).",
+        "description": "The line's own Undo while it lasts (409 `undo_expired` after, or when it never had one). Contract 2.8:\na calendar change's undo Google tells the attendees about is a send: 403 `signature_kind_required` from a\ndevice that holds no key of the kind the signing policy asks for `send`, and nothing is sent.",
         "operationId": "ledger_undo_v1_ledger__line_id__undo_post",
         "parameters": [
           {
@@ -38803,7 +39706,7 @@
                 }
               }
             },
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -39186,7 +40089,7 @@
     },
     "/v1/pair/offers": {
       "post": {
-        "description": "A paired phone offers to pair a new device (CONTRACT-2 §4.3.1, proposed): a token as `pisa pair` makes\nit, with its QR and typed fallback. The new device pairs with `POST /v1/pair/begin` and `POST /v1/pair` as\nusual; this phone, not the server's CLI, confirms it. Signed device op `pairing_offer`, target the SHA-256\nhex of the body as sent, once Pisa has a Face ID key. There is no `signer` field: a body carrying one is\n400 `validation_failed` (`PairingOfferRequest`), as a key that signs device ops is made only on the server\n(`pisa pair --signer`). A watch offers nothing (WATCH-1: 403 `biometric_required`).",
+        "description": "A paired phone offers to pair a new device (CONTRACT-2 §4.3.1, proposed): a token as `pisa pair` makes\nit, with its QR and typed fallback. The new device pairs with `POST /v1/pair/begin` and `POST /v1/pair` as\nusual; this phone, not the server's CLI, confirms it. Signed device op `pairing_offer`, target the SHA-256\nhex of the body as sent, by a key of this device that the signing policy accepts for `keys` (contract 2.8;\nunsigned only before pisa holds any key, while the policy asks `device`). There is no `signer` field: a\nbody carrying one is\n400 `validation_failed` (`PairingOfferRequest`), as a key that signs device ops is made only on the server\n(`pisa pair --signer`). A watch offers nothing (WATCH-1: 403 `biometric_required`).",
         "operationId": "pair_offer_v1_pair_offers_post",
         "parameters": [
           {
@@ -39306,7 +40209,7 @@
                 }
               }
             },
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -39584,7 +40487,7 @@
     },
     "/v1/pair/offers/{offerId}/confirm": {
       "post": {
-        "description": "Confirm the new device after comparing the SAS. Signed device op `pairing_confirm`, target\n`<pairingId>:<sas>`, so Face ID approves exactly the device whose digits the user compared. 409 when the\npairing is not this offer's one awaiting confirmation, or the digits are not the server's.",
+        "description": "Confirm the new device after comparing the SAS. Signed device op `pairing_confirm`, target\n`<pairingId>:<sas>` (class `keys`), so the signature approves exactly the device whose digits the user\ncompared. 409 when the\npairing is not this offer's one awaiting confirmation, or the digits are not the server's.",
         "operationId": "pair_offer_confirm_v1_pair_offers__offerId__confirm_post",
         "parameters": [
           {
@@ -39713,7 +40616,7 @@
                 }
               }
             },
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -40689,7 +41592,7 @@
     },
     "/v1/phone/challenge": {
       "post": {
-        "description": "What the phone signs after Face ID: an autonomy level, or a new key (once one exists). An approval with\n`approval_id` and `interrupt_id` gets contract 2's `pisa-approval/2` text, bound to this device\n(CONTRACT-2 §6.2).",
+        "description": "What a device signs: an autonomy level, a new key's vouch (`add_key`), a skill, an owner action\n(`device`), or an approval: with `approval_id` and `interrupt_id`, contract 2.8's `pisa-approval/3` text,\nbound to this device (CONTRACT-2 §6.2). Every text names the signing policy's version and the kind it asks\n(`policy`, `floor`). `attest`: App Attest's client data for a Secure Enclave key and its declared kind (at\nmost 10 an hour per device, 429).",
         "operationId": "phone_challenge_v1_phone_challenge_post",
         "requestBody": {
           "content": {
@@ -40801,7 +41704,7 @@
     },
     "/v1/phone/keys": {
       "post": {
-        "description": "Register the phone's P-256 key (shared with). The first needs nothing; later ones need a signature\nfrom a registered key over an `add_key` challenge.",
+        "description": "Register this device's P-256 key with the kind it proves (contract 2.8): `presence` or `biometric` by\nApp Attest (`attestation`) or by a vouch over an `add_key` challenge naming the key, its kind and this\ndevice, by a key at least as strong; with no proof, `device`. While no presence-or-better key exists, a\nhost-paired iPhone registers without a vouch; then every new key needs one.",
         "operationId": "phone_key_v1_phone_keys_post",
         "requestBody": {
           "content": {
@@ -41653,7 +42556,7 @@
         ]
       },
       "put": {
-        "description": "Signed by the phone (`device` op `place_key`, target `<provider_id>:<SHA-256\nhex of the key>`) once Pisa has a Face ID key.",
+        "description": "Signed (`device` op `place_key`, target `<provider_id>:<SHA-256 hex of the key>`) by a key of this\ndevice that the signing policy accepts (contract 2.8; unsigned only before pisa holds any key, while the\npolicy asks `device`).",
         "operationId": "set_key_v1_places_providers__provider_id__key_put",
         "parameters": [
           {
@@ -41766,6 +42669,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -47104,7 +48017,7 @@
         ]
       },
       "patch": {
-        "description": "A shorter `messages_retention` (irreversible) is signed by the phone (`device` challenge, op\n`messages_retention`, target the new value: `1y` or `90d`) once Pisa has a Face ID key, like a device's\ndeletion. A longer one, or `forever`, needs no signature. Any change of `conversation.budget_guard`,\n`on` to `off` or `off` to `on`, is signed (op `voice_budget_guard`, target the new value), always, a fresh\ninstall too; a PATCH that leaves it as it is needs no signature.",
+        "description": "A shorter `messages_retention` (irreversible) is signed by the phone (`device` challenge, op\n`messages_retention`, target the new value: `1y` or `90d`; class `erase`) by a key the signing policy\naccepts (contract 2.8; unsigned only before pisa holds any key, while the policy asks `device`), like a\ndevice's deletion. A longer one, or `forever`, needs no signature. Any change of\n`conversation.budget_guard`,\n`on` to `off` or `off` to `on`, is signed (op `voice_budget_guard`, target the new value), always, a fresh\ninstall too; a PATCH that leaves it as it is needs no signature.",
         "operationId": "patch_settings_v1_settings_patch",
         "parameters": [
           {
@@ -47218,6 +48131,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
           },
           "404": {
             "content": {
@@ -47511,7 +48434,7 @@
     },
     "/v1/sheets/{sheet_id}/actions/{action_id}": {
       "post": {
-        "description": "A button on a ritual's sheet, the user's own tap: the Ghost Run's yes or no, an Undo.\n404 `not_found` for an unknown button; 409 `approval_decided` for a question already answered or over.",
+        "description": "A button on a ritual's sheet, the user's own tap: the Ghost Run's yes or no, an Undo.\n404 `not_found` for an unknown button; 409 `approval_decided` for a question already answered or over;\n403 `signature_kind_required` for an Undo Google tells the attendees about, from a device that holds no\nkey of the kind the signing policy asks for `send` (contract 2.8).",
         "operationId": "sheet_action_v1_sheets__sheet_id__actions__action_id__post",
         "parameters": [
           {
@@ -47628,6 +48551,468 @@
         "summary": "Sheet Action",
         "tags": [
           "rituals"
+        ]
+      }
+    },
+    "/v1/signing/policy": {
+      "get": {
+        "description": "The signing policy in force: which kind of key each class of signed action needs (`device` < `presence`\n< `biometric`). A server with a Face ID key starts at `presence` (sends, money, egress, keys, the policy\nand erasure at `presence` too); a server without one at `device` everywhere.",
+        "operationId": "policy_v1_signing_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Policy",
+        "tags": [
+          "signing"
+        ]
+      },
+      "put": {
+        "description": "Change the minimum or floors, signed always (device op `signing_policy`, target the change as sorted\n`name=kind` pairs joined by `,`, e.g. `minimum=device`) by a key that reaches the `policy` floor and what\neach changed value asks now. A raise applies at once (it also drops a pending lowering); it is refused\nabove the strongest kind a key holds (400: nobody could sign). A lowering waits 24 hours, cancellable; one\nat a time (409 `policy_pending`). A change that raises and lowers at once: 400. Every device is told.",
+        "operationId": "change_policy_v1_signing_policy_put",
+        "parameters": [
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Change Policy",
+        "tags": [
+          "signing"
+        ]
+      }
+    },
+    "/v1/signing/policy/pending/{pendingId}": {
+      "delete": {
+        "description": "Cancel the pending lowering, signed always (device op `signing_policy_cancel`, target its id) by any\nkey at the current minimum. 404 when it is no longer waiting. Every device is told.",
+        "operationId": "cancel_pending_v1_signing_policy_pending__pendingId__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pendingId",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "title": "Pendingid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SigningPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Cancel Pending",
+        "tags": [
+          "signing"
         ]
       }
     },
@@ -48063,7 +49448,7 @@
     },
     "/v1/skills/{skill_id}/enable": {
       "post": {
-        "description": "On only with a signature over a `skill` challenge, by a Face ID key or this device's own key\n(`device-<device id>`; 403 `biometric_required` otherwise), and only a view whose trial passed every\ncheck (400).",
+        "description": "On only with a signature over a `skill` challenge, by a key of this device the signing policy accepts\n(403 `biometric_required` or `signature_kind_required` otherwise), and only a view whose trial passed\nevery check (400).",
         "operationId": "enable_skill_v1_skills__skill_id__enable_post",
         "parameters": [
           {

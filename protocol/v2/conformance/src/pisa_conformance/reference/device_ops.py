@@ -1,8 +1,9 @@
 """Signed device ops (v1 CORE-SEC, prefix pisa-device in contract 2), and the model_server op.
 
-The phone signs, after Face ID:
+The device signs (contract 2.8: the signing policy's version and the kind of key it asks are in the text, so
+a signature made under an older policy is refused after a change):
 
-    pisa-device\\nop=<op>\\ntarget=<target>\\nnonce=<nonce>\\nexpires_at=<iso>
+    pisa-device\\nop=<op>\\ntarget=<target>\\npolicy=<version>\\nfloor=<kind>\\nnonce=<nonce>\\nexpires_at=<iso>
 
 and sends the request with X-Pisa-Nonce, X-Pisa-Signature (DER, base64) and X-Pisa-Key-Id. For model_server the
 target is `<provider id>:<SHA-256 hex of the request body, exactly as sent>`: the id from the body on POST
@@ -29,8 +30,9 @@ def target_line(target: str) -> str:
     return "".join(" " if ord(c) < 32 or ord(c) == 127 else c for c in target)
 
 
-def canonical(op: str, target: str, nonce: str, expires_at: str) -> str:
-    return "\n".join([HEADER, f"op={op}", f"target={target_line(target)}", f"nonce={nonce}", f"expires_at={expires_at}"])
+def canonical(op: str, target: str, nonce: str, expires_at: str, policy: int = 1, floor: str = "presence") -> str:
+    return "\n".join([HEADER, f"op={op}", f"target={target_line(target)}", f"policy={int(policy)}", f"floor={floor}",
+                      f"nonce={nonce}", f"expires_at={expires_at}"])
 
 
 def model_server_target(provider_id: str, body: bytes) -> str:
@@ -38,6 +40,7 @@ def model_server_target(provider_id: str, body: bytes) -> str:
 
 
 NONCE, EXPIRES = "bm9uY2UtbW9kZWwtc2VydmVy", "2026-11-18T10:05:00Z"
+POLICY, FLOOR = 1, "presence"  # the challenge's `policy` and `floor` (contract 2.8)
 
 # (name, method, path, provider id, body as sent)
 CASES = [
@@ -71,11 +74,12 @@ def build() -> dict[str, Any]:
         target = model_server_target(pid, raw)
         cases.append({"name": name, "method": method, "path": path, "body": body, "bodySha256": hashlib.sha256(raw).hexdigest(),
                       "challenge": {"action": "device", "op": "model_server", "target": target},
-                      "nonce": NONCE, "expires_at": EXPIRES, "canonical": canonical("model_server", target, NONCE, EXPIRES)})
+                      "nonce": NONCE, "expires_at": EXPIRES, "policy": POLICY, "floor": FLOOR,
+                      "canonical": canonical("model_server", target, NONCE, EXPIRES, POLICY, FLOOR)})
     return {
         "description": "The model_server signed device op (contract 2). body is the exact request body; the target hashes its UTF-8 "
                        "bytes as sent. A server that does not offer model servers answers 501 unsupported (challenge and routes).",
-        "canonicalFormat": "pisa-device\\nop=<op>\\ntarget=<target>\\nnonce=<nonce>\\nexpires_at=<iso>",
+        "canonicalFormat": "pisa-device\nop=<op>\ntarget=<target>\npolicy=<version>\nfloor=<kind>\nnonce=<nonce>\nexpires_at=<iso>",
         "signedRoutes": [{"method": "POST", "path": "/v1/ai/providers", "idFrom": "body"},
                          {"method": "PATCH", "path": "/v1/ai/providers/{id}", "idFrom": "path"}],
         "unsignedRoutes": [{"method": "DELETE", "path": "/v1/ai/providers/{id}"}, {"method": "POST", "path": "/v1/ai/providers/{id}/probe"},

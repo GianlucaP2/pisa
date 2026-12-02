@@ -21,7 +21,7 @@ def _rules(language: str) -> str:
     text = BIBLE.read_text(encoding="utf-8")
     body = text.split("## The rules", 1)[1].split("\n## ", 1)[0].strip()
     body = prompt_examples.fill(body, language)
-    return f"Pisa's voice (the voice bible, core/pisa/domain/voice_bible.md):\n{body}"
+    return f"pisa's voice (the voice bible, core/pisa/domain/voice_bible.md):\n{body}"
 
 
 # Pisa as the subject of a verb ("Pisa ha spostato", "Pisa ci sta ancora lavorando", "Pisa will move

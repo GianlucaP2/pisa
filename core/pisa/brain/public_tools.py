@@ -50,7 +50,7 @@ def add_public_tools(
         block = data_block(KIND, text, what=_WHAT[tool])
         out = block.render()
         if not found.get("ok"):
-            return out + "\nSay in a few words that Pisa couldn't read it; never guess an answer."
+            return out + "\nSay in a few words that pisa couldn't read it; never guess an answer."
         out += "\nAnswer in one or two short sentences: the facts, no source unless asked."
         if starters is not None and (name := await starters.offer(tool)) is not None:
             out += (
@@ -117,10 +117,10 @@ def add_public_tools(
 
     @tool(agent, "proposal", output=TEXT)
     async def keep_skill(name: str) -> str:
-        """Keep one of Pisa's offered skills ("bus per casa", "problemi metro", "allerte meteo", "ztl adesso",
+        """Keep one of pisa's offered skills ("bus per casa", "problemi metro", "allerte meteo", "ztl adesso",
         "farmacia vicina", "partenza aeroporto"), ONLY on their yes this turn to your offer naming it ("sì,
-        tienila"). Pisa tries it on their data now and shows it; then ask "Lo accendo?" (their yes and Face ID
-        turn it on).
+        tienila"). pisa tries it on their data now and shows it; then ask "Lo accendo?" (their yes and
+        a signed confirmation turn it on).
 
         Args:
             name: the name you offered.

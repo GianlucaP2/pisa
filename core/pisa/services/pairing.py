@@ -39,9 +39,11 @@ from psycopg import AsyncConnection
 
 from pisa.domain import pairing as rules
 from pisa.domain.errors import PisaError
+from pisa.domain.owner import Owner
 from pisa.infra import locks
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
+from pisa.services import devices, signing_policy
 
 _log = get_logger("pisa.pairing")
 
@@ -182,7 +184,7 @@ async def revoke_review(conn: AsyncConnection, *, now: datetime | None = None) -
                 "ORDER BY d.created_at"
             )
         ).fetchall()
-        # their phone keys go too: a review iPhone's first Face ID key would otherwise outlive it and refuse
+        # their phone keys go too: a review iPhone's first phone key would otherwise outlive it and refuse
         # the publisher's own iPhone its first key
         gone = "DELETE FROM phone_keys WHERE device_id IN (SELECT id FROM tree)"
         keys = await conn.execute(tree + gone)
@@ -438,7 +440,7 @@ async def waiting(
 
 async def signer_key_skipped(conn: AsyncConnection, device_id: uuid.UUID) -> bool:
     """The device was paired from a `--signer` token, yet its key is not in the phone-key store: Pisa had no
-    Face ID key when it was confirmed, and nothing adds it later."""
+    phone key when it was confirmed, and nothing adds it later."""
     row = await (
         await conn.execute(
             "SELECT t.signer AND NOT EXISTS (SELECT 1 FROM phone_keys k WHERE k.key_id = %s) FROM pairings p "
@@ -462,12 +464,14 @@ async def token_state(conn: AsyncConnection, token_id: uuid.UUID, now: datetime 
 
 async def decide(
     conn: AsyncConnection, pairing_id: str, confirm: bool, *, now: datetime | None = None,
-    offered_by: uuid.UUID | None = None, sas: str | None = None,
+    offered_by: uuid.UUID | None = None, sas: str | None = None, told: tuple[str, str] | None = None,
 ) -> uuid.UUID | None:  # fmt: skip
     """The user's answer: on the server (`pisa pair`), or on the phone that offered the pairing (`offered_by`,
     with the SAS it showed, which must be the server's). Confirmed: the device is made with its device key
     (and,
-    for a token made with `signer`, its key also signs device ops). Returns the device id when confirmed."""
+    for a token made with `signer`, its key also signs device ops). Returns the device id when confirmed.
+    `told`: the language tag and zone of the notice a signer's key gives every device (`key_added`, as every
+    new key does)."""
     now = now or _now()
     async with conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(%s)", (locks.PAIRING,))
@@ -509,21 +513,25 @@ async def decide(
             "(%s, %s, %s, %s, %s, %s, %s)",
             (device_id, name, platform, now, origin, bytes(der), bool(review)),
         )
-        # RAIL: a signer's device key joins the phone-key store only beside a Face ID
+        # RAIL: a signer's device key joins the phone-key store only beside a presence-or-better
         # key already there. The first key comes only through `/v1/phone/keys` and its first-key rule (an
         # iPhone paired on the server); while the store is empty, account-level ops need no signature anyway.
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('pisa.phone_keys'))")
-        face_id = "SELECT 1 FROM phone_keys WHERE kind = 'biometric' LIMIT 1"
+        face_id = "SELECT 1 FROM phone_keys WHERE kind IN ('presence', 'biometric') LIMIT 1"
         first = await (await conn.execute(face_id)).fetchone() is None
         if signer and first:
-            _log.info("signer_key_not_added", device_id=str(device_id), why="no Face ID key yet")
+            _log.info("signer_key_not_added", device_id=str(device_id), why="no phone key yet")
         elif signer:
             await conn.execute(
-                "INSERT INTO phone_keys (key_id, public_key, label, device_id, created_at, kind) VALUES (%s, "
-                "%s, %s, %s, %s, 'signer') ON CONFLICT (key_id) DO NOTHING",
+                "INSERT INTO phone_keys (key_id, public_key, label, device_id, created_at, kind, proof) "
+                "VALUES (%s, %s, %s, %s, %s, 'device', 'signer') ON CONFLICT (key_id) DO NOTHING",
                 (rules.device_key_id(device_id), rules.x963(bytes(der)), f"{name} (device key)"[:80],
                  device_id, now),
             )  # fmt: skip
+            if told is not None:
+                await signing_policy.tell_as(
+                    conn, told[0], told[1], now, "key_added", device_id, kind="device"
+                )
         await conn.execute(
             "UPDATE pairings SET state = 'confirmed', decided_at = %s WHERE id = %s", (now, pairing_id)
         )
@@ -727,16 +735,44 @@ async def session_nonce(
     return {"nonce": nonce, "expires_at": (now + NONCE_TTL).isoformat()}
 
 
+IDLE_SPARED = frozenset({"ios", "watchos"})  # the phone and the watch never expire for being idle
+
+
+async def idle_expire(
+    conn: AsyncConnection, device_id: uuid.UUID, now: datetime, days: int, owner: Owner | None = None
+) -> bool:
+    """Revoke a device unseen for `days` (contract 2.8), and tell every device; False (nothing done) when it
+    holds the only presence-or-better key."""
+    async with conn.transaction():
+        await conn.execute("SELECT pg_advisory_xact_lock(%s)", (locks.PAIRING,))
+        if await signing_policy.idle_spared(conn, device_id):
+            return False
+        await devices.revoke_device(conn, device_id, now=now)
+        if owner is not None:
+            await signing_policy.tell(conn, owner, now, "idle_expired", device_id, days=str(days))
+    _log.info("device_idle_expired", device_id=str(device_id), days=days)
+    return True
+
+
 def _auth_failed(message: str) -> PisaError:
     return PisaError("auth_failed", message, "Get a new nonce and sign it again, or pair this device again")
 
 
 async def create_session(
-    conn: AsyncConnection, device_id: str, nonce: str, signature: str, *, now: datetime | None = None
+    conn: AsyncConnection,
+    device_id: str,
+    nonce: str,
+    signature: str,
+    *,
+    now: datetime | None = None,
+    idle_days: int | None = None,
+    owner: Owner | None = None,
 ) -> dict[str, str]:
     """`POST /v1/devices/session`: the nonce is spent first (it is gone even if what follows fails), then the
     device key's signature over `pisa-session/1\\n<deviceId>\\n<nonce>` is checked. A 1 h token; only its hash
-    is kept."""
+    is kept. `idle_days` (contract 2.8): a device that is not a phone or a watch, unseen that long, is revoked
+    here once its signature holds (401 `device_revoked`; it pairs again), unless it holds the only
+    presence-or-better key."""
     now = now or _now()
     spent = await (
         await conn.execute(
@@ -754,11 +790,15 @@ async def create_session(
     if spent[1] is not None and spent[1] != device:  # a bound nonce serves its own device only
         raise _auth_failed("This nonce was asked for by another device.")
     row = await (
-        await conn.execute("SELECT device_key, revoked_at FROM devices WHERE id = %s", (device,))
+        await conn.execute(
+            "SELECT device_key, revoked_at, platform, coalesce(last_seen_at, created_at) FROM devices "
+            "WHERE id = %s",
+            (device,),
+        )
     ).fetchone()
     if row is None:
         raise _auth_failed("There is no such device.")
-    der, revoked_at = row
+    der, revoked_at, platform, seen = row
     if revoked_at is not None:
         raise PisaError("device_revoked", "This device was revoked on the server.", "Pair this device again")
     if der is None:
@@ -766,6 +806,13 @@ async def create_session(
     if not rules.verify_session(bytes(der), str(device), nonce, signature):
         _log.info("session_refused", why="signature")
         raise _auth_failed("The signature does not verify with this device's key.")
+    if idle_days is not None and platform not in IDLE_SPARED and seen < now - timedelta(days=idle_days):
+        if await idle_expire(conn, device, now, idle_days, owner):
+            raise PisaError(
+                "device_revoked",
+                f"This device was not seen for {idle_days} days: it was signed out.",
+                "Pair this device again (pisa pair)",
+            )
     token = rules.b64url(secrets.token_bytes(32))
     async with conn.transaction():
         await conn.execute("DELETE FROM device_sessions WHERE expires_at < %s", (now - timedelta(days=1),))

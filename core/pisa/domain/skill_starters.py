@@ -1,7 +1,8 @@
 """The first skills from the research (section 5: 2, 3, 4, then 6, 7,
 9), as recipes ready to keep. When the user asks one of these questions, Pisa answers with the public read
 and offers once to keep it as a skill; on their yes to that offer (this turn, Pisa's own last words naming it)
-the recipe goes through the own path: the trial on their data, then "Lo accendo?", their yes and Face ID. A
+the recipe goes through the own path: the trial on their data, then "Lo accendo?", their yes and a signed
+confirmation. A
 starter is data, never code: the recipe over the read-only allowlist (`views.PUBLIC_READS`). No I/O."""
 
 from dataclasses import dataclass

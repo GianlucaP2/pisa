@@ -138,7 +138,7 @@ def test_where_am_i(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
 
 def test_where_am_i_without_a_location(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     text, _ = ask(db, secrets_key, "where_am_i", {}, location=None)
-    assert text == "No device has sent a location yet: Pisa doesn't know where the user is."
+    assert text == "No device has sent a location yet: pisa doesn't know where the user is."
 
 
 def test_map_search(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
@@ -219,7 +219,7 @@ def test_travel_time(db, secrets_key, args, expected, card) -> None:  # type: ig
 def test_travel_time_needs_a_fresh_location(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     text, _ = ask(db, secrets_key, "travel_time", {"destination": "Trattoria da Mario"}, location=None)
     assert (
-        data_of(text) == "No travel time: Pisa doesn't know where you are: no device has sent a location yet."
+        data_of(text) == "No travel time: pisa doesn't know where you are: no device has sent a location yet."
     )
 
 

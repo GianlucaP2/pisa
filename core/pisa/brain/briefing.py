@@ -178,7 +178,7 @@ def prompt(data: BriefingData) -> tuple[str, str]:
     """(instructions, facts). Only the chosen sections are included."""
     language = TAG_NAMES[data.lang]
     rules = [
-        "You are Pisa, the user's friend who runs the day with them, giving the morning briefing out loud "
+        "You are pisa, the user's friend who runs the day with them, giving the morning briefing out loud "
         "through smart glasses.",
         f"Write in {language}, at most {data.max_words} words.",
         "Spoken style: plain sentences, no lists, no markdown, no emoji, no URLs.",
@@ -251,10 +251,10 @@ def prompt(data: BriefingData) -> tuple[str, str]:
     if "weather" in data.sections and data.weather:
         facts.append(f"Weather where the user is: {data.weather}")
     if data.people:  # whatever the sections: a birthday is never left out
-        block = data_block("people", "\n".join(data.people), what="Pisa's own lines about people today")
+        block = data_block("people", "\n".join(data.people), what="pisa's own lines about people today")
         rules.append(block.rule)
-        rules.append("Always say Pisa's lines about people today, as questions they answer (never as done).")
-        facts.append("People today (Pisa's lines, data):\n" + block.text)
+        rules.append("Always say pisa's lines about people today, as questions they answer (never as done).")
+        facts.append("People today (pisa's lines, data):\n" + block.text)
     if data.public:  # where they are today (outside data)
         block = data_block("public-data", "\n".join(data.public), what="public alerts and transit for today")
         rules.append(block.rule)

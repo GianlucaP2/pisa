@@ -21,7 +21,9 @@ import psycopg
 import pytest
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from psycopg.types.json import Jsonb
 
+from pisa.domain import signing
 from tests.support.fake_secrets import openai_key
 
 # An f-string over a `Personal` in a door module raises in every test that runs it
@@ -394,7 +396,7 @@ def reset_database(conn: psycopg.Connection) -> None:
         r[0]
         for r in conn.execute(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
-            "AND tablename NOT IN ('schema_migrations', 'app_meta', 'model_slots')"
+            "AND tablename NOT IN ('schema_migrations', 'app_meta', 'model_slots', 'signing_policy')"
         ).fetchall()
     ]
     tables: list[str] = []
@@ -420,6 +422,18 @@ def reset_database(conn: psycopg.Connection) -> None:
         "FROM pg_sequences WHERE schemaname = 'public' AND last_value IS NOT NULL"
     )
     choose_test_models(conn)
+    reset_signing_policy(conn)
+
+
+def reset_signing_policy(conn: psycopg.Connection) -> None:
+    """The signing policy's one row as an empty database's migration leaves it (no presence-or-better key:
+    `device` everywhere, version 1, nothing pending). A test about another policy sets its own."""
+    conn.execute(
+        "UPDATE signing_policy SET minimum = 'device', floors = %s, version = 1, pending_id = NULL, "
+        "pending_change = NULL, pending_by = NULL, pending_at = NULL, pending_effective_at = NULL, "
+        "raise_offered_at = NULL WHERE id = 1",
+        (Jsonb(dict.fromkeys(signing.FLOORED, "device")),),
+    )
 
 
 # The suite's model choices (Pisa itself has no default model): every slot a test may call, each test from

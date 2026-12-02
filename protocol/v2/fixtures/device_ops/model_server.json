@@ -1,6 +1,6 @@
 {
   "description": "The model_server signed device op (contract 2). body is the exact request body; the target hashes its UTF-8 bytes as sent. A server that does not offer model servers answers 501 unsupported (challenge and routes).",
-  "canonicalFormat": "pisa-device\\nop=<op>\\ntarget=<target>\\nnonce=<nonce>\\nexpires_at=<iso>",
+  "canonicalFormat": "pisa-device\nop=<op>\ntarget=<target>\npolicy=<version>\nfloor=<kind>\nnonce=<nonce>\nexpires_at=<iso>",
   "signedRoutes": [
     {
       "method": "POST",
@@ -41,7 +41,9 @@
       },
       "nonce": "bm9uY2UtbW9kZWwtc2VydmVy",
       "expires_at": "2026-11-18T10:05:00Z",
-      "canonical": "pisa-device\nop=model_server\ntarget=lab-gpu:80457d52c80b6926bbe965cf4b5a59fa2309725d8f1d9aa7410953073e94f7fb\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
+      "policy": 1,
+      "floor": "presence",
+      "canonical": "pisa-device\nop=model_server\ntarget=lab-gpu:80457d52c80b6926bbe965cf4b5a59fa2309725d8f1d9aa7410953073e94f7fb\npolicy=1\nfloor=presence\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
     },
     {
       "name": "the same body with another key order hashes differently: the bytes as sent are signed",
@@ -56,7 +58,9 @@
       },
       "nonce": "bm9uY2UtbW9kZWwtc2VydmVy",
       "expires_at": "2026-11-18T10:05:00Z",
-      "canonical": "pisa-device\nop=model_server\ntarget=lab-gpu:f771fcb14613317302094a0de9ea702221c686726da981c920e8cdff41887ddf\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
+      "policy": 1,
+      "floor": "presence",
+      "canonical": "pisa-device\nop=model_server\ntarget=lab-gpu:f771fcb14613317302094a0de9ea702221c686726da981c920e8cdff41887ddf\npolicy=1\nfloor=presence\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
     },
     {
       "name": "add with a name (UTF-8 bytes) and a private CA",
@@ -71,7 +75,9 @@
       },
       "nonce": "bm9uY2UtbW9kZWwtc2VydmVy",
       "expires_at": "2026-11-18T10:05:00Z",
-      "canonical": "pisa-device\nop=model_server\ntarget=studio:220c8dd62a917206c02f8f4ca60952458300bb5389deb7eee8f9843acb8ea768\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
+      "policy": 1,
+      "floor": "presence",
+      "canonical": "pisa-device\nop=model_server\ntarget=studio:220c8dd62a917206c02f8f4ca60952458300bb5389deb7eee8f9843acb8ea768\npolicy=1\nfloor=presence\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
     },
     {
       "name": "move a server to a new address (forgets its probes)",
@@ -86,7 +92,9 @@
       },
       "nonce": "bm9uY2UtbW9kZWwtc2VydmVy",
       "expires_at": "2026-11-18T10:05:00Z",
-      "canonical": "pisa-device\nop=model_server\ntarget=lab-gpu:bbd7c594e56482cc56fef9f094abf80ea9381882538875c68f2aa1379966fbdd\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
+      "policy": 1,
+      "floor": "presence",
+      "canonical": "pisa-device\nop=model_server\ntarget=lab-gpu:bbd7c594e56482cc56fef9f094abf80ea9381882538875c68f2aa1379966fbdd\npolicy=1\nfloor=presence\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
     },
     {
       "name": "remove a private CA",
@@ -101,7 +109,9 @@
       },
       "nonce": "bm9uY2UtbW9kZWwtc2VydmVy",
       "expires_at": "2026-11-18T10:05:00Z",
-      "canonical": "pisa-device\nop=model_server\ntarget=studio:0101bd1c219dcc0579410d284671fd6488a18f0172249997294f96847402611c\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
+      "policy": 1,
+      "floor": "presence",
+      "canonical": "pisa-device\nop=model_server\ntarget=studio:0101bd1c219dcc0579410d284671fd6488a18f0172249997294f96847402611c\npolicy=1\nfloor=presence\nnonce=bm9uY2UtbW9kZWwtc2VydmVy\nexpires_at=2026-11-18T10:05:00Z"
     }
   ],
   "targetLine": [

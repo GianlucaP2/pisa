@@ -30,9 +30,9 @@ ALWAYS = named(lambda t: t.tier in ("voice", "always"))
 VOICE_ALWAYS = named(lambda t: t.tier == "voice")
 MAX_RESULTS = 5
 DESCRIPTION = (
-    "Load more of Pisa's tools (only the common ones are offered). Every other tool the instructions name "
+    "Load more of pisa's tools (only the common ones are offered). Every other tool the instructions name "
     "(task edits, places and travel, the web, email, messages and calls, plan options, quiet mode, the "
-    "profile, documents and bills, Pisa's autonomy) is "
+    "profile, documents and bills, pisa's autonomy) is "
     "found here: search its name or what it does, in English (['set_task_priority'], ['map search']), then "
     "call it. Nothing found: do without it."
 )

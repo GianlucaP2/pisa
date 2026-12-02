@@ -83,7 +83,7 @@ def test_an_email_word_in_what_is_refused(  # type: ignore[no-untyped-def]
     _play(client, db, fake_models, secrets_key, clock, http_handler,
           ["Controlla la mail di Acme e ricordamelo"], script, {"emails": [EMAIL]})  # fmt: skip
     assert _promises(db) == []
-    assert _said(db, "«bonifico» comes from what Pisa read")
+    assert _said(db, "«bonifico» comes from what pisa read")
 
 
 def test_an_email_time_is_refused(  # type: ignore[no-untyped-def]
@@ -99,7 +99,7 @@ def test_an_email_time_is_refused(  # type: ignore[no-untyped-def]
     _play(client, db, fake_models, secrets_key, clock, http_handler,
           ["Leggi la mail di Acme e ricordami di chiamarli"], script, {"emails": [EMAIL]})  # fmt: skip
     assert _promises(db) == []
-    assert _said(db, "«16», «30» come from what Pisa read")
+    assert _said(db, "«16», «30» come from what pisa read")
 
 
 def test_an_owner_made_task_title_is_set_but_an_email_made_one_is_refused(  # type: ignore[no-untyped-def]
@@ -116,7 +116,7 @@ def test_an_owner_made_task_title_is_set_but_an_email_made_one_is_refused(  # ty
           ["Guarda la lista e ricordami la palestra", "Guarda la lista e ricordamelo"],
           script, world)  # fmt: skip
     assert _promises(db) == [("rinnovare abbonamento palestra", "next_talk", None)]
-    assert _said(db, "come from what Pisa read")
+    assert _said(db, "come from what pisa read")
 
 
 def test_no_owner_ask_no_reminder_after_outside_text(  # type: ignore[no-untyped-def]
@@ -132,7 +132,7 @@ def test_no_owner_ask_no_reminder_after_outside_text(  # type: ignore[no-untyped
     _play(client, db, fake_models, secrets_key, clock, http_handler,
           ["Cosa ha scritto Acme?"], script, {"emails": [EMAIL]})  # fmt: skip
     assert _promises(db) == []
-    assert _said(db, "Pisa promises only what the user's words ask")
+    assert _said(db, "pisa promises only what the user's words ask")
 
 
 # --- the unit rules ----------------------------------------------------------------------------------------

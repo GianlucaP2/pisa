@@ -33,9 +33,11 @@ from pisa.services import decisions as decision_log
 from pisa.services import worker_steps
 from pisa.services.conversation import TurnState, current_turn
 from tests.actions_fake import ActionsGoogle, cached_event, connect
+from tests.app_attest_fake import FakeApple
 from tests.assistant_env import rome, set_settings
 from tests.conftest import PROTOCOL_DIR, dsn, pair, pause_outbox
 from tests.owner import owner_at
+from tests.phone_signing import migrated
 from tests.support.minute import jobs, run_minute, step
 
 REST = PROTOCOL_DIR / "fixtures" / "rest"
@@ -310,6 +312,7 @@ def test_the_summary_s_sheet_passes_the_protocol_and_marks_pisa_s_proposals(clie
 # The step names that run while stopped (a step neither here nor marked initiative is a defect).
 ALWAYS_STEPS = frozenset(
     {
+        "signing_policy",  # a lowering's 24 hours passed: applied and told (contract 2.8)
         "reminders",
         "attend_floors",
         "approvals_lapsing",
@@ -607,6 +610,7 @@ def test_a_level_changes_only_with_the_phone_s_signature_after_face_id(client, d
         client.post("/v1/phone/keys", json={"key_id": "k1", "public_key": public}, headers=auth).status_code
         == 201
     )
+    migrated(client, "k1")  # contract 2.8: a Face ID key as the 0.1.10 migration leaves it
     _, other = _key()  # a second key needs a signature from the first
     refused = client.post("/v1/phone/keys", json={"key_id": "k2", "public_key": other}, headers=auth)
     assert refused.status_code == 403 and refused.json()["error"]["code"] == "biometric_required"
@@ -1355,11 +1359,26 @@ def test_the_first_key_only_from_a_phone_once_and_the_fingerprint_is_signed(clie
         client.portal.call(lambda: keys.register("k0", first, None, device_id=web, platform="web"))
     private_a, a = _key()
     private_b, b = _key()
+    # contract 2.8: the first key that counts (presence or better) is an attested one; two at once, one wins
+    apple = FakeApple()
+    keys._attest = apple.config()
+
+    def proof(key_id: str, public: str) -> dict[str, Any]:
+        made = client.portal.call(
+            lambda: keys.challenge(
+                "attest", {"key_id": key_id, "public_key": public, "kind": "biometric"}, phone
+            )
+        )
+        attestation, attest_key_id = apple.attest(made["canonical"])
+        return {"kind": "biometric", "attestation": attestation, "attest_key_id": attest_key_id,
+                "attest_nonce": made["nonce"]}  # fmt: skip
+
+    proof_a, proof_b, proof_z = proof("ka", a), proof("kb", b), proof("kz", a)
 
     async def both() -> list[Any]:
         return await asyncio.gather(
-            keys.register("ka", a, None, device_id=phone, platform="ios"),
-            keys.register("kb", b, None, device_id=phone, platform="ios"),
+            keys.register("ka", a, None, device_id=phone, platform="ios", **proof_a),
+            keys.register("kb", b, None, device_id=phone, platform="ios", **proof_b),
             return_exceptions=True,
         )
 
@@ -1368,7 +1387,9 @@ def test_the_first_key_only_from_a_phone_once_and_the_fingerprint_is_signed(clie
 
     async def waits() -> bool:
         try:
-            await asyncio.wait_for(keys.register("kz", a, None, device_id=phone, platform="ios"), 1.0)
+            await asyncio.wait_for(
+                keys.register("kz", a, None, device_id=phone, platform="ios", **proof_z), 1.0
+            )
         except TimeoutError:
             return True
         return False
@@ -1381,7 +1402,8 @@ def test_the_first_key_only_from_a_phone_once_and_the_fingerprint_is_signed(clie
     # two at once: one is first, the other is refused
     assert sum(isinstance(r, PisaError) for r in results) == 1
     _, new = _key()
-    challenge = client.portal.call(keys.challenge, "add_key", {"key_id": "kc", "public_key": new})
+    subject = {"key_id": "kc", "public_key": new, "kind": "device", "device": str(phone)}  # 2.8: kind, device
+    challenge = client.portal.call(keys.challenge, "add_key", subject)
     from pisa.services.phone_keys import fingerprint
 
     assert f"fingerprint={fingerprint(new)}" in challenge["canonical"]
@@ -1389,11 +1411,7 @@ def test_the_first_key_only_from_a_phone_once_and_the_fingerprint_is_signed(clie
     signer = "ka" if db.execute("SELECT 1 FROM phone_keys WHERE key_id = 'ka'").fetchone() else "kb"
     signed = _sign(private_a if signer == "ka" else private_b, challenge["canonical"])
     with pytest.raises(PisaError) as refused:  # a revoked phone's key signs nothing, even a good signature
-        client.portal.call(
-            lambda: keys.verify(
-                "add_key", {"key_id": "kc", "public_key": new}, challenge["nonce"], signed, signer
-            )
-        )
+        client.portal.call(lambda: keys.verify("add_key", subject, challenge["nonce"], signed, signer))
     # The refusal says why and how to recover (the app shows the CLI's hint on "revoked")
     assert "revoked" in str(refused.value) and "pisa phone-keys reset" in refused.value.action
 

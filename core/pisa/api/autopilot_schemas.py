@@ -2,6 +2,7 @@
 protocol/README.md."""
 
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
@@ -439,13 +440,17 @@ class AutonomySet(BaseModel):
     key_id: Annotated[str, Field(min_length=1, max_length=128)]
 
 
+KeyKind = Literal["device", "presence", "biometric"]
+
+
 class ChallengeIn(BaseModel):
-    action: Literal["autonomy", "add_key", "skill", "approval", "device"]
+    action: Literal["autonomy", "add_key", "skill", "approval", "device", "attest"]
     approval_id: str | None = Field(default=None, description="approval: the approval to approve")
     interrupt_id: Annotated[str, Field(min_length=1, max_length=80)] | None = Field(
         default=None,
         description="approval (required): the approval's interrupt (`int-<approval_id>`); the canonical is "
-        "`pisa-approval/2` (server, this device, the interrupt, the digest of `pisa-approval-digest/2`)",
+        "`pisa-approval/3` (server, this device, the interrupt, the digest of `pisa-approval-digest/2`, the "
+        "signing policy's version and the kind it asks)",
     )
     op: phone_keys.DeviceOp | None = Field(default=None, description="device: the user action")
     target: Annotated[str, Field(min_length=1, max_length=200)] | None = Field(
@@ -464,20 +469,35 @@ class ChallengeIn(BaseModel):
         "ai_caps_raise: `<daily>:<monthly>`, the new caps in euros with two decimals (e.g. `1.50:20.00`); "
         "google_saved_approval: `<product>:<prompt id>`, `gmail` or `calendar` and the id GET "
         "/v1/connectors/google/prompts gives; "
-        "ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`)",
+        "ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`; signing_policy: the change, sorted "
+        "`name=kind` pairs joined by `,` (e.g. `minimum=device` or `minimum=presence,send=biometric`); "
+        "signing_policy_cancel: the pending change's id)",
     )
     skill_id: str | None = None
     type: ActionType | None = None
     level: Level | None = None
     key_id: Annotated[str, Field(min_length=1, max_length=128)] | None = None
     public_key: Annotated[str, Field(min_length=1, max_length=400)] | None = None
+    kind: KeyKind | None = Field(
+        default=None,
+        description="add_key: the kind the voucher vouches for (default `device`; never above the voucher's "
+        "own); attest: the kind the app declares for its Secure Enclave key, `presence` or `biometric`",
+    )
+    device_id: UUID | None = Field(
+        default=None, description="add_key: the device the new key is for (default: this device)"
+    )
 
 
 class Challenge(BaseModel):
     nonce: str
-    canonical: str = Field(description="What the phone shows and signs (UTF-8) after Face ID")
+    canonical: str = Field(
+        description="What the device shows and signs (UTF-8). For `attest`: App Attest's client data; its "
+        "SHA-256 is the clientDataHash of the attestation"
+    )
     expires_at: DateTime
-    action: Literal["autonomy", "add_key", "skill", "approval", "device"]
+    action: Literal["autonomy", "add_key", "skill", "approval", "device", "attest"]
+    policy: int = Field(description="The signing policy's version this challenge was issued under (2.8)")
+    floor: KeyKind = Field(description="The kind of key the policy asks for this action now (2.8)")
 
 
 class PhoneKeyIn(BaseModel):
@@ -487,11 +507,27 @@ class PhoneKeyIn(BaseModel):
     nonce: str | None = Field(default=None, description="Once a key exists: an add_key challenge's nonce")
     signature: str | None = None
     signer_key_id: str | None = None
+    kind: KeyKind | None = Field(
+        default=None,
+        description="The kind this key proves (default `device`): `presence` or `biometric` need App Attest "
+        "(`attestation`) or a vouch (`nonce`, `signature`, `signer_key_id`) by a key at least as strong",
+    )
+    attestation: Annotated[str, Field(min_length=1, max_length=24_000)] | None = Field(
+        default=None, description="App Attest: the attestation object (CBOR), base64"
+    )
+    attest_key_id: Annotated[str, Field(min_length=1, max_length=100)] | None = Field(
+        default=None, description="App Attest: the attested key's identifier, base64"
+    )
+    attest_nonce: Annotated[str, Field(min_length=1, max_length=200)] | None = Field(
+        default=None, description="App Attest: the nonce of this device's `attest` challenge for this key"
+    )
 
 
 class PhoneKey(BaseModel):
     key_id: str
     label: str | None
+    kind: KeyKind = Field(description="The kind the key proved (contract 2.8)")
+    proof: Literal["attest", "vouch", "none"] = Field(description="How it proved it")
     created_at: DateTime
 
 

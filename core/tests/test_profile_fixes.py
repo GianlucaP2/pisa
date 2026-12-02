@@ -225,7 +225,7 @@ def test_a_confirmation_checks_the_pause_and_the_off_limits_again(client, db, se
     assert t.words("remember_about_me").startswith("Not stored yet: it is sensitive")
     assert client.post("/v1/profile/off_limits", headers=auth, json={"topic": "noci"}).status_code == 200
     yes = said(db, secrets_key, "sì", [("confirm_remember", {})], device=t.device)
-    assert yes.words("confirm_remember").startswith("Nothing stored: the user asked Pisa never to learn")
+    assert yes.words("confirm_remember").startswith("Nothing stored: the user asked pisa never to learn")
     assert claims(db) == []
     # A pause drops what was waiting for a yes.
     t = said(db, secrets_key, "Sono celiaco", [remember("È celiaco", "sono celiaco", kind="constraint")])
@@ -363,7 +363,7 @@ def test_asked_once_by_meaning_not_by_the_exact_words(db, secrets_key) -> None: 
     )
     assert (
         again.words("remember_about_me")
-        == "Nothing stored: the user didn't say yes when Pisa asked. Don't ask again."
+        == "Nothing stored: the user didn't say yes when pisa asked. Don't ask again."
     )
     assert (
         db.execute("SELECT value::text FROM app_settings WHERE key = 'profile_declined'")

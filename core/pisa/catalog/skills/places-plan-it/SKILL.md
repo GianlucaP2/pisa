@@ -5,12 +5,12 @@ metadata:
   pisa.status: "reviewed"
   pisa.title: "Places, and \"Plan it\" (a place into the day)"
   pisa.tools: "map_search, show_plan, create_event"
-  pisa.source: "Pisa's starter set"
+  pisa.source: "pisa's starter set"
 ---
 **What matters**: the best fit for what they asked (open then, close enough, their tastes), checked, and —
 when asked — in the day with the travel time.
 
-**How Pisa does it**
+**How pisa does it**
 - `map_search` near where they are or will be; pick the best one or two (open at that time, minutes away).
 - Show the card on the phone (`show_plan` place) and say the best one in a sentence.
 - "Mettilo in calendario all'una" / "Plan it" → `create_event` titled with what and where ("Pranzo da

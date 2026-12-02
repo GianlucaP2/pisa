@@ -44,10 +44,12 @@ async def answer(
     reply_to: str | None = None,
     heard: Any = None,
     origin: str = "words",
+    yes_by_code: bool = True,
 ) -> str:
     """One final turn of the user's words, whatever carried them: the briefing phrase (its text is the reply,
     sentence by sentence, so a cancel works), else the conversation's turn. Returns Pisa's reply as the
-    conversation keeps it (never a restate, holding or progress line `emit` also carried)."""
+    conversation keeps it (never a restate, holding or progress line `emit` also carried). `yes_by_code`
+    False: the words may be Pisa's own speech heard back, so they answer no approval."""
     # a tap's label in a drawing is never the briefing phrase (the page wrote it)
     briefing = None if origin == "drawing" else await runtime.briefings.for_phrase(text)
     if briefing is not None:
@@ -77,6 +79,7 @@ async def answer(
         reply_to=reply_to,
         heard=heard,
         origin=origin,
+        yes_by_code=yes_by_code,
         **senders,
     )
 

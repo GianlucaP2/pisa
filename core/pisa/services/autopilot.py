@@ -2,6 +2,7 @@
 ledger, stop everything, the vault and the bills and earned autonomy."""
 
 import asyncio
+import uuid
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -103,7 +104,7 @@ class AutopilotService:
 
     async def accountant_package(self, to: str, year: int | None, lang: str) -> str:
         if self.accountant is None:
-            return "Not drafted: Pisa's email isn't connected. Say so in one line."
+            return "Not drafted: pisa's email isn't connected. Say so in one line."
         return await self.accountant.package(to, year, lang)
 
     async def accept_autonomy(self, type_: str, level: str, words: str, *, outside: bool, lang: str) -> str:
@@ -162,8 +163,8 @@ class ServiceUndoers:
     def __init__(self, approvals: Any, done: Any, tasks_bulk: Any, tasks: Any) -> None:
         self._approvals, self._done, self._bulk, self._tasks = approvals, done, tasks_bulk, tasks
 
-    async def approval(self, approval_id: str) -> object:
-        return await self._approvals.undo(approval_id)
+    async def approval(self, approval_id: str, device: uuid.UUID | None) -> object:
+        return await self._approvals.undo(approval_id, device=device)
 
     async def done_task(self, task_id: str) -> object:
         return await self._done.undo_task(task_id)

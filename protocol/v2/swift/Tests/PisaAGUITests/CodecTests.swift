@@ -74,10 +74,15 @@ final class CodecTests: XCTestCase {
         let fx = try Fixtures.json("approval_canonical.json")
         let interrupt = try fx["interrupt"]!.decode(Interrupt.self)
         let a = try XCTUnwrap(ApprovalInterrupt(interrupt))
-        let mine = a.canonical(device: fx["device"]!.string!, nonce: fx["nonce"]!.string!, expiresAt: fx["expiresAt"]!.string!)
+        let policy = Int(fx["policy"]!.number!), floor = fx["floor"]!.string!
+        let mine = a.canonical(device: fx["device"]!.string!, policy: policy, floor: floor, nonce: fx["nonce"]!.string!,
+                               expiresAt: fx["expiresAt"]!.string!)
         XCTAssertEqual(Array(mine.utf8), Array(fx["canonical"]!.string!.utf8))
         XCTAssertFalse(mine.contains("Dinner"))
-        XCTAssertFalse(a.challengeMatches(mine + "\nsummary=x", device: fx["device"]!.string!, nonce: fx["nonce"]!.string!, expiresAt: fx["expiresAt"]!.string!))
+        XCTAssertFalse(a.challengeMatches(mine + "\nsummary=x", device: fx["device"]!.string!, policy: policy, floor: floor,
+                                          nonce: fx["nonce"]!.string!, expiresAt: fx["expiresAt"]!.string!))
+        XCTAssertFalse(a.challengeMatches(mine, device: fx["device"]!.string!, policy: policy + 1, floor: floor,
+                                          nonce: fx["nonce"]!.string!, expiresAt: fx["expiresAt"]!.string!))
         XCTAssertEqual(a.interrupt.message, "Send an email · notifies 1")
     }
 

@@ -3,7 +3,8 @@ and the gate the approvals read. Pure rules.
 
 The ladder: `ask` (today's behaviour; every type starts there) → `tell` (Pisa does it and says it) → `silent`
 (Pisa does it; the ledger has it) → `ledger` (Pisa does it; only the Sunday card shows it). A level changes
-only by the user: the app after Face ID (the phone's signature) or their spoken yes to Pisa's Sunday proposal
+only by the user: a signed confirmation in the app (a key the signing policy accepts) or their spoken yes to
+Pisa's Sunday proposal
 (one yes). **Money, sends to other people and anything after outside text stay at `ask` whatever the level**,
 and so does everything while Pisa is stopped.
 """
@@ -183,9 +184,10 @@ def proposal_text(type_: str, level: str, kept: int, days: int, lang: str) -> st
     return f"I {did.format(n=kept)} in {days} days and you undid none: from now on {will} {how}?"
 
 
-def canonical(type_: str, level: str, nonce: str, expires_at: str) -> str:
-    """What the phone shows and signs after Face ID to change a level (the form)."""
-    return f"pisa-autonomy\ntype={type_}\nlevel={level}\nnonce={nonce}\nexpires_at={expires_at}"
+def canonical_head(type_: str, level: str) -> str:
+    """What a level's signed text names (the form); the policy's lines, the nonce and the time follow it
+    (`services.phone_keys.canonical`)."""
+    return f"pisa-autonomy\ntype={type_}\nlevel={level}"
 
 
 # --- the research's thresholds

@@ -12,7 +12,8 @@ import json
 import math
 from typing import Any
 
-CANONICAL_HEADER = "pisa-approval/2"
+CANONICAL_HEADER = "pisa-approval/3"
+FLOORS = ("device", "presence", "biometric")  # the kinds of key a signing policy asks (contract 2.8)
 DIGEST_HEADER = "pisa-approval-digest/2"
 KINDS = ("calendar_create", "calendar_move", "calendar_cancel", "email_send")
 
@@ -91,17 +92,21 @@ def _line(key: str, value: str) -> str:
 
 
 def canonical(*, server: str, device: str, approval_id: str, interrupt_id: str, decision: str, kind: str,
-              digest_hex: str, recipients_count: int, nonce: str, expires_at: str) -> str:
-    """The exact bytes the Secure Enclave key signs. Fixed key order, '\n' separators, no trailing newline."""
+              digest_hex: str, recipients_count: int, policy: int, floor: str, nonce: str, expires_at: str) -> str:
+    """The exact bytes the Secure Enclave key signs. Fixed key order, '\n' separators, no trailing newline.
+    `policy`: the signing policy's version the challenge was issued under; `floor`: the kind of key it asks
+    (contract 2.8). The phone takes both from the challenge (`policy`, `floor`)."""
     if decision != "approve":
         raise ValueError("only an approve is signed; a reject never needs a signature")
     if kind not in KINDS or len(digest_hex) != 64 or any(c not in "0123456789abcdef" for c in digest_hex):
         raise ValueError("bad kind or digest")
+    if floor not in FLOORS or int(policy) < 1:
+        raise ValueError("bad policy or floor")
     lines = [CANONICAL_HEADER,
              _line("server", server), _line("device", device), _line("approval_id", approval_id),
              _line("interrupt_id", interrupt_id), _line("decision", decision), _line("kind", kind),
              _line("digest", digest_hex), _line("recipients_count", str(int(recipients_count))),
-             _line("nonce", nonce), _line("expires_at", expires_at)]
+             _line("policy", str(int(policy))), _line("floor", floor), _line("nonce", nonce), _line("expires_at", expires_at)]
     return "\n".join(lines)
 
 
@@ -110,7 +115,8 @@ def parse_canonical(text: str) -> dict[str, str]:
     lines = text.split("\n")
     if lines[0] != CANONICAL_HEADER:
         raise ValueError("challenge_mismatch: header")
-    expected = ["server", "device", "approval_id", "interrupt_id", "decision", "kind", "digest", "recipients_count", "nonce", "expires_at"]
+    expected = ["server", "device", "approval_id", "interrupt_id", "decision", "kind", "digest", "recipients_count", "policy", "floor",
+                "nonce", "expires_at"]
     keys, out = [], {}
     for ln in lines[1:]:
         k, sep, v = ln.partition("=")
@@ -150,9 +156,10 @@ def interrupt_for(*, interrupt_id: str, approval_id: str, kind: str, requires_bi
 class ApprovalVerifier:
     """Server side of a resume carrying an approve (spike: the signature check is injected)."""
 
-    def __init__(self, verify_signature, now_iso) -> None:
+    def __init__(self, verify_signature, now_iso, policy: int = 1) -> None:
         self.verify_signature = verify_signature  # (key_id, canonical_bytes, signature_b64) -> bool
         self.now_iso = now_iso
+        self.policy = policy  # the signing policy's version in force (contract 2.8)
         self.used_nonces: set[str] = set()
         self.decided: set[str] = set()
 
@@ -182,10 +189,13 @@ class ApprovalVerifier:
             return "biometric_required"
         text = canonical(server=server, device=device, approval_id=row["approval_id"], interrupt_id=interrupt_id,
                          decision="approve", kind=row["kind"], digest_hex=current,
-                         recipients_count=len(normalise_recipients(row["recipients"])), nonce=nonce,
+                         recipients_count=len(normalise_recipients(row["recipients"])),
+                         policy=int(challenge["policy"]), floor=str(challenge["floor"]), nonce=nonce,
                          expires_at=challenge["expires_at"])
         self.used_nonces.add(nonce)  # spent even when the signature fails: one try per challenge
         if not self.verify_signature(resume_payload.get("keyId"), text.encode("utf-8"), resume_payload["signature"]):
             return "biometric_required"
+        if int(challenge["policy"]) != self.policy:  # issued under another policy: refused after any change
+            return "policy_changed"
         self.decided.add(row["approval_id"])
         return "ok"

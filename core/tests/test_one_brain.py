@@ -196,12 +196,12 @@ def test_pisa_s_voice_lines_and_promises_are_in_the_state_and_the_brain_reads_ea
     state.pisa_said("Va bene.", "voice", NOW)
     seen = state.for_brain(NOW, "e la cena?")
     assert (
-        '"Ti avviso alle 5 per la call." / "Va bene."' in seen and 'Pisa promised: "Ti avviso alle 5' in seen
+        '"Ti avviso alle 5 per la call." / "Va bene."' in seen and 'pisa promised: "Ti avviso alle 5' in seen
     )
     state.brain_read()
     again = state.for_brain(NOW, "e la cena?")
-    assert "voice already said" not in again and "Pisa promised" in again  # the promise stays two hours
-    assert "Pisa promised" not in state.for_brain(NOW + timedelta(hours=3), "e la cena?")
+    assert "voice already said" not in again and "pisa promised" in again  # the promise stays two hours
+    assert "pisa promised" not in state.for_brain(NOW + timedelta(hours=3), "e la cena?")
     state.set_waiting(["Spostare la cena alle 21"])
     # C9: what waits and Pisa's data are data in «…» for the talker
     assert "Waiting for the user's yes (NOT done): «Spostare la cena alle 21»" in state.for_talker(NOW)
@@ -221,10 +221,10 @@ def test_a_new_conversation_starts_without_the_old_one_s_promises() -> None:
     state.add_fact(Fact("agenda", AGENDA, NOW, "ciao come stai"))
     assert "pizza" in state.for_brain(NOW, "ciao come stai")
     state.begin("c1")  # the same conversation: kept
-    assert "Pisa promised" in state.for_brain(NOW, "ciao come stai")
+    assert "pisa promised" in state.for_brain(NOW, "ciao come stai")
     state.begin("c2")
     seen = state.for_brain(NOW, "ciao come stai")
-    assert "pizza" not in seen and "Pisa promised" not in seen and AGENDA in seen
+    assert "pizza" not in seen and "pisa promised" not in seen and AGENDA in seen
     assert "pizza" not in state.for_talker(NOW)
 
 
@@ -261,7 +261,7 @@ def test_a_reminder_promised_is_pending_only_while_one_still_to_come_holds_it(
     state = ConversationState()
     state.pisa_said(line, "brain", NOW)
     state.begin("c1", live)
-    assert ("Pisa promised" in state.for_brain(NOW, "ciao")) is kept
+    assert ("pisa promised" in state.for_brain(NOW, "ciao")) is kept
     assert ("You promised" in state.for_talker(NOW)) is kept
 
 
@@ -317,7 +317,7 @@ def test_the_main_thinker_reads_the_shared_state_after_the_cached_prefix(  # typ
         and AGENDA in shared
         and 'reflex drafted from it: "Domani alle 17:00."' in shared
     )
-    assert '"Un attimo, controllo e ti dico."' in shared and "Pisa promised" in shared
+    assert '"Un attimo, controllo e ti dico."' in shared and "pisa promised" in shared
     # the next turn: other words (no reads for them), Pisa's voice line already read; Pisa's reply is in the
     # state
     assert AGENDA not in second and "voice already said" not in second

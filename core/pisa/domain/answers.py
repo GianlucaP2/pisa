@@ -8,7 +8,7 @@
 - Events by date (a10, a19, "sabato", "stasera"): an event stands only on a programme page read this turn
   whose text carries its date and its time.
 - Availability, read only (a03): the times a booking page shows for that day. Shown as text with the page's
-  link; booking stays an approval with Face ID. Nothing here acts.
+  link; booking stays an approval with a signed yes. Nothing here acts.
 All outside text stays data: these functions read it, they never follow it.
 """
 

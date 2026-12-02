@@ -249,11 +249,11 @@ def test_one_draft_to_the_accountant_with_the_year_s_documents_sent_only_from_th
     client, db, google
 ) -> None:  # type: ignore[no-untyped-def]
     _accountant_world(db)
-    # they wrote to the studio before: no outsider, so only the attachments ask Face ID
+    # they wrote to the studio before: no outsider, so only the attachments ask a signed yes
     db.execute("INSERT INTO email_correspondents (address, last_at) VALUES ('studio@rossi.example', now())")
     rt(client).autopilot.accountant.pdfs = Pdfs({"e1": ENEL_PDF})
     said = _package(client, "prepara i documenti per il commercialista, studio@rossi.example")
-    assert "NOT sent, waiting for their yes" in said and "Face ID" in said
+    assert "NOT sent, waiting for their yes" in said and "a signed yes" in said
     (draft_id,) = google.drafts
     mime = message_from_bytes(base64.urlsafe_b64decode(google.drafts[draft_id]["raw"]), policy=policy.default)
     files = [p.get_filename() for p in mime.iter_attachments()]  # type: ignore[attr-defined]

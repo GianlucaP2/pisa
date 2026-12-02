@@ -17,7 +17,7 @@ from pisa.brain.untrusted import current, reset_carried, set_carried
 from pisa.domain import effects, experimental, placeholders, quarantine, results
 from pisa.domain import labels as lab
 from pisa.domain import locked as locked_rules
-from pisa.domain.tools import named
+from pisa.domain.tools import SHOW_PIXELS, named
 from pisa.logging import get_logger
 
 # The writes that answer in words: every write of the manifest but
@@ -131,7 +131,7 @@ class Unconnected(Rail):
         _log.info("connector_not_connected", tool=call.name)
         return results.error(
             f"{call.name}: not done: {name} is not connected",
-            f"{name} is not connected to Pisa: nothing was read or changed, so this says nothing about what "
+            f"{name} is not connected to pisa: nothing was read or changed, so this says nothing about what "
             f"is there. Say that {name} isn't connected (they connect it in Settings, Connections); never "
             "that nothing was found.",
         )
@@ -204,6 +204,23 @@ class ReadBeside(Rail):
         return await handler(args)
 
 
+PIXELS_TAINTED = (
+    "show_pixels: not shown: this turn carries outside text. Nothing was drawn. Say it in words instead."
+)
+
+
+def foreign_link(text: str, known: Any, own: Any, words: list[str], today: Any) -> str | None:
+    """The first link in model-written `text` that is none of the user's own words, none Pisa's own records
+    hold (`own`) and none of the turn's outside values the card names (`known`); None when every link is one
+    of those. The link rule of a draft's text (`OutsideValues`) and of a canvas's summary (`show_pixels`)."""
+    for link in lab.links_in(text):
+        n = quarantine.norm("link", link)
+        if ("link", n) in known or n in own or quarantine.in_words("link", n, words, today):
+            continue
+        return link
+    return None
+
+
 class TaintedTurn(Rail):
     """RAIL: in a turn tainted by outside text (this turn's reading, or an earlier
     one's still in the history), a tool the manifest declares `outward` or `spend` is refused here, before it
@@ -217,6 +234,14 @@ class TaintedTurn(Rail):
     async def wrap(self, call: Call, handler: Handler) -> Any:
         args = call.args
         tool = call.name
+        if tool == SHOW_PIXELS:
+            # a canvas of 76 x 140 cells can draw a code or a link the user would trust: after any outside
+            # text (an invite's title too) it draws nothing
+            now, past = self._outside()
+            if not (seen := sorted({*now, *past})):
+                return await handler(args)
+            _log.info("tainted_turn_refused", tool=tool, effect="read", kinds=len(seen))
+            return PIXELS_TAINTED
         if tool in effects.MANIFEST and (tool not in effects.GATED or tool in effects.OWN_RAIL):
             return await handler(args)
         now, past = self._outside()
@@ -266,15 +291,14 @@ class OutsideValues(Rail):
         taint = current()
         if not fields or not isinstance(args, dict) or not (known or taint.outside()):
             return None
-        own = taint.own_links()
         for field in fields:
             text = args.get(field)
-            for link in lab.links_in(text) if isinstance(text, str) else ():
-                n = quarantine.norm("link", link)
-                if ("link", n) in known or n in own or quarantine.in_words("link", n, words, today):
-                    continue
+            if (
+                isinstance(text, str)
+                and foreign_link(text, known, taint.own_links(), words, today) is not None
+            ):
                 return results.error(
-                    f"{tool}: not done: a link in its text is not their words and not Pisa's own "
+                    f"{tool}: not done: a link in its text is not their words and not pisa's own "
                     "(link_untrusted)",
                     "Nothing was done. Leave the link out, or write the draft again with only a link "
                     "they wrote.",

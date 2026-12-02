@@ -57,7 +57,8 @@ def seed_everything(db: psycopg.Connection) -> None:
         try:
             seed(db, table, old)
         except (
-            psycopg.errors.UniqueViolation
+            psycopg.errors.UniqueViolation,
+            psycopg.errors.CheckViolation,  # the one-row table the migration made (`signing_policy`, id 1)
         ):  # one row a key, already there (configuration a migration seeds)
             assert db.execute(sql.SQL("SELECT 1 FROM {}").format(sql.Identifier(table))).fetchone(), table
 

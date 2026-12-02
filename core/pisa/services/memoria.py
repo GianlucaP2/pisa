@@ -122,7 +122,7 @@ class MemoriaService:
             if not (rules.their_words(new, owner_words) and rules.asks_to_keep(owner_words)):
                 # Pisa's words (or their words that don't read as a standing instruction): their one yes
                 if self._profile is None:
-                    return "Not kept: Pisa can't ask them here. Use their exact words."
+                    return "Not kept: pisa can't ask them here. Use their exact words."
                 write = {
                     "op": "instruction",
                     "text": new,
@@ -278,7 +278,7 @@ class MemoriaService:
         async with self._pool.connection() as conn, conn.transaction():
             count = await (await conn.execute("SELECT count(*) FROM owner_notes")).fetchone()
             if count is not None and int(count[0]) >= rules.MAX_NOTES:
-                raise _invalid(f"they keep {rules.MAX_NOTES} notes, the most Pisa keeps: delete some first")
+                raise _invalid(f"they keep {rules.MAX_NOTES} notes, the most pisa keeps: delete some first")
             cur = conn.cursor(row_factory=dict_row)
             await cur.execute(
                 "INSERT INTO owner_notes (title, text, source, device_id, model_ref, embedding, created_at, "

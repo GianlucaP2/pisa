@@ -755,8 +755,8 @@ class AiService:
                 if signed is None:
                     raise PisaError(
                         "biometric_required",
-                        "Raising an AI cap needs Face ID on the iPhone.",
-                        "Confirm the change on the iPhone",
+                        "Raising an AI cap needs a signed confirmation.",
+                        "Confirm the change in pisa",
                     )
                 await signed(f"{daily_eur:.2f}:{monthly_eur:.2f}")
             await ledger.set_caps(conn, ledger.Caps(daily_eur, monthly_eur))

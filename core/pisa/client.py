@@ -6,11 +6,14 @@
   checked against the QR's pin before anything is sent, and every later request is pinned to it.
 - `token`: a nonce signed with the key, for a 1 h session token (`curl -H "Authorization: Bearer ..."`).
 - `call`: one REST request with a fresh session token; `--sign OP TARGET` adds the device-op signature
-  (`pisa-device`, e.g. `model_server` or `provider_key`) with the same key, named `device-<device id>`. Any
-  paired client's own key signs: no Face ID key and no `--signer` is needed.
+  (`pisa-device`, e.g. `model_server` or `provider_key`) with the same key, named `device-<device id>`, when
+  the signing policy accepts a device key for it (`GET /v1/signing/policy`).
 - `approve` / `reject`: an approval's REST resume (`POST /v1/approvals/{id}/resume`, CONTRACT-2 §6). The
   digest is recomputed here from `GET /v1/approvals/{id}`; an approval that needs a signature gets the
-  `pisa-approval/2` challenge, which is signed only when it is byte for byte the text this client rebuilds.
+  `pisa-approval/3` challenge, which is signed only when it is byte for byte the text this client rebuilds
+  (the signing policy's version and kind from the challenge). Contract 2.8: the server's signing policy says
+  which kind of key each action needs; a client's key is `device`, so on a server whose policy asks
+  `presence` the server refuses its signature (403 `signature_kind_required`) and the phone signs instead.
 - `erase`: their deletion by family (`POST /v1/data/erase`, signed device op `erase`).
 - `paid-ack`: the user's OK of a paid maps or web provider and its monthly cap (`PUT
   /v1/connections/paid/{provider}`, signed device op `paid_ack`, target `<provider>:<cap_cents>`).
@@ -215,7 +218,7 @@ class Client:
     async def decide(self, http: httpx.AsyncClient, approval_id: str, decision: str) -> httpx.Response:
         """Approve or reject an approval over REST (`ApprovalResume`). The digest is this client's own, from
         the approval as the server shows it; an approval that `requires_biometric` is approved with this
-        client's device key over the `pisa-approval/2` challenge (`auth: biometric` is the contract's word for
+        client's device key over the `pisa-approval/3` challenge (`auth: biometric` is the contract's word for
         a signed approval), after checking the server's text is exactly the one rebuilt here."""
         token = await self.session(http)
         headers = {"Authorization": f"Bearer {token}"}
@@ -237,6 +240,7 @@ class Client:
                 server=server, device=self.data["deviceId"], approval_id=approval_id, interrupt_id=interrupt,
                 decision="approve", kind=shown["kind"], digest_hex=digest,
                 recipients_count=len(approval_sign.normalise_recipients(shown["recipients"])),
+                policy=int(challenge["policy"]), floor=str(challenge["floor"]),
                 nonce=challenge["nonce"], expires_at=challenge["expires_at"],
             )  # fmt: skip
             if mine != challenge["canonical"]:

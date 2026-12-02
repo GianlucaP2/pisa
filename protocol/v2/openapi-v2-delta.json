@@ -3,7 +3,7 @@
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "info": {
     "title": "PISA contract 2: REST delta",
-    "version": "2.7",
+    "version": "2.8",
     "summary": "The endpoints contract 2 adds or changes. Everything else is protocol/openapi.json, unchanged.",
     "description": "Generated from schema/pisa-contract-2.schema.json by tools/gen_openapi_delta.py: do not edit. x-pisa-status is new, changed or (for a v1 endpoint it removes) replaced. Headers are X-Pisa-Nonce, X-Pisa-Signature, X-Pisa-Key-Id and X-Pisa-Origin.",
     "license": {
@@ -352,12 +352,12 @@
     "/v1/phone/challenge": {
       "post": {
         "operationId": "phoneChallenge",
-        "summary": "A single-use nonce, and the canonical text the phone signs after Face ID",
+        "summary": "A single-use nonce, and the canonical text a device signs",
         "tags": [
           "approvals"
         ],
         "x-pisa-status": "changed",
-        "description": "The approval challenge gains interrupt_id and returns the pisa-approval/2 canonical text. The device challenge's canonical becomes pisa-device: 'pisa-device\\nop=<op>\\ntarget=<target>\\nnonce=<nonce>\\nexpires_at=<iso>' (v1's j-device with the prefix renamed), and its op enum gains model_server. The signed request carries X-Pisa-Nonce, X-Pisa-Signature (DER, base64) and X-Pisa-Key-Id.",
+        "description": "The approval challenge gains interrupt_id and returns the pisa-approval/3 canonical text (contract 2.8: with the signing policy's version and the kind it asks, `policy` and `floor`, also returned beside it). The device challenge's canonical becomes pisa-device: 'pisa-device\\nop=<op>\\ntarget=<target>\\npolicy=<version>\\nfloor=<kind>\\nnonce=<nonce>\\nexpires_at=<iso>' (v1's j-device with the prefix renamed), and its op enum gains model_server. The signed request carries X-Pisa-Nonce, X-Pisa-Signature (DER, base64) and X-Pisa-Key-Id.",
         "requestBody": {
           "required": true,
           "content": {
@@ -449,7 +449,7 @@
             }
           },
           "403": {
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "501": {
             "description": "unsupported: this server does not let the user add model servers."
@@ -467,7 +467,7 @@
           "op": "model_server",
           "target": "<id>:<SHA-256 hex of the request body, as sent>"
         },
-        "x-pisa-signing-rule": "As provider_key: once the server holds a Face ID key, a request without a valid signature for this op and target (or a nonce used twice) gets 403 biometric_required. Before the first key exists, the session token alone is enough."
+        "x-pisa-signing-rule": "As provider_key: a request without a valid signature for this op and target (or a nonce used twice) gets 403 biometric_required; a signature by a key below the kind the signing policy asks for the op's class gets 403 signature_kind_required with `required`, and one over a challenge issued under another policy version 409 policy_changed (contract 2.8). Only before the server holds any key, and while the policy asks `device`, is the session token alone enough."
       }
     },
     "/v1/ai/providers/{id}": {
@@ -538,7 +538,7 @@
           "op": "model_server",
           "target": "<id>:<SHA-256 hex of the request body, as sent>"
         },
-        "x-pisa-signing-rule": "As provider_key: once the server holds a Face ID key, a request without a valid signature for this op and target (or a nonce used twice) gets 403 biometric_required. Before the first key exists, the session token alone is enough."
+        "x-pisa-signing-rule": "As provider_key: a request without a valid signature for this op and target (or a nonce used twice) gets 403 biometric_required; a signature by a key below the kind the signing policy asks for the op's class gets 403 signature_kind_required with `required`, and one over a challenge issued under another policy version 409 policy_changed (contract 2.8). Only before the server holds any key, and while the policy asks `device`, is the session token alone enough."
       },
       "delete": {
         "operationId": "deleteModelServer",
@@ -1158,7 +1158,7 @@
           "pairing"
         ],
         "x-pisa-status": "new",
-        "description": "Replaces v1's pairing-code path (POST /v1/devices/pairing-code). Signed: device op pairing_offer, target '<SHA-256 hex of the body as sent>'. The server mints a pairing token as for `pisa pair` and returns the pisa://pair link; the new device scans it and uses POST /v1/pair/begin and POST /v1/pair unchanged. The token counts against the 5 open tokens; {} is a valid body (name defaults to 'device'); offerId is 'offer_' and 16 random bytes, base64url. The confirming side is this phone: the server's CLI neither lists nor confirms an offered pairing. A device paired from an offer (paired_via app) never registers the first approval (Face ID) key. No signer: a signer key is host-only (E1 P1).",
+        "description": "Replaces v1's pairing-code path (POST /v1/devices/pairing-code). Signed: device op pairing_offer, target '<SHA-256 hex of the body as sent>'. The server mints a pairing token as for `pisa pair` and returns the pisa://pair link; the new device scans it and uses POST /v1/pair/begin and POST /v1/pair unchanged. The token counts against the 5 open tokens; {} is a valid body (name defaults to 'device'); offerId is 'offer_' and 16 random bytes, base64url. The confirming side is this phone: the server's CLI neither lists nor confirms an offered pairing. A device paired from an offer (paired_via app) never registers the first phone key without a vouch. No signer: a signer key is host-only (E1 P1).",
         "parameters": [
           {
             "$ref": "#/components/parameters/XPisaNonce"
@@ -1192,7 +1192,7 @@
             }
           },
           "403": {
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "400": {
             "description": "validation_failed: a body that does not match PairingOfferRequest, for example one carrying signer (E1 P1: a signer key is host-only, made with the CLI on the server)"
@@ -1213,7 +1213,7 @@
           "op": "pairing_offer",
           "target": "<SHA-256 hex of the request body, as sent>"
         },
-        "x-pisa-signing-rule": "As provider_key: once the server holds a Face ID key, a request without a valid signature for this op and target (or a nonce used twice) gets 403 biometric_required. Before the first key exists, the session token alone is enough."
+        "x-pisa-signing-rule": "As provider_key: a request without a valid signature for this op and target (or a nonce used twice) gets 403 biometric_required; a signature by a key below the kind the signing policy asks for the op's class gets 403 signature_kind_required with `required`, and one over a challenge issued under another policy version 409 policy_changed (contract 2.8). Only before the server holds any key, and while the policy asks `device`, is the session token alone enough."
       }
     },
     "/v1/pair/offers/{offerId}": {
@@ -1297,7 +1297,7 @@
           "pairing"
         ],
         "x-pisa-status": "new",
-        "description": "Signed: device op pairing_confirm, target '<pairingId>:<sas>', so the Face ID approval names the exact device the user compared. The server checks that the SAS it derived for that pairing equals the one sent.",
+        "description": "Signed: device op pairing_confirm, target '<pairingId>:<sas>', so the signature names the exact device the user compared. The server checks that the SAS it derived for that pairing equals the one sent.",
         "parameters": [
           {
             "name": "offerId",
@@ -1339,7 +1339,7 @@
             }
           },
           "403": {
-            "description": "biometric_required"
+            "description": "biometric_required, signature_kind_required"
           },
           "409": {
             "description": "pairing_code_invalid: the pairing is not this offer's, not awaiting confirmation, or the SAS is not the server's (nothing is confirmed)"
@@ -1357,7 +1357,7 @@
           "op": "pairing_confirm",
           "target": "<pairingId>:<the 6-digit SAS>"
         },
-        "x-pisa-signing-rule": "As provider_key: once the server holds a Face ID key, a request without a valid signature for this op and target (or a nonce used twice) gets 403 biometric_required. Before the first key exists, the session token alone is enough."
+        "x-pisa-signing-rule": "As provider_key: a request without a valid signature for this op and target (or a nonce used twice) gets 403 biometric_required; a signature by a key below the kind the signing policy asks for the op's class gets 403 signature_kind_required with `required`, and one over a challenge issued under another policy version 409 policy_changed (contract 2.8). Only before the server holds any key, and while the policy asks `device`, is the session token alone enough."
       }
     },
     "/v1/sheets/{id}": {
@@ -1427,7 +1427,7 @@
         "schema": {
           "type": "string"
         },
-        "description": "The Face ID key's signature over the pisa-device canonical text: DER, base64."
+        "description": "The signing key's signature over the pisa-device canonical text: DER, base64. The key must be of a kind the signing policy accepts (contract 2.8)."
       },
       "XPisaKeyId": {
         "name": "X-Pisa-Key-Id",
@@ -1611,7 +1611,9 @@
               "ai_slot",
               "voice_budget_guard",
               "ai_caps_raise",
-              "google_saved_approval"
+              "google_saved_approval",
+              "signing_policy",
+              "signing_policy_cancel"
             ],
             "x-pisa-pairing-ops": [
               "pairing_offer",
@@ -1647,18 +1649,34 @@
           },
           "canonical": {
             "type": "string",
-            "description": "pisa-approval/2 (§6.2), or pisa-device for a device op."
+            "description": "pisa-approval/3 (§6.2), or pisa-device for a device op."
           },
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "policy": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The signing policy's version (2.8)."
+          },
+          "floor": {
+            "type": "string",
+            "enum": [
+              "device",
+              "presence",
+              "biometric"
+            ],
+            "description": "The kind of key the policy asks for this action (2.8)."
           }
         },
         "required": [
           "action",
           "nonce",
           "canonical",
-          "expires_at"
+          "expires_at",
+          "policy",
+          "floor"
         ],
         "additionalProperties": false
       },

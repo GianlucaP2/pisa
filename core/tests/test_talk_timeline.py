@@ -802,8 +802,8 @@ def test_the_brain_reads_today_s_plan_at_the_times_the_owner_sees(  # type: igno
     socket_turns(client, db, secrets_key, model, "che ora ho la palestra?")  # type: ignore[arg-type]
     seen = model.instructions[0]
     assert (
-        "Today in Pisa's plan, as the user sees it in Today: 18:15-19:15 Palestra "
-        "(moved by Pisa from 17:30" in seen
+        "Today in pisa's plan, as the user sees it in Today: 18:15-19:15 Palestra "
+        "(moved by pisa from 17:30" in seen
     )
     assert "19:00-19:45 Prepararmi" in seen and "Riunione" not in seen  # what is over is left out
-    assert "answer with the time in Today in Pisa's plan above" in seen
+    assert "answer with the time in Today in pisa's plan above" in seen

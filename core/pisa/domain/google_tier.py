@@ -21,7 +21,7 @@ DEFAULT = "unknown"
 FREE_OWN_USE = "free_eea_own_use"
 # what Google may receive, by tier (`unknown` and `free` are both nothing)
 RANK: dict[str, int] = {"unknown": 0, "free": 0, "free_eea_own_use": 1, "paid": 2}
-# how a declaration was made, for the record: the phone's Face ID key, a device's own key, the operator's own
+# how a declaration was made, for the record: the phone's phone key, a device's own key, the operator's own
 # `pisa setup`, or a session alone (a lowering needs no signature)
 VIA: tuple[str, ...] = ("face_id", "device_key", "session", "host")
 PROVIDER = "google"  # the provider id whose models and talker the tier governs

@@ -14,7 +14,7 @@ SLOT = "chat.conversation"  # the conversation's model; no new app-visible slot
 MAX_TOKENS = 160  # the longest digest (240 characters, as JSON) at 2 characters a token
 
 INSTRUCTIONS = (
-    "You write Pisa's memory of one talk the user had with Pisa: at most two short lines, in {lang}, saying "
+    "You write pisa's memory of one talk the user had with pisa: at most two short lines, in {lang}, saying "
     "what they "
     "talked about or asked for. Use only their words below; add no name, place, number, date or fact that is "
     "not "

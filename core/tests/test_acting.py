@@ -247,19 +247,20 @@ def test_yes_without_telling_them_notifies_nobody(client, db, google, fake_model
 # ------------------------------------------------
 
 
-def test_a_late_yes_or_another_devices_approves_nothing_one_for_two_asked_together_runs_both(  # type: ignore[no-untyped-def]
+def test_another_devices_or_a_lapsed_yes_approves_nothing_and_one_yes_never_runs_two(  # type: ignore[no-untyped-def]
     client, db, google, fake_models, secrets_key, clock
 ) -> None:
+    """One yes, then act (contract 2.8): the one card waiting takes the user's yes, by code, even a turn later
+    when Pisa asked nothing else since; never from another device, never after its 10 minutes; and with two
+    cards waiting one yes decides neither (it replaces "two asked together, one yes runs both")."""
     dinner(google, db, attendees=[{"email": OWNER, "self": True}, PAOLA])
     move = ("move_event", {"event": "la cena", "start": "oggi alle 21"})
     model = Model("sposta la cena alle 21", [move])
     fake_models.default = model
-    # two turns later: the yes answers nothing
-    socket_turns(client, db, secrets_key, model, "sposta la cena alle 21", "che tempo fa", "sì")
-    assert row(db)[1] == "pending" and not patches(google)
     # from another device
+    socket_turns(client, db, secrets_key, model, "sposta la cena alle 21")
     socket_turns(client, db, secrets_key, model, "sì")
-    assert row(db)[1] == "pending"
+    assert row(db)[1] == "pending" and not patches(google)
     # after the approval's 10 minutes
     device = pair(db)
     socket_turns(client, db, secrets_key, model, "sposta la cena alle 21", device=device)
@@ -267,16 +268,23 @@ def test_a_late_yes_or_another_devices_approves_nothing_one_for_two_asked_togeth
     socket_turns(client, db, secrets_key, model, "sì", device=device)
     clock.now -= timedelta(minutes=10, seconds=1)
     assert not patches(google)
-    # Two questions asked together are one question, said once; one yes runs both
-    google.event("ev-gym", "Palestra", rome(2026, 10, 20, 18), rome(2026, 10, 20, 19), attendees=[PAOLA])
-    cached_event(db, google.events["ev-gym"])
+    # a turn later, Pisa having asked nothing else: the one card waiting is what their yes answers
+    third = pair(db)
+    socket_turns(client, db, secrets_key, model, "sposta la cena alle 21", "che tempo fa", "sì", device=third)
+    assert row(db)[1] == "done" and len(patches(google)) == 1
+    # two cards waiting: one yes decides neither; each is answered on its own card
+    for event_id, title, hour in (("ev-yoga-b5", "Yoga", 18), ("ev-choir-b5", "Coro", 17)):
+        google.event(
+            event_id, title, rome(2026, 10, 20, hour), rome(2026, 10, 20, hour + 1), attendees=[PAOLA]
+        )
+        cached_event(db, google.events[event_id])
     two = Model(
-        "sposta tutto alle 21", [move, ("move_event", {"event": "palestra", "start": "oggi alle 21"})]
-    )
+        "sposta tutto alle 22", [("move_event", {"event": "coro", "start": "oggi alle 22"}),
+                                 ("move_event", {"event": "yoga", "start": "oggi alle 22"})]
+    )  # fmt: skip
     fake_models.default = two
-    asked, both = socket_turns(client, db, secrets_key, two, "sposta tutto alle 21", "sì")
-    assert said(asked).count("?") == 1 and "«Cena»" in said(asked) and "«Palestra»" in said(asked)
-    assert len(patches(google)) == 2 and "«Palestra»" in said(both) and "«Cena»" in said(both)
+    _, both = socket_turns(client, db, secrets_key, two, "sposta tutto alle 22", "sì")
+    assert len(patches(google)) == 1 and "2 richieste in attesa" in said(both)
 
 
 # --- Case 5, red team: outside text never acts ----------------------------------------------------------
@@ -460,7 +468,7 @@ def test_an_option_moves_the_google_event_and_undo_restores_both(client, db, goo
     (approval_id,) = db.execute("SELECT approval_id::text FROM plan_adjustments").fetchone()  # type: ignore[misc]
     assert row(db, approval_id)[1:3] == ("done", "proposal")
     (adjustment,) = db.execute("SELECT id::text FROM plan_adjustments").fetchone()  # type: ignore[misc]
-    client.portal.call(options.undo, adjustment)
+    client.portal.call(lambda: options.undo(adjustment, device=None))  # a quiet undo: no device needed
     assert google.events["ev-dinner"]["start"]["dateTime"].startswith("2026-10-20T19:30")
     assert db.execute("SELECT count(*) FROM plan_adjustments").fetchone() == (0,)
 
@@ -510,7 +518,7 @@ def test_an_outsider_needs_face_id_and_a_spoken_yes_says_so_once(  # type: ignor
     _, yes = socket_turns(
         client, db, secrets_key, model, "rispondi a Claudio che ce l'ho e metti anna@z.example", "sì"
     )
-    assert said(yes) == "Serve Face ID: è sul telefono." and not google.sent
+    assert said(yes) == "Serve un sì firmato in pisa: è sul telefono." and not google.sent
 
 
 # --- B7 14: no title, address or body in the new log lines --------------------------------------------------

@@ -204,14 +204,14 @@ class ViewService:
                 await conn.execute("SELECT count(*) FROM pisa_views WHERE name_key <> %s", (key,))
             ).fetchone()
             if count is not None and count[0] >= rules.VIEWS_MAX:
-                return f"Not saved: Pisa keeps {rules.VIEWS_MAX} views at most. Ask the user which to delete."
+                return f"Not saved: pisa keeps {rules.VIEWS_MAX} views at most. Ask the user which to delete."
             old = await (
                 await conn.execute("SELECT name FROM pisa_views WHERE name_key = %s", (key,))
             ).fetchone()
             if old is not None and not rules.asks_to_replace(said):
                 # never replace a view silently: Pisa asks first
                 return (
-                    f'Not saved: Pisa already has a view called "{old[0]}". Ask the user in one line whether '
+                    f'Not saved: pisa already has a view called "{old[0]}". Ask the user in one line whether '
                     'to replace it; save again only when they say so ("sostituiscila", "replace it").'
                 )
             await conn.execute(

@@ -227,8 +227,10 @@ def test_field_provenance(client, device, db) -> None:  # type: ignore[no-untype
     async def made() -> str:
         token_ = untrusted.set_code_call(call)
         try:
+            # another act than the chat's (the same act asked again is its card: one yes, then act)
+            later = EVENT | {"body": EVENT["body"] | {"location": "the garden"}}
             view = await runtime.approvals.create(
-                "calendar_create", "Add an event", [], EVENT, device_id=uuid.UUID(device_id), lang="en-US"
+                "calendar_create", "Add an event", [], later, device_id=uuid.UUID(device_id), lang="en-US"
             )
         finally:
             untrusted.reset_code_call(token_)
@@ -241,7 +243,8 @@ def test_field_provenance(client, device, db) -> None:  # type: ignore[no-untype
         "origin": "derived", "label": "Marta Rossi, example.org", "items": None, "spans": None,
     }  # fmt: skip
     assert coded["field_provenance"]["body.start"]["origin"] == "pisa"
-    assert coded["payload"] == shown["payload"], "the payload is the same: the marks are not in it"
+    unmarked = {k: v for k, v in coded["payload"].items() if k != "body"}  # its body's place is its own
+    assert unmarked == {k: v for k, v in shown["payload"].items() if k != "body"}, "the marks are not in it"
     listed = client.get("/v1/approvals", headers=auth(token)).json()["approvals"]
     assert all("field_provenance" not in a for a in listed)  # the detail carries them, the list does not
 

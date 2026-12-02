@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
+from psycopg import AsyncConnection
 from pydantic import ValidationError
 
 from pisa.api import schemas
@@ -20,7 +21,7 @@ from pisa.domain.errors import PisaError
 from pisa.domain.model_caps import ServerCapability
 from pisa.domain.push_contract import APNS_ENVIRONMENTS
 from pisa.domain.stays import Fix, Visit, time_problem
-from pisa.services import app_events, diagnostics, stays
+from pisa.services import app_events, diagnostics, signing_policy, stays
 from pisa.services.devices import end, list_devices
 from pisa.services.phone_keys import digest
 from pisa.services.push import apns_key_status, delete_apns_key, set_apns_key
@@ -41,9 +42,9 @@ async def providers(_: DeviceDep, runtime: RuntimeDep) -> dict[str, object]:
 async def set_key(
     provider_id: str, body: schemas.SetKeyRequest, _: DeviceDep, runtime: RuntimeDep, signed: SignedDep
 ) -> Response:
-    """Signed by the phone (`device` challenge, op `provider_key`, target
-    `<provider_id>:<sha256 hex of the key>`) once Pisa has a Face ID key; 403 `biometric_required`
-    otherwise."""
+    """Signed (`device` challenge, op `provider_key`, target `<provider_id>:<sha256 hex of the key>`) by a key
+    of this device that the signing policy accepts (contract 2.8; unsigned only before pisa holds any key,
+    while the policy asks `device`); 403 `biometric_required` or `signature_kind_required` otherwise."""
     target = f"{provider_id}:{digest(body.key)}"
     await runtime.autopilot.keys.guard(
         "provider_key", target, signed.nonce, signed.signature, signed.key_id, device_id=signed.device_id
@@ -86,9 +87,9 @@ async def test_key(provider_id: str, _: DeviceDep, runtime: RuntimeDep) -> schem
 async def create_server(
     body: schemas.ServerCreate, request: Request, _: DeviceDep, runtime: RuntimeDep, signed: SignedDep
 ) -> dict[str, object]:
-    """Add an OpenAI-compatible server. Signed by the phone (`device` op `model_server`, target
-    `<id>:<SHA-256 hex of the body as sent>`) once Pisa has a Face ID key: its address is where the
-    user's words go."""
+    """Add an OpenAI-compatible server. Signed (`device` op `model_server`, target `<id>:<SHA-256 hex of the
+    body as sent>`) by a key of this device that the signing policy accepts (contract 2.8; unsigned only
+    before pisa holds any key, while the policy asks `device`): its address is where the user's words go."""
     target = f"{body.id}:{digest((await request.body()).decode())}"
     await runtime.autopilot.keys.guard(
         "model_server", target, signed.nonce, signed.signature, signed.key_id, device_id=signed.device_id
@@ -175,7 +176,9 @@ async def slots(_: DeviceDep, runtime: RuntimeDep) -> dict[str, object]:
 @router.put(
     "/ai/slots/{slot_id}",
     response_model=schemas.SlotUpdated,
-    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    responses={
+        403: {"model": schemas.ErrorResponse, "description": "biometric_required, signature_kind_required"}
+    },
     tags=["ai"],
 )
 async def update_slot(
@@ -187,8 +190,10 @@ async def update_slot(
     signed: SignedDep,
 ) -> dict[str, object]:
     """Which model serves the slot decides which provider receives the user's words, so it is signed by the
-    phone (`device` challenge, op `ai_slot`, target `<slot_id>:<SHA-256 hex of the body as sent>`) once Pisa
-    has a Face ID key; 403 `biometric_required` otherwise. An unknown slot (404) is refused before the
+    phone (`device` challenge, op `ai_slot`, target `<slot_id>:<SHA-256 hex of the body as sent>`) by a key
+    of this device that the signing policy accepts (contract 2.8; unsigned only before pisa holds any key,
+    while the policy asks `device`); 403 `biometric_required` or `signature_kind_required` otherwise. An
+    unknown slot (404) is refused before the
     signature is spent, the signature before any probe reaches the network."""
     slot_spec(slot_id)
     target = f"{slot_id}:{digest((await request.body()).decode())}"
@@ -207,7 +212,9 @@ async def google_tier(_: DeviceDep, runtime: RuntimeDep) -> dict[str, object]:
 @router.put(
     "/ai/google-tier",
     response_model=schemas.GoogleTier,
-    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    responses={
+        403: {"model": schemas.ErrorResponse, "description": "biometric_required, signature_kind_required"}
+    },
     tags=["ai"],
 )
 async def set_google_tier(
@@ -216,7 +223,8 @@ async def set_google_tier(
     """Declare the Google AI tier: what Google may receive of the user's words (Gemini API terms). A change to
     `free_eea_own_use` (from any tier, `paid` included: it is a declaration) and a change to `paid` from a
     lower tier are signed by the phone, always, a fresh install too (`device` challenge, op `google_ai_tier`,
-    target the new tier): Face ID, or this client's own device key. A change to `free` or `unknown` needs no
+    target the new tier), by a key of this device that the signing policy accepts for `ai_tier` (contract
+    2.8). A change to `free` or `unknown` needs no
     signature. Who declared and when are recorded and read back as `declared`. `free_eea_own_use` needs the
     `declaration`, both answers true. The tier is not changed by `PATCH /v1/settings`."""
 
@@ -247,7 +255,9 @@ async def spend(_: DeviceDep, runtime: RuntimeDep) -> dict[str, object]:
 @router.put(
     "/ai/caps",
     response_model=schemas.CapsResponse,
-    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    responses={
+        403: {"model": schemas.ErrorResponse, "description": "biometric_required, signature_kind_required"}
+    },
     tags=["ai"],
 )
 async def set_caps(
@@ -255,7 +265,8 @@ async def set_caps(
 ) -> dict[str, float]:
     """Set the daily and monthly AI caps. Raising either one is signed by the phone, always, a fresh install
     too (`device` challenge, op `ai_caps_raise`, target `<daily>:<monthly>`, the new caps in euros with two
-    decimals, e.g. `1.50:20.00`): Face ID, or this client's own device key. Lowering them needs no
+    decimals, e.g. `1.50:20.00`), by a key of this device that the signing policy accepts for `caps_raise`
+    (contract 2.8). Lowering them needs no
     signature; a request that raises one and lowers the other is signed."""
 
     async def guard(target: str) -> None:
@@ -508,14 +519,26 @@ async def devices(device: DeviceDep, runtime: RuntimeDep) -> dict[str, object]:
 
 @router.delete("/devices/{device_id}", status_code=204, tags=["devices"])
 async def revoke(device_id: uuid.UUID, device: DeviceDep, runtime: RuntimeDep, signed: SignedDep) -> Response:
-    """This device: no signature. Another one: signed by the phone (`device` challenge, op
-    `revoke_device`, target its id) once Pisa has a Face ID key."""
+    """This device: no signature (a device may always leave). Another one (contract 2.8): signed (`device`
+    challenge, op `revoke_device`, target its id) by a key of this device that the signing policy accepts for
+    `keys` and at least as strong as the strongest key the revoked device holds; 403 `biometric_required` or
+    `signature_kind_required` otherwise. 409 `last_strong_key` when it holds the last presence-or-better key
+    while the policy asks more than a device key; 409 `last_device` for the only paired device. Every device
+    is told, by the revoked device's name and id."""
     if device_id != device.id:
         target = str(device_id)
         await runtime.autopilot.keys.guard(
             "revoke_device", target, signed.nonce, signed.signature, signed.key_id, device_id=signed.device_id
         )
+    now = runtime.clock()
+
+    async def pick(conn: AsyncConnection) -> list[uuid.UUID]:
+        if device_id != device.id:
+            await signing_policy.refuse_last_strong(conn, device_id, now)
+        return [device_id]
+
     async with runtime.pool.connection() as conn:
         # revoked, then the relay forgets its handle (best effort)
-        await end(conn, [device_id], keys=runtime.push.keys, relay=runtime.push.relay, how="from_app")
+        await end(conn, pick, keys=runtime.push.keys, relay=runtime.push.relay, how="from_app")
+        await signing_policy.tell(conn, runtime.owner, now, "device_revoked", device_id)
     return Response(status_code=204)

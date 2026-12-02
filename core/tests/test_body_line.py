@@ -468,7 +468,7 @@ def test_the_body_line_says_what_reaches_the_owner() -> None:
         "foreground", "off", None, None, {"foreground": True, "locked": False, "route": "speaker"}
     )
     assert body_line(front, Decimal("1.84")) == (
-        "\nPisa's body now: voice=the phone's speaker · phone=in front (the user can see the screen) · "
+        "\npisa's body now: voice=the phone's speaker · phone=in front (the user can see the screen) · "
         "glasses=off · budget left today: €1.84"
     )
     pocket = Presence("background", None, "connected", "on", {"locked": True, "companion": True})
@@ -477,7 +477,7 @@ def test_the_body_line_says_what_reaches_the_owner() -> None:
     assert "they don't see the screen" in line and "budget left today: €0.00" in line
     car = Presence("foreground", None, None, None, {"foreground": True, "locked": True, "route": "car"})
     assert "voice=the car" in body_line(car, None) and "not in front (locked)" in body_line(car, None)
-    assert body_line(None, None) == "\nPisa's body now: device state unknown"
+    assert body_line(None, None) == "\npisa's body now: device state unknown"
 
 
 def test_each_turn_tells_the_model_its_body_and_threads_but_no_titles(  # type: ignore[no-untyped-def]
@@ -511,12 +511,12 @@ def test_each_turn_tells_the_model_its_body_and_threads_but_no_titles(  # type: 
             app.turn(words, source="earbuds_mic")
         app.check()
     first, last = seen[0], seen[-1]
-    assert "Pisa's body now: voice=the car · phone=not in front (locked)" in first
+    assert "pisa's body now: voice=the car · phone=not in front (locked)" in first
     assert "budget left today: €" in first
     # The next turn knows Pisa waits for a yes (one question asked: Paola is invited), without the event's
     # title.
-    assert "Pisa's open threads" in last and "waiting for the user's yes on an event move" in last
-    threads = last[last.index("Pisa's open threads") :]
+    assert "pisa's open threads" in last and "waiting for the user's yes on an event move" in last
+    threads = last[last.index("pisa's open threads") :]
     assert "Cena" not in threads.split("\n")[0]
 
 
@@ -529,7 +529,7 @@ def test_the_self_block_is_a_friend_not_a_machine_and_comes_first_in_the_cached_
     block = " ".join(self_block(lang="it-IT").split())
     # Prompt v2's words for the same friend and the same rules
     for line in ("the user's friend", "your own opinions", "never sycophantic", "You remember their life",
-                 "Pisa's body now", "Pisa's open threads", "Act when the user's words say what to do",
+                 "pisa's body now", "pisa's open threads", "Act when the user's words say what to do",
                  "can be undone", "Ask only what the words can't tell you",
                  "Show when a look beats a sentence", "takes purpose", "my_recent_decisions"):  # fmt: skip
         assert line in block, line
@@ -757,9 +757,9 @@ def test_the_history_of_a_long_research_turn_is_cut_under_12k_tokens_and_measure
     kept = trim(messages)
     returns = [p for m in kept for p in m.parts if isinstance(p, ToolReturnPart)]
     assert len(returns) == 4  # nothing dropped: every call keeps its result
-    assert "trimmed: Pisa read the rest" not in str(returns[-1].content)  # the latest round stays whole
+    assert "trimmed: pisa read the rest" not in str(returns[-1].content)  # the latest round stays whole
     first = str(returns[0].content)
-    assert "trimmed: Pisa read the rest" in first
+    assert "trimmed: pisa read the rest" in first
     opened = re.findall(r"<(page-[0-9a-f]{16})>", first)
     # RAIL: a cut block is closed again (the rule line names both markers once; the body needs its own close)
     assert opened and all(first.count(f"</{tag}>") == first.count(f"<{tag}>") for tag in opened)

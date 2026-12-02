@@ -47,7 +47,9 @@ async def list_aliases(
 @router.post(
     "/owner/aliases/{address}/confirm",
     response_model=schemas.OwnerAlias,
-    responses={403: {"model": schemas.ErrorResponse, "description": "biometric_required"}},
+    responses={
+        403: {"model": schemas.ErrorResponse, "description": "biometric_required, signature_kind_required"}
+    },
 )
 async def confirm_alias(
     address: str, _: DeviceDep, runtime: RuntimeDep, signed: SignedDep

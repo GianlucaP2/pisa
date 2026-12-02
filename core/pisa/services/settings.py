@@ -131,8 +131,8 @@ class SettingsService:
                 if signed is None:
                     raise PisaError(
                         "biometric_required",
-                        "Keeping messages for less time needs Face ID on the iPhone.",
-                        "Confirm the change on the iPhone",
+                        "Keeping messages for less time needs a signed confirmation.",
+                        "Confirm the change in pisa",
                     )
                 await signed(value)
             guard_to = updated["conversation"]["budget_guard"]
@@ -140,8 +140,8 @@ class SettingsService:
                 if guard_signed is None:
                     raise PisaError(
                         "biometric_required",
-                        "Changing how natural voice is held to your budget needs Face ID on the iPhone.",
-                        "Confirm the change on the iPhone",
+                        "Changing how natural voice is held to your budget needs a signed confirmation.",
+                        "Confirm the change in pisa",
                     )
                 await guard_signed(guard_to)
             await conn.execute(
@@ -226,11 +226,11 @@ class SettingsService:
                 if signed is None:
                     raise PisaError(
                         "biometric_required",
-                        "Letting Google receive more needs Face ID on the iPhone.",
-                        "Confirm the change on the iPhone",
+                        "Letting Google receive more needs a signed confirmation.",
+                        "Confirm the change in pisa",
                     )
                 kind = await signed(tier)
-                via = "face_id" if kind == "biometric" else "device_key"
+                via = {"biometric": "face_id", "presence": "presence_key"}.get(kind or "", "device_key")
             updated = rules.apply_patch(current, {"google_ai_tier": tier})
             await conn.execute(
                 "UPDATE app_settings SET value = %s, updated_at = now() WHERE key = %s", (Jsonb(updated), KEY)

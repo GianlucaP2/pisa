@@ -524,9 +524,9 @@ def test_one_request_proposed_twice_is_one_approval(db) -> None:  # type: ignore
         approvals = ApprovalsService(pool, None, owner=owner_at(), clock=lambda: NOW)  # type: ignore[arg-type]
         ids = []
         for _ in range(2):  # the same question twice in one turn (two calls of one round)
-            view = await approvals.create("calendar_cancel", "Cancello «Pranzo»?", [], {})
+            view = await approvals.create("calendar_cancel", "Cancello «Pranzo»?", [], {"title": "Pranzo"})
             ids.append(view["id"])
-        other = await approvals.create("calendar_cancel", "Cancello «Cena»?", [], {})
+        other = await approvals.create("calendar_cancel", "Cancello «Cena»?", [], {"title": "Cena"})
         await pool.close()
         return [*ids, other["id"]]
 
