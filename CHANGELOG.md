@@ -7,6 +7,18 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.11
+
+A fix of 0.1.10's upgrade; everything else is as 0.1.10 (contract 2.8, the pisa app build 74).
+
+- **The upgrade to 0.1.10 failed on a server with a failed approval.** Its migration `0043_one_yes.sql` wrote the
+  new end state of a failed approval before its failure code, which the new constraint refuses, so the upgrade
+  stopped and the server didn't start. 0.1.11's `0043` sets both at once. It also upgrades a server that stopped
+  half-way (0042 applied, 0043 not) and keeps one where 0.1.10's `0043` did complete (no approval had failed).
+- Upgrades are now tested on data: a database of the previous release, with every state the new migrations
+  touch, is migrated to the new one on every change.
+- The export script needs Python 3.10 or newer, and says so; it uses core's environment by default.
+
 ### 0.1.10
 
 Contract 2.8. **Server 0.1.10 and the pisa app build 74 go together: update both.** Approvals are signed as

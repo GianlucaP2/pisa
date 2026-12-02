@@ -10,6 +10,12 @@ file in its own transaction (so `CREATE INDEX CONCURRENTLY` can't run inside one
   from `deploy/postgres/init` (superuser), so the baseline holds no `CREATE ROLE` or `GRANT`.
 - A change is a new file, `0002_*` and on. An applied file is never edited (the runner refuses a changed
   checksum), and a database made by another migration history is refused: start it empty.
+  The one exception: v0.1.11 fixed `0043_one_yes.sql`, which aborted on any database with a failed approval
+  and completed only where its result equals the fixed file's; `migrate.SUPERSEDED` still accepts its v0.1.10
+  checksum.
+- **Upgrades are tested on data**: `tests/test_migration_upgrade.py` migrates a database of the previous
+  release, seeded with every state the later migrations touch, to head. Bump its `PREVIOUS_RELEASE` at each
+  release.
 - `/readyz` reports the schema ready when the highest applied version equals the highest file's.
 - Additive changes first; a constraint on a big table is `NOT VALID`, then `VALIDATE`.
 - **A future index on a kept table is built `CONCURRENTLY`**: nothing about the user is deleted by age, so those

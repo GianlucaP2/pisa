@@ -3,8 +3,9 @@
 Files live in `pisa/db/migrations/NNNN_name.sql`, numbered from 1 without gaps: `0001_baseline.sql` creates
 the whole schema of a fresh database, and later changes follow as `0002_*`, `0003_*`, ... Each file runs in
 its own transaction and is recorded in `schema_migrations` with its name and checksum. Editing an applied file
-is refused: add a new migration instead. A database whose recorded history is not this one (an applied version
-with no file, or under another name) is refused too: the baseline starts from an empty database.
+is refused: add a new migration instead (the one exception, a release's file that aborted wherever it would
+have differed, is listed in `SUPERSEDED`). A database whose recorded history is not this one (an applied
+version with no file, or under another name) is refused too: the baseline starts from an empty database.
 """
 
 import hashlib
@@ -30,6 +31,15 @@ class Migration:
 
 class MigrationError(RuntimeError):
     pass
+
+
+# Applied checksums still accepted for a file fixed after its release, by name. Only for a file whose earlier
+# version completed nowhere it would have done anything different. v0.1.10's `0043_one_yes.sql` aborted on
+# every database with a failed approval (two UPDATEs, `failed` written before its code) and completed only
+# where no approval had failed: there it left the same schema and rows as the fixed file.
+SUPERSEDED: dict[str, frozenset[str]] = {
+    "0043_one_yes.sql": frozenset({"105f8c8c360373fb88947502f369e21ee823b1e7344c53916623059d42608305"}),
+}
 
 
 def load_migrations() -> list[Migration]:
@@ -92,7 +102,7 @@ def migrate(database_url: str) -> list[str]:
                 )
         for m in migrations:
             if m.version in done:
-                if done[m.version][1] != m.checksum:
+                if done[m.version][1] != m.checksum and done[m.version][1] not in SUPERSEDED.get(m.name, ()):
                     raise MigrationError(
                         f"migration {m.name} was changed after it was applied; add a new migration instead"
                     )

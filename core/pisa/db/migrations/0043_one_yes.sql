@@ -19,7 +19,12 @@ ALTER TABLE approvals ADD CONSTRAINT approvals_failure_code_iff_failed
 -- the one Retry, once used
 ALTER TABLE approvals ADD COLUMN retried_at timestamptz;
 
--- The rows so far: an end as their status says; a failure of then is one nothing proves did not happen.
-UPDATE approvals SET end_state = status WHERE status IN ('done', 'failed');
-UPDATE approvals SET failure_code = 'outcome_unknown' WHERE status = 'failed';
+-- The rows so far: an end as their status says; a failure of then is one nothing proves did not happen. One
+-- UPDATE sets both columns, so no row is ever `failed` without its code: the NOT VALID constraint above still
+-- checks every row an UPDATE writes. (v0.1.10's two UPDATEs wrote `failed` first and aborted on any database
+-- with a failed approval; `migrate.SUPERSEDED` keeps the databases where that version did complete.)
+UPDATE approvals
+SET end_state = status,
+    failure_code = CASE WHEN status = 'failed' THEN 'outcome_unknown' END
+WHERE status IN ('done', 'failed');
 ALTER TABLE approvals VALIDATE CONSTRAINT approvals_failure_code_iff_failed;
