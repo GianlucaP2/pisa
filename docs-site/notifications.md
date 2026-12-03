@@ -11,7 +11,7 @@ missing). While a client is open, notices reach it on its live socket in every m
 |---|---|---|
 | **On the phone** (the default) | an app that speaks contract 2.3 (`pisa.notify`) | nothing: no key (`PISA_PHONE_NOTIFY_ENABLED`, on by default) |
 | **Relay** | an app whose publisher runs a push relay: none is offered by the PISA project today | `PISA_PUSH_RELAY_URL` (the relay's https address) |
-| **Direct** | an iOS client of your own, with your own Apple key | `PISA_APNS_TEAM_ID`, `PISA_APNS_TOPIC`, and `pisa secrets set-apns` |
+| **Direct** | an iOS client of your own, with your own Apple key | `PISA_APNS_TEAM_ID`, `PISA_APNS_TOPIC` (the app's App ID; see below), and `pisa secrets set-apns` |
 | **None** | any client | nothing: notices arrive only while the client is connected, and in the morning briefing; a client catches up when it connects |
 
 "On the phone" works beside the others: a phone that has it gets its alerts scheduled locally whatever its
@@ -25,6 +25,12 @@ it sees and how long it keeps it will be stated before it is available.
 
 In direct mode, `PISA_APNS_TOPIC` is **your own client's bundle id** (the app id you registered with Apple), and
 `PISA_APNS_TEAM_ID` is your own team. Pisa has no default for either.
+
+The same two settings are the pisa app's **App ID** (`<team id>.<bundle id>`, e.g. `A1B2C3D4E5.com.example.pisa`),
+which App Attest proves a phone's key against ([Configuration](configuration.md)). The pisa app shows its App ID
+in Settings: copy it from there. `pisa init` asks for it (`--app-id`) and writes both. They are one pair for
+everything on the server that signs with your team: `PISA_APNS_TEAM_ID` is also the team of the Apple Maps key
+([Places and web search](places-and-web.md)), so the app and the Maps key must come from the same team.
 
 The rest of this page describes what the PISA app shows in relay and direct mode. A client of your own decides
 what it shows.

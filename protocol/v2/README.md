@@ -11,7 +11,7 @@ D-122 retires it. Apache-2.0: `protocol/LICENSE`, third-party notices in `protoc
 | `schema/pisa-contract-2.schema.json` | frames, hello/welcome, `GET /v1/server`, pairing, every `pisa.*` event, approvals, activity contents, the talk's end and voice enrolment (JSON Schema 2020-12) | **frozen**; `tools/gen_schema.py` |
 | `catalog/pisa-core.catalog.v1.json` | the A2UI catalog `urn:pisa:a2ui:catalog:core:1` (24 components) | **frozen**; `tools/gen_catalog.py` |
 | `catalog/pisa-core.catalog.v2.json` | the A2UI catalog `urn:pisa:a2ui:catalog:core:2`: core:1 unchanged plus `WeatherSummary` (25 components) | **frozen**; `tools/gen_catalog_v2.py` |
-| `catalog/pisa-core.catalog.v3.json` | the A2UI catalog `urn:pisa:a2ui:catalog:core:3`: core:2 plus `PixelMatrix` (26 components) | `tools/gen_catalog_v3.py` |
+| `catalog/pisa-core.catalog.v4.json` | the A2UI catalog `urn:pisa:a2ui:catalog:core:4`: core:2 plus `GlyphMatrix` (26 components) | `tools/gen_catalog_v4.py` |
 | `asyncapi-live.json` | AsyncAPI 3.0 for `/v2/live`; payloads are `$ref`s into the schema | `tools/gen_asyncapi.py` |
 | `openapi-v2-delta.json` | OpenAPI 3.1: the REST endpoints contract 2 adds or changes (spec §10) | `tools/gen_openapi_delta.py` |
 | `examples/server.json`, `examples/server-minimal.json` | a `GET /v1/server` document, and the smallest conformant one (only the safety features) | by hand |
@@ -58,17 +58,53 @@ The forecast is Open-Meteo's, in degrees Celsius. No other property is allowed o
 (`pisa_conformance.validate.surface_errors`, and `server_frame_errors` for a frame) judges a surface's components
 by the catalog its `createSurface` names, so a `WeatherSummary` in a `core:1` surface fails.
 
-## Catalog core:3: PixelMatrix
+## Catalog core:4: GlyphMatrix
 
-`urn:pisa:a2ui:catalog:core:3` adds `PixelMatrix`, a 76-column by 140-row native surface. The app must
-negotiate `core:3` in its live hello before the model can call `show_pixels` in a text or voice turn.
-The drawing rides the existing `a2ui-surface` snapshot. Each run lights consecutive cells to the right
-of its origin, including its first cell. Coordinates start at the top left and each run must satisfy
-`x + length <= 76`. Overlaps use the highest brightness and an empty array clears the matrix.
+`urn:pisa:a2ui:catalog:core:4` adds `GlyphMatrix`, a 120-column by 216-row native canvas on iPhone Home. It
+replaces the pixel matrix of core:3, which no released app ever listed: there is no core:3 any more (a hello that
+lists it is negotiated down to what pisa speaks). core:1 and core:2 are unchanged. The app must negotiate
+`core:4` in its live hello before the model can call `show_glyph_matrix` in a text or voice turn (limits: 16
+frames, 30 s, 256 KiB).
 
-The component's summary is its accessible description and text fallback. The read-only surface uses the
-authenticated device's negotiated channel and keeps drawing data out of logs and stored conversation history.
-Model generation uses the existing provider consent flow.
+One tool call sends one complete program in an `a2ui-surface` snapshot with a `glyph-matrix:<UUID>` surface
+ID and `replace: true`: a later snapshot starts its own program and replaces the one displayed. The origin is
+top left. A run lays text from `(x, y)`, one Unicode extended grapheme cluster per column. An ASCII space
+advances without drawing. Text may contain up to 256 Unicode scalars per run, and the run must fit on its row.
+A tracked cell addresses one coordinate and carries an ID for matching the mark across frames. Draw
+runs first, then cells. Later marks in the same layer replace earlier marks at the same coordinate.
+An optional background stays fixed behind every frame. A foreground mark with zero brightness is invisible
+and leaves the background visible. Omitted run and cell lists are empty.
+
+Each program contains 1 to 16 complete frames. A frame's phase is `thinking`, `forming`, or `ready`.
+`step` applies a frame immediately and holds it for that frame's duration plus hold. `glide` and `curve`
+interpolate matching tracked IDs to the target frame over its duration, then hold. Playback starts from
+the image last drawn. Each duration and optional hold lasts 0 to 5,000 ms, and combined playback is at most
+30 seconds. The final frame remains until cleared or replaced. Reduce Motion applies every frame as a step.
+An empty frame with no background clears the canvas. A mark's brightness is 0 to 1 and its optional scale is
+0.25 to 4, default 1. Custom glyphs map unique visible graphemes to equal-width binary bitmaps up to 12x12.
+A symbol is one visible grapheme with at most 32 Unicode scalars. Tracking IDs are nonblank, up to 64 Unicode
+scalars and unique within each frame. Canonically equivalent Unicode symbols and IDs count as the same symbol or
+ID. All text is single-line. The compact UTF-8 component may occupy at most 256 KiB. Bounds depending on
+Unicode segmentation or more than one field are checked by the provider and renderer in addition to the
+catalog schema.
+
+The `summary` is the accessible label and text fallback. pisa sends public status and results, including
+labeled schematics.
+
+What pisa guarantees, on the live socket and on the talk's data channel alike:
+
+- Drawing happens within a turn only: the snapshot rides the turn's own run, never a run of its own.
+- Nothing is drawn from a turn that read outside text (an email, a page, an invite's title): the tool is
+  refused before it runs, whatever it was asked to draw. The summary and every word on the canvas (each run,
+  cell and custom glyph, the background too) are also checked, and a link that is not the user's own or words
+  quoted from outside text are never drawn.
+- The drawing's arguments stay out of the saved conversation history and out of every log.
+- The server keeps no copy: the frame stays on the phone until pisa draws again or the user clears it. (A live
+  session holds its recent frames in memory for a resume after a dropped connection, like every other frame;
+  nothing is written to disk or to the database.)
+- The talk's data channel carries one message of at most 64 KiB (RFC 8841's default `max-message-size`, and the
+  value pisa's own peer advertises). A program whose whole frame would not fit is never cut: the model is told
+  to simplify it and nothing is drawn. The live socket carries the full 256 KiB.
 
 ## Contract 2.2: the app's own screens (`pisa.app`)
 

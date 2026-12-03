@@ -98,7 +98,7 @@ def test_an_empty_placeholder_env_is_filled_and_other_settings_kept(tmp_path: Pa
 
 def test_interactive_answers_and_a_hidden_key(tmp_path: Path) -> None:
     env = tmp_path / ".env"
-    answers = iter(["tailscale", "Europe/Rome", "it", "", "home-server", "tail1234.ts.net"])
+    answers = iter(["tailscale", "Europe/Rome", "it", "", "", "home-server", "tail1234.ts.net"])
     asked: list[str] = []
     out, err = io.StringIO(), io.StringIO()
 
@@ -486,9 +486,11 @@ def interactive(
     country: bool = False,
 ) -> tuple[int, str, list[str]]:
     """init on a terminal: `answers` typed in turn, `keys` pasted at the hidden question. The country is
-    answered with --country unless `country` (its own tests ask it)."""
+    answered with --country unless `country` (its own tests ask it); the App ID with --app-id -."""
     if "--country" not in argv and not country:
         argv = (*argv, "--country", "-")
+    if "--app-id" not in argv:
+        argv = (*argv, "--app-id", "-")
     typed, pasted, asked = iter(answers), iter(keys), []
     out, err = io.StringIO(), io.StringIO()
 
@@ -787,3 +789,144 @@ def test_a_failed_database_connection_is_said_by_its_kind(text: str, said: str) 
     from pisa.cli import _unreachable
 
     assert said in _unreachable(psycopg.OperationalError(text)).message
+
+
+# --- the iPhone app's App ID (0.1.12) ---------------------------------------------------------------------
+
+APP_ID = "A1B2C3D4E5.com.example.pisa"  # synthetic
+
+
+def test_app_id_is_split_into_the_two_settings_and_written_in_its_own_section(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    code, printed = run(env, "--yes", "--mode", "local", "--timezone", "UTC", "--app-id", APP_ID)
+    assert code == 0, printed
+    values = read_env(env)
+    assert values["PISA_APNS_TEAM_ID"] == "A1B2C3D4E5" and values["PISA_APNS_TOPIC"] == "com.example.pisa"
+    assert values["PISA_APP_ATTEST_ENV"] == "production"
+    text = env.read_text()
+    assert (
+        "# The iPhone app: its App ID (App Attest proves the phone's key with it; direct push uses it too)."
+        in text
+    )
+    assert "Other settings" not in text
+    assert "No App ID yet" not in printed
+
+
+def test_the_written_app_id_is_what_the_server_attests_against(tmp_path: Path) -> None:
+    """The round trip: init writes the file, the settings read it, the server's App ID is the one given."""
+    from pisa.services.phone_keys import attest_config
+    from pisa.settings import Settings
+
+    env = tmp_path / ".env"
+    code, printed = run(
+        env, "--yes", "--mode", "local", "--timezone", "UTC", "--app-id", APP_ID,
+        "--app-attest-env", "development",
+    )  # fmt: skip
+    assert code == 0, printed
+    values = read_env(env)
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        timezone="UTC",
+        apns_team_id=values["PISA_APNS_TEAM_ID"],
+        apns_topic=values["PISA_APNS_TOPIC"],
+        app_attest_env=values["PISA_APP_ATTEST_ENV"],  # type: ignore[arg-type]
+    )
+    config = attest_config(settings)
+    assert config is not None and config.app_id == APP_ID and config.development is True
+
+
+def test_no_app_id_writes_neither_key_and_says_what_to_add(tmp_path: Path) -> None:
+    for argv in (("--app-id", "-"), ()):
+        env = tmp_path / f"{len(argv)}.env"
+        code, printed = run(env, "--yes", "--mode", "local", "--timezone", "UTC", *argv)
+        assert code == 0, printed
+        values = read_env(env)
+        assert not {"PISA_APNS_TEAM_ID", "PISA_APNS_TOPIC", "PISA_APP_ATTEST_ENV"} & set(values)
+        assert (
+            "No App ID yet: the pisa app's key can't be proven, so it signs as a device key. Add "
+            f"PISA_APNS_TEAM_ID and PISA_APNS_TOPIC to {env.parent}/.env, then `up -d` again."
+        ) in printed
+        assert "Settings" in printed  # where the App ID is shown
+
+
+def test_a_rerun_keeps_the_saved_app_id_and_a_dash_removes_it(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    assert run(env, "--yes", "--mode", "local", "--timezone", "UTC", "--app-id", APP_ID)[0] == 0
+    code, printed = run(env, "--yes", "--force")
+    assert code == 0, printed
+    assert read_env(env)["PISA_APNS_TEAM_ID"] == "A1B2C3D4E5" and "No App ID yet" not in printed
+    code, printed = run(env, "--yes", "--force", "--app-id", "-")
+    assert code == 0 and "PISA_APNS_TEAM_ID" not in read_env(env) and "PISA_APNS_TOPIC" not in read_env(env)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "A1B2C3D4E5",  # no bundle id
+        "A1B2C3D4E5.",
+        "A1B2C3D4E5.pisa",  # one label is not a bundle id
+        "a1b2c3d4e5.com.example.pisa",  # not capitals
+        "A1B2C3D4E.com.example.pisa",  # nine characters
+        "A1B2C3D4E5F.com.example.pisa",  # eleven
+        ".com.example.pisa",
+        "A1B2C3D4E5.com.example.pi sa",
+        "A1B2C3D4E5.com..example",
+        "A1B2C3D4E5.com.example.pisa\nPISA_ENV=dev",
+    ],
+)
+def test_a_bad_app_id_is_refused_with_the_shape_and_writes_nothing(tmp_path: Path, bad: str) -> None:
+    env = tmp_path / ".env"
+    code, printed = run(env, "--yes", "--mode", "local", "--timezone", "UTC", "--app-id", bad)
+    assert code == 2 and not env.exists()
+    assert (
+        "an App ID is the team id (10 capitals and digits), a dot, and the bundle id, e.g. "
+        "A1B2C3D4E5.com.example.pisa"
+    ) in printed
+    assert "--app-id" in printed and "the pisa app" in printed
+
+
+def test_the_attest_environment_is_a_flag_only_and_is_checked(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    code, _ = run(env, "--yes", "--mode", "local", "--timezone", "UTC", "--app-id", APP_ID,
+                  "--app-attest-env", "development")  # fmt: skip
+    assert code == 0 and read_env(env)["PISA_APP_ATTEST_ENV"] == "development"
+    with pytest.raises(SystemExit):
+        parse("--app-attest-env", "staging")
+    code, _ = run(env, "--yes", "--force")  # kept, not asked
+    assert read_env(env)["PISA_APP_ATTEST_ENV"] == "development"
+
+
+def test_the_app_id_is_asked_after_the_country_and_says_where_to_find_it(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    questions: list[str] = []
+    answers = iter(["local", "UTC", "en", "-", "bogus", APP_ID, "pisa.local"])
+
+    def ask(question: str) -> str:
+        questions.append(question)
+        return next(answers)
+
+    out, err = io.StringIO(), io.StringIO()
+    code = cmd_init(parse("--env-file", str(env)), ask=ask, environ={}, out=out, err=err, tty=True)
+    assert code == 0, err.getvalue()
+    app_id_questions = [q for q in questions if "App ID" in q]
+    assert len(app_id_questions) == 2  # asked again after the bad answer
+    assert questions.index(app_id_questions[0]) == 4  # after mode, zone, language, country
+    assert app_id_questions[0].startswith(
+        "The pisa app's App ID, <team id>.<bundle id>: copy it from the pisa app (Settings) "
+        "(- for none; a phone key then stays a device key) ["
+    )
+    assert "Please try again" in out.getvalue()
+    assert read_env(env)["PISA_APNS_TOPIC"] == "com.example.pisa"
+
+
+def test_the_installers_name_the_flag_and_the_env_example_the_settings() -> None:
+    root = Path(__file__).resolve().parents[2]
+    for name in ("install.sh", "install.ps1"):
+        text = (root / "deploy" / name).read_text()
+        assert "--app-id" in text, name
+    example = (root / "deploy" / ".env.example").read_text()
+    for key in ("PISA_APNS_TEAM_ID", "PISA_APNS_TOPIC", "PISA_APP_ATTEST_ENV"):
+        assert key in example
+    assert "Apple Maps" in example and "A1B2C3D4E5.com.example.pisa" in example
+    top = (root / ".env.example").read_text()
+    assert "Apple Maps key" in top and "same team" in top and "Settings" in top

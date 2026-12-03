@@ -203,6 +203,11 @@ days (`PISA_DEVICE_IDLE_DAYS`) is signed out and pairs again; never the device t
 needs you present. Every change of the policy, every new key (the first one too) and every revoked device is a
 notice on every device, naming the device.
 
+**A phone that held a Face ID key before 0.1.10** registers its new key by itself after the update: pisa accepts
+it once, in place of the old key, only from that same phone and only with Apple's attestation of the pisa app. It
+can't be a stronger key than the old one, nor weaker than what the signing policy asks. Its usable old Face ID keys are deleted,
+every device is told, and the signing policy stays as it was. A second key needs a vouch again.
+
 **When nothing can sign any more** (the phone is lost and no other key needs you present, so nobody can sign the
 policy back down), the server's host resets it: `pisa phone-keys reset --keep <the iPhone's device id>` removes
 every key, signs every other device out, and puts the signing policy back to `device` everywhere. The kept

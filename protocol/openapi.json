@@ -17156,7 +17156,7 @@
               "catalogIds": [
                 "urn:pisa:a2ui:catalog:core:1",
                 "urn:pisa:a2ui:catalog:core:2",
-                "urn:pisa:a2ui:catalog:core:3"
+                "urn:pisa:a2ui:catalog:core:4"
               ],
               "versions": [
                 "1.0"
@@ -22395,7 +22395,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.11"
+    "version": "0.1.12"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -41704,7 +41704,7 @@
     },
     "/v1/phone/keys": {
       "post": {
-        "description": "Register this device's P-256 key with the kind it proves (contract 2.8): `presence` or `biometric` by\nApp Attest (`attestation`) or by a vouch over an `add_key` challenge naming the key, its kind and this\ndevice, by a key at least as strong; with no proof, `device`. While no presence-or-better key exists, a\nhost-paired iPhone registers without a vouch; then every new key needs one.",
+        "description": "Register this device's P-256 key with the kind it proves (contract 2.8): `presence` or `biometric` by\nApp Attest (`attestation`) or by a vouch over an `add_key` challenge naming the key, its kind and this\ndevice, by a key at least as strong; with no proof, `device`. While no presence-or-better key exists, a\nhost-paired iPhone registers without a vouch; then every new key needs one. The exception: a device that\nholds a Face ID key from before 0.1.10 (`proof` `migrated`) registers one attested key without a vouch,\nonce, in place of it, at a kind no higher than the old key's and no lower than the policy asks.",
         "operationId": "phone_key_v1_phone_keys_post",
         "requestBody": {
           "content": {

@@ -652,6 +652,23 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "PISA_EXPERIMENTAL=executor (or all) and restart Pisa; it starts only when the suite's stamp matches "
         "this server (the stamp is written only once the injection suite, test_injection_scripted, is "
         "green), and the log says executor_off with a reason when it does not.",
+        "app_id_half": "Only one of PISA_APNS_TEAM_ID and PISA_APNS_TOPIC is set, so pisa checks no App "
+        "Attest attestation and the pisa app's key can't be proven. Set both (the app's team id and its "
+        "bundle id) and restart pisa.",
+        "app_id_team": "PISA_APNS_TEAM_ID is not an Apple team id (10 capitals and digits, e.g. A1B2C3D4E5): "
+        "no attestation will match it. Correct it and restart pisa.",
+        "app_id_topic": "PISA_APNS_TOPIC must be the app's bundle id alone (e.g. com.example.pisa), without "
+        "the team id in front: as it is, no attestation will match. Correct it and restart pisa.",
+        "app_attest_env": "PISA_APP_ATTEST_ENV is development: a key from an App Store or TestFlight build "
+        "of the app will be refused. Set it to production unless you run the app from Xcode, and restart "
+        "pisa.",
+        "app_id_unset": "No App ID is set (PISA_APNS_TEAM_ID, PISA_APNS_TOPIC): pisa checks no App Attest "
+        "attestation, so a phone's key signs as a device key. Set both if you pair the pisa app; its App ID "
+        "is shown in the pisa app, in Settings. PISA_APNS_TEAM_ID also signs the Apple Maps key, so the app "
+        "and the Maps key must come from the same team.",
+        "app_id_unset_phone": "An iPhone is paired and no App ID is set: its key can't be proven, so it "
+        "can't sign what the signing policy asks a present person for. Set PISA_APNS_TEAM_ID and "
+        "PISA_APNS_TOPIC and restart pisa.",
     },
     "it": {
         "ok": "Niente da sistemare.",
@@ -676,6 +693,25 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "imposta PISA_EXPERIMENTAL=executor (o all) e riavvia Pisa; parte solo se il timbro della suite "
         "corrisponde a questo server (il timbro viene scritto solo quando la suite di iniezioni, "
         "test_injection_scripted, è verde), e il log dice executor_off con un motivo quando non corrisponde.",
+        "app_id_half": "È impostata solo una tra PISA_APNS_TEAM_ID e PISA_APNS_TOPIC, quindi pisa non "
+        "controlla nessuna attestazione App Attest e la chiave dell'app pisa non si può provare. Imposta "
+        "entrambe (il team id dell'app e il suo bundle id) e riavvia pisa.",
+        "app_id_team": "PISA_APNS_TEAM_ID non è un team id Apple (10 maiuscole e cifre, per esempio "
+        "A1B2C3D4E5): nessuna attestazione corrisponderà. Correggilo e riavvia pisa.",
+        "app_id_topic": "PISA_APNS_TOPIC deve essere solo il bundle id dell'app (per esempio "
+        "com.example.pisa), senza il team id davanti: così com'è, nessuna attestazione corrisponderà. "
+        "Correggilo e riavvia pisa.",
+        "app_attest_env": "PISA_APP_ATTEST_ENV è development: una chiave di una build dell'app da App Store "
+        "o TestFlight sarà rifiutata. Impostala su production, a meno che tu non avvii l'app da Xcode, e "
+        "riavvia pisa.",
+        "app_id_unset": "Nessun App ID impostato (PISA_APNS_TEAM_ID, PISA_APNS_TOPIC): pisa non controlla "
+        "nessuna attestazione App Attest, quindi la chiave di un telefono firma come chiave del dispositivo. "
+        "Impostale entrambe se abbini l'app pisa; il suo App ID si vede nell'app pisa, in Impostazioni. "
+        "PISA_APNS_TEAM_ID firma anche la chiave di Apple Maps, quindi l'app e la chiave di Maps devono "
+        "appartenere allo stesso team.",
+        "app_id_unset_phone": "Un iPhone è abbinato e nessun App ID è impostato: la sua chiave non si può "
+        "provare, quindi non può firmare ciò per cui le regole di firma chiedono una persona presente. "
+        "Imposta PISA_APNS_TEAM_ID e PISA_APNS_TOPIC e riavvia pisa.",
     },
 }
 

@@ -79,10 +79,12 @@ def tool[F: Callable[..., Any]](
     *,
     ctx: bool = False,
     description: str | None = None,
+    sequential: bool = False,
     **fields: Any,
 ) -> Callable[[F], F]:
     """`@agent.tool_plain` (or `@agent.tool` with `ctx`) for a declared tool. The keywords are the `Tool`
-    fields (`pisa.domain.tool_decl`); `ctx` and `description` are Pydantic AI's."""
+    fields (`pisa.domain.tool_decl`); `ctx`, `description` and `sequential` (the calls of one response run
+    one after the other, in order) are Pydantic AI's."""
 
     def register(fn: F) -> F:
         name = fn.__name__
@@ -94,12 +96,16 @@ def tool[F: Callable[..., Any]](
                 f"{name}: its declaration differs from the registry's row (pisa.domain.tool_table)"
             )
         run = declared(fn)
+        # `sequential` only when asked: as before it, the bare decorators, which agent stand-ins also take
         if ctx:
-            agent.tool(run)
+            (agent.tool(sequential=True) if sequential else agent.tool)(run)
         elif description is not None:
-            agent.tool_plain(description=description)(run)
+            if sequential:
+                agent.tool_plain(description=description, sequential=True)(run)
+            else:
+                agent.tool_plain(description=description)(run)
         else:
-            agent.tool_plain(run)
+            (agent.tool_plain(sequential=True) if sequential else agent.tool_plain)(run)
         return cast(F, run)
 
     return register

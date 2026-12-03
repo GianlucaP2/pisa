@@ -205,6 +205,9 @@ questions, one at a time. For each, type the answer and press Return; to keep th
    Then `Your country: its two-letter code or its name ... [IT]:` shows the country of your time zone (when
    the zone is in one country only): press Return to keep it, or type a code (`IT`, `US`) or a name in English
    or Italian (`Italy`, `Italia`). `-` means none.
+   Then `The pisa app's App ID, <team id>.<bundle id>: copy it from the pisa app (Settings) ...`: open the pisa
+   app, Settings, copy its App ID and paste it here (for example `A1B2C3D4E5.com.example.pisa`), or `-` if you
+   have no pisa app yet (you can add it to the `.env` later; `pisa doctor` says what is missing).
 4. A paragraph about the Tailscale auth key appears, then
    `Tailscale auth key (hidden; empty: add TS_AUTHKEY to the .env later):`
    Paste the key from step 15 (Command-V) and press Return. **Nothing appears while you paste: that is on

@@ -10,6 +10,9 @@
 #                  `pisa init` then asks its questions on the terminal (/dev/tty), or pass --yes
 #   bash deploy/install.sh [pisa init flags...]          # from a checkout: uses it in place, builds the image
 #
+# The pisa app's App ID (shown in the pisa app, in Settings) goes with --app-id <team id>.<bundle id>, e.g.
+#   --app-id A1B2C3D4E5.com.example.pisa     (--app-id - for none; --app-attest-env development for an Xcode build)
+#
 #   PISA_REPO      the GitHub repository the release comes from, owner/name (no default)
 #   PISA_VERSION   a release tag (v1.2.3) or a full commit id: nothing is fetched from a moving branch
 #   PISA_HOME      the folder to install into (default: ~/pisa)

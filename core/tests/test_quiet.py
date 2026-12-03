@@ -41,7 +41,7 @@ def release(db: psycopg.Connection, secrets_key: str, now: datetime) -> int:
 )
 def test_quiet_hours_across_midnight_then_one_summary(db, secrets_key, lang, prefix) -> None:  # type: ignore[no-untyped-def]
     set_settings(db, {"language": lang})
-    assert queue(db, secrets_key, rome(2026, 10, 20, 22, 0), "Prima.") is False  # before 22:30
+    assert queue(db, secrets_key, rome(2026, 10, 20, 21, 59), "Prima.") is False  # before 22:00
     assert queue(db, secrets_key, rome(2026, 10, 20, 23, 0), "Tra 15 minuti: Volo.") is True
     assert queue(db, secrets_key, rome(2026, 10, 21, 1, 0), "Scade tra 15 minuti: Bolletta.") is True
     assert (
@@ -121,7 +121,7 @@ def test_set_quiet_mode_off_releases_the_held(db, secrets_key) -> None:  # type:
 
 def test_set_quiet_mode_off_inside_quiet_hours_says_so(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     reply = ask(db, secrets_key, "set_quiet_mode", {"until": None}, now=rome(2026, 10, 20, 23, 0))
-    assert reply == "Quiet until is cleared, but the quiet hours (22:30-07:00) still apply now."
+    assert reply == "Quiet until is cleared, but the quiet hours (22:00-07:00) still apply now."
 
 
 def test_get_briefing_tool(db, secrets_key) -> None:  # type: ignore[no-untyped-def]

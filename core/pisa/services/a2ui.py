@@ -1,6 +1,6 @@
 """Contract 2's Ring 1 and Ring 2 (CONTRACT-2 §7, §8): what a turn shows as A2UI 1.0 surfaces
-and MCP Apps. The default catalog is core:1. WeatherSummary and PixelMatrix use the catalogs that
-introduced them, core:2 and core:3 respectively, when negotiated.
+and MCP Apps. The default catalog is core:1. WeatherSummary and GlyphMatrix use the catalogs that
+introduced them, core:2 and core:4 respectively, when negotiated.
 
 The converters take the objects the turn pipeline builds (`present` objects with their sheet blocks, `card`s,
 sealed drawings: `pisa/services/session_messages.py`, `pisa/domain/sheet.py`) and return A2UI operations, the
@@ -16,13 +16,13 @@ import hashlib
 import re
 from typing import Any
 
-from pisa.brain.pixel_tools import COLUMNS, ROWS
+from pisa.brain.glyph_tools import GlyphProgram
 from pisa.domain import protocol_versions as versions
 from pisa.domain.places import OSM_ATTRIBUTION, OSM_ATTRIBUTION_URL
 
 CATALOG_ID = versions.A2UI_CATALOG_ID
 CATALOG_V2_ID = versions.A2UI_CATALOG_V2_ID
-CATALOG_V3_ID = versions.A2UI_CATALOG_V3_ID
+CATALOG_V4_ID = versions.A2UI_CATALOG_V4_ID
 CATALOG_IDS = versions.A2UI_CATALOG_IDS
 WEATHER_HOURS_MAX = 24  # WeatherSummary's `hourly`
 A2UI_VERSION = versions.A2UI
@@ -151,7 +151,7 @@ def component_fallback(c: dict[str, Any]) -> str:
     def lit(v: Any) -> str:
         return v if isinstance(v, str) else ""
 
-    if kind == "PixelMatrix":
+    if kind == "GlyphMatrix":
         return lit(c.get("summary"))
     if kind == "Text":
         t = lit(c.get("text"))
@@ -724,10 +724,10 @@ def surface_pisa(
     return out
 
 
-def pixel_matrix_content(surface_id: str, summary: str, runs: list[dict[str, int]]) -> dict[str, Any]:
-    """A core:3 drawing in the usual native surface activity."""
-    builder = SurfaceBuilder(surface_id, catalog_id=CATALOG_V3_ID)
-    builder.add("PixelMatrix", id="root", columns=COLUMNS, rows=ROWS, summary=summary, runs=runs)
+def glyph_matrix_content(surface_id: str, program: GlyphProgram) -> dict[str, Any]:
+    """A core:4 drawing in the usual native surface activity."""
+    builder = SurfaceBuilder(surface_id, catalog_id=CATALOG_V4_ID)
+    builder.components.append(program.wire_component())
     return {"a2ui_operations": [builder.create()], "pisa": surface_pisa(builder.fallback_text())}
 
 

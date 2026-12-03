@@ -10,12 +10,12 @@ import jsonschema
 from referencing import Registry
 from referencing.jsonschema import DRAFT202012
 
-from .paths import CATALOG, CATALOG_V2, CATALOG_V3, SCHEMA, VENDOR
+from .paths import CATALOG, CATALOG_V2, CATALOG_V4, SCHEMA, VENDOR
 
 CORE_1 = "urn:pisa:a2ui:catalog:core:1"
 CORE_2 = "urn:pisa:a2ui:catalog:core:2"
-CORE_3 = "urn:pisa:a2ui:catalog:core:3"
-CATALOGS = {CORE_1: CATALOG, CORE_2: CATALOG_V2, CORE_3: CATALOG_V3}
+CORE_4 = "urn:pisa:a2ui:catalog:core:4"
+CATALOGS = {CORE_1: CATALOG, CORE_2: CATALOG_V2, CORE_4: CATALOG_V4}
 EXT_ID = "urn:pisa:contract:2:extensions"
 AGUI_ID = "https://ag-ui.com/spec/1.0/schema.json"
 A2UI_A2R = "https://a2ui.org/specification/v1_0/agent_to_renderer.json"

@@ -165,7 +165,9 @@ async def phone_key(body: s.PhoneKeyIn, device: DeviceDep, runtime: RuntimeDep) 
     """Register this device's P-256 key with the kind it proves (contract 2.8): `presence` or `biometric` by
     App Attest (`attestation`) or by a vouch over an `add_key` challenge naming the key, its kind and this
     device, by a key at least as strong; with no proof, `device`. While no presence-or-better key exists, a
-    host-paired iPhone registers without a vouch; then every new key needs one."""
+    host-paired iPhone registers without a vouch; then every new key needs one. The exception: a device that
+    holds a Face ID key from before 0.1.10 (`proof` `migrated`) registers one attested key without a vouch,
+    once, in place of it, at a kind no higher than the old key's and no lower than the policy asks."""
     return await runtime.autopilot.keys.register(
         body.key_id,
         body.public_key,

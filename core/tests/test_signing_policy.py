@@ -1103,3 +1103,253 @@ def test_every_new_key_is_told_to_every_device(client: Any, db: psycopg.Connecti
     assert len(told) == 1 and "iPad" in told[0]
     delivered_to_all = db.execute("SELECT count(*) FROM notifications WHERE device_id IS NOT NULL").fetchone()
     assert delivered_to_all == (0,)  # addressed to every device, none singled out
+
+
+# --- a phone replaces its migrated Face ID key (0.1.12) --------------------------------------------------
+# The rule (`phone_keys.register`, the locked step): a device that holds a key of `proof = 'migrated'` at
+# presence or better registers one attested key with no vouch, once, in place of it. Each test below is a
+# state the rule must not open (D-0112 section 2); every one is refused as before (403 `biometric_required`,
+# 400 for a missing or broken proof).
+def attest_body(
+    client: Any, token: str, apple: FakeApple, key_id: str = "se", kind: str = "presence"
+) -> tuple[ec.EllipticCurvePrivateKey, dict[str, Any]]:
+    """What build 74 sends: the `attest` challenge, App Attest over it, the key. No vouch."""
+    client.app.state.runtime.autopilot.keys._attest = apple.config()
+    private, public = new_key()
+    made = challenge(client, auth(token), action="attest", key_id=key_id, public_key=public, kind=kind)
+    attestation, attest_key_id = apple.attest(made["canonical"])
+    body = {"key_id": key_id, "public_key": public, "kind": kind, "attestation": attestation,
+            "attest_key_id": attest_key_id, "attest_nonce": made["nonce"]}  # fmt: skip
+    return private, body
+
+
+def migrated_phone(db: psycopg.Connection, kind: str = "biometric") -> tuple[str, str]:
+    """A host-paired iPhone with a Face ID key as the 0.1.10 migration left it, on a server at `presence`."""
+    phone_id, phone_token, _ = pair_v2_key(db, "iPhone", "ios")
+    stored_key(db, phone_id, "face-id", kind)
+    set_policy(db, "presence")
+    return phone_id, phone_token
+
+
+def keys_of(db: psycopg.Connection, device_id: str) -> list[tuple[str, str, str]]:
+    return db.execute(
+        "SELECT key_id, kind, proof FROM phone_keys WHERE device_id = %s ORDER BY key_id",
+        (uuid.UUID(device_id),),
+    ).fetchall()
+
+
+def test_a_phone_replaces_its_migrated_keys_once(client: Any, db: psycopg.Connection) -> None:
+    phone_id, phone_token = migrated_phone(db, "biometric")
+    stored_key(db, phone_id, "face-id-2", "presence")
+    other_id, _, _ = pair_v2_key(db, "iPad", "ios")
+    stored_key(db, other_id, "ipad-face", "biometric")
+    before = db.execute("SELECT minimum, floors, version FROM signing_policy").fetchone()
+    private, body = attest_body(client, phone_token, FakeApple())
+    made = client.post("/v1/phone/keys", json=body, headers=auth(phone_token))
+    assert made.status_code == 201, made.text
+    assert made.json()["kind"] == "presence" and made.json()["proof"] == "attest"
+    assert keys_of(db, phone_id) == [("se", "presence", "attest")]  # both migrated keys are gone
+    assert keys_of(db, other_id) == [("ipad-face", "biometric", "migrated")]  # another device's stays
+    assert db.execute("SELECT minimum, floors, version FROM signing_policy").fetchone() == before
+    assert db.execute("SELECT count(*) FROM signing_policy WHERE pending_id IS NOT NULL").fetchone() == (0,)
+    assert erase(client, phone_token, private, "se").status_code == 202  # the new key signs
+    _, again = attest_body(client, phone_token, FakeApple(), "se-2")
+    second = client.post("/v1/phone/keys", json=again, headers=auth(phone_token))
+    assert second.status_code == 403 and code(second) == "biometric_required"  # the door closed
+
+
+def test_the_replacement_is_told_to_every_device(client: Any, db: psycopg.Connection) -> None:
+    phone_id, phone_token = migrated_phone(db)
+    _, body = attest_body(client, phone_token, FakeApple())
+    assert client.post("/v1/phone/keys", json=body, headers=auth(phone_token)).status_code == 201
+    told = [r[0] for r in db.execute("SELECT text FROM notifications").fetchall()]
+    replaced = [
+        t for t in told if phone_id in t and ("from before 0.1.10" in t or "precedente alla 0.1.10" in t)
+    ]
+    assert len(replaced) == 1 and "chiave che richiede la tua presenza, attestata" in replaced[0], (
+        told
+    )  # the suite's user is Italian
+    assert not any("key was added" in t or "aggiunta una chiave" in t for t in told), (
+        told
+    )  # one notice, not two
+    assert db.execute("SELECT count(*) FROM notifications WHERE device_id IS NOT NULL").fetchone() == (0,)
+
+
+def test_the_replacement_takes_no_key_without_an_attestation_and_no_device_key(
+    client: Any, db: psycopg.Connection
+) -> None:
+    phone_id, phone_token = migrated_phone(db)
+    _, public = new_key()
+    claimed = client.post("/v1/phone/keys", json={"key_id": "se", "public_key": public, "kind": "presence"},
+                          headers=auth(phone_token))  # fmt: skip
+    assert claimed.status_code == 400  # a kind with no proof
+    plain = client.post(
+        "/v1/phone/keys", json={"key_id": "se", "public_key": public}, headers=auth(phone_token)
+    )
+    assert plain.status_code == 403 and code(plain) == "biometric_required"  # a device key, no proof
+    asked = client.post("/v1/phone/challenge", headers=auth(phone_token), json={
+        "action": "attest", "key_id": "se", "public_key": public, "kind": "device"})  # fmt: skip
+    assert asked.status_code == 400  # App Attest never proves a device key
+    _, body = attest_body(client, phone_token, FakeApple(), "se2", "presence")
+    broken = client.post("/v1/phone/keys", json=body | {"attest_nonce": "x"}, headers=auth(phone_token))
+    assert broken.status_code == 400
+    assert keys_of(db, phone_id) == [("face-id", "biometric", "migrated")]
+
+
+def test_the_replacement_is_for_a_device_that_holds_a_migrated_strong_key(
+    client: Any, db: psycopg.Connection
+) -> None:
+    migrated_phone(db)
+    ipad_id, ipad_token, _ = pair_v2_key(db, "iPad", "ios")  # holds no key
+    attested_id, attested_token, _ = pair_v2_key(db, "iPhone 2", "ios")
+    stored_key(db, attested_id, "se-old", "presence")
+    db.execute("UPDATE phone_keys SET proof = 'attest' WHERE key_id = 'se-old'")  # a proven key, not migrated
+    weak_id, weak_token, _ = pair_v2_key(db, "iPhone 3", "ios")
+    stored_key(db, weak_id, "weak", "device")  # a migrated key that is no stronger than a device key
+    for who, token in ((ipad_id, ipad_token), (attested_id, attested_token), (weak_id, weak_token)):
+        _, body = attest_body(client, token, FakeApple(), f"new-{who[:8]}")
+        refused = client.post("/v1/phone/keys", json=body, headers=auth(token))
+        assert refused.status_code == 403 and code(refused) == "biometric_required", who
+    assert keys_of(db, ipad_id) == [] and keys_of(db, attested_id) == [("se-old", "presence", "attest")]
+    assert keys_of(db, weak_id) == [("weak", "device", "migrated")]
+
+
+def test_a_computer_gets_nothing_from_a_phone_s_migrated_key(client: Any, db: psycopg.Connection) -> None:
+    phone_id, _ = migrated_phone(db)
+    cli_id, cli_token, _ = pair_v2_key(db, "Laptop", "cli")
+    _, body = attest_body(client, cli_token, FakeApple())
+    refused = client.post("/v1/phone/keys", json=body, headers=auth(cli_token))
+    assert refused.status_code == 403 and code(refused) == "biometric_required"
+    assert keys_of(db, cli_id) == [] and keys_of(db, phone_id) == [("face-id", "biometric", "migrated")]
+
+
+def test_the_replacement_never_raises_a_kind(client: Any, db: psycopg.Connection) -> None:
+    phone_id, phone_token = migrated_phone(db, "presence")
+    stored_key(db, phone_id, "extra", "presence")
+    _, body = attest_body(client, phone_token, FakeApple(), "se", "biometric")
+    refused = client.post("/v1/phone/keys", json=body, headers=auth(phone_token))
+    assert refused.status_code == 403 and code(refused) == "biometric_required"
+    assert [k[0] for k in keys_of(db, phone_id)] == ["extra", "face-id"]
+
+
+@pytest.mark.parametrize(
+    "policy_at",
+    [{"floors": {"send": "biometric"}}, {"minimum": "biometric"}],
+    ids=["a biometric floor", "a biometric minimum"],
+)
+def test_the_replacement_is_never_below_what_the_policy_asks(
+    client: Any, db: psycopg.Connection, policy_at: dict[str, Any]
+) -> None:
+    phone_id, phone_token = migrated_phone(db, "biometric")
+    set_policy(db, policy_at.get("minimum", "presence"), **policy_at.get("floors", {}))
+    _, body = attest_body(client, phone_token, FakeApple(), "se", "presence")
+    refused = client.post("/v1/phone/keys", json=body, headers=auth(phone_token))
+    assert refused.status_code == 403 and code(refused) == "biometric_required"
+    assert keys_of(db, phone_id) == [("face-id", "biometric", "migrated")]
+    _, body = attest_body(client, phone_token, FakeApple(), "se-bio", "biometric")  # as strong as it asks
+    assert client.post("/v1/phone/keys", json=body, headers=auth(phone_token)).status_code == 201
+    assert keys_of(db, phone_id) == [("se-bio", "biometric", "attest")]
+
+
+def test_nothing_when_the_migrated_key_s_voucher_chain_has_a_revoked_device(
+    client: Any, db: psycopg.Connection
+) -> None:
+    phone_id, phone_token = migrated_phone(db)
+    gone_id, _, _ = pair_v2_key(db, "Old iPad", "ios")
+    db.execute("UPDATE phone_keys SET vouched_by = %s WHERE key_id = 'face-id'", (uuid.UUID(gone_id),))
+    db.execute("UPDATE devices SET revoked_at = now() WHERE id = %s", (uuid.UUID(gone_id),))
+    _, body = attest_body(client, phone_token, FakeApple())
+    refused = client.post("/v1/phone/keys", json=body, headers=auth(phone_token))
+    assert refused.status_code == 403 and code(refused) == "biometric_required"
+    assert [k[0] for k in keys_of(db, phone_id)] == ["face-id"]
+
+
+def test_nothing_when_the_migrated_keys_have_different_vouchers(client: Any, db: psycopg.Connection) -> None:
+    phone_id, phone_token = migrated_phone(db)
+    stored_key(db, phone_id, "face-id-2", "presence")
+    voucher_id, _, _ = pair_v2_key(db, "iPad", "ios")
+    db.execute("UPDATE phone_keys SET vouched_by = %s WHERE key_id = 'face-id-2'", (uuid.UUID(voucher_id),))
+    _, body = attest_body(client, phone_token, FakeApple())
+    refused = client.post("/v1/phone/keys", json=body, headers=auth(phone_token))
+    assert refused.status_code == 403 and code(refused) == "biometric_required"
+    assert [k[0] for k in keys_of(db, phone_id)] == ["face-id", "face-id-2"]
+
+
+def test_a_watch_and_a_review_device_get_no_replacement(client: Any, db: psycopg.Connection) -> None:
+    migrated_phone(db)
+    watch_id, watch_token, _ = pair_v2_key(db, "Watch", "watchos")
+    stored_key(db, watch_id, "watch-face", "biometric")
+    ios_id, ios_token, _ = pair_v2_key(db, "iPad", "ios")  # a watch can't ask for a challenge: an iPad does
+    _, body = attest_body(client, ios_token, FakeApple(), "w")
+    db.execute("UPDATE phone_challenges SET device_id = %s WHERE nonce = %s",
+               (uuid.UUID(watch_id), body["attest_nonce"]))  # fmt: skip
+    assert ios_id
+    watch = client.post(
+        "/v1/phone/keys", json=body, headers=auth(watch_token)
+    )  # valid attestation: only the gate
+    assert watch.status_code == 403 and code(watch) == "biometric_required"
+    assert db.execute(
+        "SELECT used_at IS NULL FROM phone_challenges WHERE nonce = %s", (body["attest_nonce"],)
+    ).fetchone() == (True,)  # refused before the attestation was read
+    review_id, review_token, _ = pair_v2_key(db, "Reviewer", "ios")
+    stored_key(db, review_id, "review-face", "biometric")
+    _, body = attest_body(client, review_token, FakeApple())
+    db.execute("UPDATE devices SET review = true WHERE id = %s", (uuid.UUID(review_id),))
+    review = client.post("/v1/phone/keys", json=body, headers=auth(review_token))
+    assert review.status_code == 403 and code(review) == "biometric_required"
+    assert keys_of(db, watch_id) == [("watch-face", "biometric", "migrated")]
+    assert keys_of(db, review_id) == [("review-face", "biometric", "migrated")]
+
+
+def test_two_replacements_at_once_let_exactly_one_through(client: Any, db: psycopg.Connection) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    phone_id, phone_token = migrated_phone(db)
+    apple = FakeApple()
+    bodies = [attest_body(client, phone_token, apple, f"se-{n}")[1] for n in range(2)]
+    with ThreadPoolExecutor(2) as pool:
+        answers = list(
+            pool.map(lambda b: client.post("/v1/phone/keys", json=b, headers=auth(phone_token)), bodies)
+        )
+    assert sorted(a.status_code for a in answers) == [201, 403], [a.text for a in answers]
+    assert [k[1:] for k in keys_of(db, phone_id)] == [("presence", "attest")]
+
+
+def test_a_voucher_chain_two_levels_deep_with_a_revoked_device_gets_no_replacement(
+    client: Any, db: psycopg.Connection
+) -> None:
+    """A's migrated key was vouched by B's device, whose key was vouched by C's device; C is revoked."""
+    phone_id, phone_token = migrated_phone(db)
+    b_id, _, _ = pair_v2_key(db, "iPad B", "ios")
+    c_id, _, _ = pair_v2_key(db, "iPad C", "ios")
+    stored_key(db, b_id, "b-face", "biometric")
+    db.execute("UPDATE phone_keys SET vouched_by = %s WHERE key_id = 'b-face'", (uuid.UUID(c_id),))
+    db.execute("UPDATE phone_keys SET vouched_by = %s WHERE key_id = 'face-id'", (uuid.UUID(b_id),))
+    db.execute("UPDATE devices SET revoked_at = now() WHERE id = %s", (uuid.UUID(c_id),))
+    _, body = attest_body(client, phone_token, FakeApple())
+    refused = client.post("/v1/phone/keys", json=body, headers=auth(phone_token))
+    assert refused.status_code == 403 and code(refused) == "biometric_required"
+    assert [k[0] for k in keys_of(db, phone_id)] == ["face-id"]
+
+
+def test_the_new_key_inherits_the_voucher_and_dies_with_it(client: Any, db: psycopg.Connection) -> None:
+    _, phone_token = migrated_phone(db)
+    voucher_id, _, _ = pair_v2_key(db, "iPad", "ios")
+    db.execute("UPDATE phone_keys SET vouched_by = %s WHERE key_id = 'face-id'", (uuid.UUID(voucher_id),))
+    private, body = attest_body(client, phone_token, FakeApple())
+    assert client.post("/v1/phone/keys", json=body, headers=auth(phone_token)).status_code == 201
+    assert db.execute("SELECT vouched_by FROM phone_keys WHERE key_id = 'se'").fetchone() == (
+        uuid.UUID(voucher_id),
+    )
+    assert erase(client, phone_token, private, "se").status_code == 202
+    db.execute("UPDATE devices SET revoked_at = now() WHERE id = %s", (uuid.UUID(voucher_id),))
+    refused = erase(client, phone_token, private, "se")  # its voucher is revoked: it signs nothing
+    assert refused.status_code == 403 and code(refused) == "biometric_required"
+
+
+def test_the_new_key_may_reuse_the_old_key_s_id(client: Any, db: psycopg.Connection) -> None:
+    phone_id, phone_token = migrated_phone(db)
+    _, body = attest_body(client, phone_token, FakeApple(), "face-id")
+    made = client.post("/v1/phone/keys", json=body, headers=auth(phone_token))
+    assert made.status_code == 201, made.text
+    assert keys_of(db, phone_id) == [("face-id", "presence", "attest")]

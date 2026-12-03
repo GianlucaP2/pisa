@@ -32,6 +32,8 @@ from typing import Any, TextIO
 from urllib.parse import urlsplit
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
+from pisa.domain import app_id as app_id_rules
+
 MODES = ("tailscale", "caddy", "local")
 DEFAULT_MODE = "tailscale"
 DEFAULT_ENV_FILE = "deploy/.env"
@@ -92,12 +94,30 @@ class Invalid(InitError):
 
 
 TRIES = 3
+# The iPhone app's App ID: the two settings it splits into, and the attestation environment (a flag only).
+APP_ID_KEYS = ("PISA_APNS_TEAM_ID", "PISA_APNS_TOPIC", "PISA_APP_ATTEST_ENV")
+APP_ATTEST_ENVS = ("production", "development")
+APP_ID_EXAMPLE = "A1B2C3D4E5.com.example.pisa"
 LANGUAGES = {"en": "en", "english": "en", "it": "it", "italian": "it", "italiano": "it"}
 # A container image reference: [registry[:port]/]name[:tag][@sha256:digest].
 IMAGE_RE = re.compile(
     r"^[a-z0-9][a-z0-9._-]*(:[0-9]+)?(/[a-z0-9._-]+)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?"
     r"(@sha256:[0-9a-f]{64})?$"
 )
+
+
+def check_app_id(text: str) -> str:
+    """`<team id>.<bundle id>` as given (the pair is split on write), or "" for `-` (none)."""
+    value = text.strip()
+    if value == "-":
+        return ""
+    team, topic = app_id_rules.split(value)
+    if not app_id_rules.is_team_id(team) or not app_id_rules.is_bundle_id(topic):
+        raise Invalid(
+            "an App ID is the team id (10 capitals and digits), a dot, and the bundle id, e.g. "
+            f"{APP_ID_EXAMPLE}; copy it from the pisa app (Settings)"
+        )
+    return f"{team}.{topic}"
 
 
 @functools.cache
@@ -697,6 +717,26 @@ def build(
         prompt.say(f"Country: {country}{f' ({n})' if (n := _countries()[0].get(country)) else ''}.")
     else:
         values.pop("PISA_COUNTRY", None)
+    saved_pair = (
+        f"{old['PISA_APNS_TEAM_ID']}.{old['PISA_APNS_TOPIC']}"
+        if old.get("PISA_APNS_TEAM_ID") and old.get("PISA_APNS_TOPIC")
+        else "-"
+    )
+    app_id = prompt.ask(
+        "The pisa app's App ID, <team id>.<bundle id>: copy it from the pisa app (Settings) "
+        "(- for none; a phone key then stays a device key)",
+        args.app_id, saved_pair, check_app_id,
+        need="the pisa app's App ID", flag="--app-id", example=APP_ID_EXAMPLE,
+    )  # fmt: skip
+    if app_id:
+        values["PISA_APNS_TEAM_ID"], values["PISA_APNS_TOPIC"] = app_id_rules.split(app_id)
+    else:
+        values.pop("PISA_APNS_TEAM_ID", None)
+        values.pop("PISA_APNS_TOPIC", None)
+    if args.app_attest_env:  # a flag only, never asked
+        values["PISA_APP_ATTEST_ENV"] = args.app_attest_env
+    elif app_id:
+        values["PISA_APP_ATTEST_ENV"] = old.get("PISA_APP_ATTEST_ENV") or "production"
     values.setdefault("PISA_ENV", "prod")
     if args.image is not None:  # a flag only (the install scripts pass it), never asked
         try:
@@ -806,6 +846,11 @@ def render(values: dict[str, str]) -> str:
         ),
         ("The reach mode: the compose profile (tailscale, caddy or local).", ("COMPOSE_PROFILES",)),
         ("You.", ("PISA_TIMEZONE", "PISA_LANGUAGE", "PISA_COUNTRY")),
+        (
+            "The iPhone app: its App ID (App Attest proves the phone's key with it; direct push uses it "
+            "too).",
+            APP_ID_KEYS,
+        ),
         ("The server.", ("PISA_ENV", "PISA_IMAGE", "PISA_SECRETS_KEY")),
         ("The database's roles (generated).", PASSWORDS),
         ("Tailscale mode.", MODE_KEYS["tailscale"]),
@@ -909,6 +954,12 @@ def next_steps(show_dir: str, mode: str, values: dict[str, str], *, started: boo
             "Point the domain's DNS at this machine and open ports 80 and 443 to it"
             + (": Caddy gets its certificate once they reach it." if started else ", before `up`.")
         )
+    if not (values.get("PISA_APNS_TEAM_ID") and values.get("PISA_APNS_TOPIC")):
+        lines.append(
+            "No App ID yet: the pisa app's key can't be proven, so it signs as a device key. Add "
+            f"PISA_APNS_TEAM_ID and PISA_APNS_TOPIC to {show_dir}/.env, then `up -d` again. The App ID is "
+            "in the pisa app, in Settings."
+        )
     ports = values.get("PISA_VOICE_UDP_PORTS", "40000-40019")
     if mode == "caddy":
         lines.append(f"For voice: open UDP {ports} to it too.")
@@ -985,6 +1036,16 @@ def add_init_parser(sub: Any) -> None:
         "--country",
         help="your country: IT, or its name (Italy, Italia); - for none (default: the time zone's, if one)",
     )
+    init.add_argument(
+        "--app-id",
+        help="the pisa app's App ID, <team id>.<bundle id>, as the app shows it in Settings "
+        f"(e.g. {APP_ID_EXAMPLE}); - for none (default: the saved one, else none)",
+    )
+    init.add_argument(
+        "--app-attest-env", choices=APP_ATTEST_ENVS,
+        help="the App Attest environment of the app's keys: production (App Store, TestFlight; the "
+        "default) or development (a build run from Xcode)",
+    )  # fmt: skip
     init.add_argument("--domain", help="caddy mode: your domain, e.g. pisa.example.com")
     init.add_argument("--email", help="caddy mode: the email Let's Encrypt writes to")
     init.add_argument("--hostname", help="tailscale mode: this server's name on the tailnet (default pisa)")

@@ -56,7 +56,9 @@ def declared(directory: Path = BRAIN) -> list[Tool]:
                         f"{path.name}: {fn.name}: @tool(agent, effect, ...) takes two positional arguments"
                     )
                 fields = {
-                    k.arg: _value(k.value) for k in dec.keywords if k.arg not in (None, "ctx", "description")
+                    k.arg: _value(k.value)
+                    for k in dec.keywords
+                    if k.arg not in (None, "ctx", "description", "sequential")
                 }
                 if "output" not in fields:
                     raise ValueError(f"{path.name}: {fn.name}: no output= (TEXT, RESULT or a JSON Schema)")

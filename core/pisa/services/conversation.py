@@ -73,11 +73,11 @@ from pisa.brain.conversation import (
 from pisa.brain.drawing_tools import DrawingTurn, drawing_box_on
 from pisa.brain.executor import PlanTurn
 from pisa.brain.follow_tools import SendDirections
+from pisa.brain.glyph_tools import SendGlyphMatrix
 from pisa.brain.history import chars as history_chars
 from pisa.brain.history import kept as history_kept
 from pisa.brain.models.compat import cut_notice_once
 from pisa.brain.models.gateway import CallContext, ModelGateway
-from pisa.brain.pixel_tools import SendPixels
 from pisa.brain.place_tools import PlaceCard
 from pisa.brain.present_tools import OBJECTS_KEPT, Cards, Device, Focus, Presenter, Shown
 from pisa.brain.profile_tools import ProfileTurn, talk_instruction
@@ -1001,7 +1001,7 @@ class ConversationService:
         places_card: SendPlaces | None = None,
         sources_card: SendPlaces | None = None,
         weather_card: SendPlaces | None = None,
-        pixels: SendPixels | None = None,
+        glyph_matrix: SendGlyphMatrix | None = None,
         directions: SendDirections | None = None,
         speaker: Speaker | None = None,
         compose: SendToPhone | None = None,
@@ -1478,7 +1478,7 @@ class ConversationService:
             if part.tool_call_id in seen_calls:
                 return
             seen_calls.add(part.tool_call_id)
-            args = {} if part.tool_name == tool_registry.SHOW_PIXELS else part.args_as_dict()
+            args = {} if part.tool_name == tool_registry.SHOW_GLYPH_MATRIX else part.args_as_dict()
             calls[part.tool_call_id] = (part.tool_name, time.monotonic(), _target(args, part.tool_name))
             turn.tools.append(part.tool_name)
             turn.calls.append((part.tool_name, args))
@@ -2007,7 +2007,7 @@ class ConversationService:
                     clock=self._clock,
                     note_place=lambda place: noted.__setitem__(place.place_id, place),
                     weather=weather_card,
-                    pixels=pixels,
+                    glyph_matrix=glyph_matrix,
                     directions=directions,
                     compose=compose,
                     call=call_phone,

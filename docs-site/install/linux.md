@@ -67,7 +67,8 @@ PISA_REPO=<owner>/<repo> PISA_VERSION=vX.Y.Z bash install.sh
 
 `pisa init` asks how the phone reaches Pisa (Enter keeps `tailscale`), your time zone (Enter keeps this
 machine's, shown in brackets; a city such as `Rome` works too), the language (`en` or `it`), your country
-(Enter keeps the time zone's; a code such as `IT` or a name such as `Italy`), the Tailscale auth key (hidden
+(Enter keeps the time zone's; a code such as `IT` or a name such as `Italy`), the pisa app's App ID (copy it
+from the pisa app, Settings; `-` for none), the Tailscale auth key (hidden
 while you paste) and the machine's name on the tailnet (`pisa`). A mistyped answer is asked again. It writes
 `~/pisa/deploy/.env` (mode 0600); then the installer starts Pisa (`docker compose up -d`), waits until every
 service is healthy (up to three minutes) and prints the next steps, `pisa setup` and `pisa pair`. Add

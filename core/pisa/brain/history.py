@@ -36,7 +36,7 @@ from pisa.brain.prefix import unthought
 from pisa.brain.untrusted import LIST_KINDS, OWN_KINDS, data_block
 from pisa.domain import results
 from pisa.domain.ai import CHARS_PER_TOKEN
-from pisa.domain.tools import SHOW_PIXELS
+from pisa.domain.tools import SHOW_GLYPH_MATRIX
 
 BUDGET_TOKENS = 12_000  # FACT: the user's target for the history of one call
 # the voice path's restored history
@@ -179,8 +179,10 @@ def kept(messages: list[ModelMessage], *, said: bool = False) -> list[Any] | Non
     between = list(messages[start + 1 :])
     if between and isinstance(between[-1], ModelResponse):
         between.pop()  # the reply itself: kept as Pisa's words (what was said, after the rails)
-    if any(isinstance(p, ToolCallPart) and p.tool_name == SHOW_PIXELS for m in between for p in m.parts):
-        between = _without_pixels(between)
+    if any(
+        isinstance(p, ToolCallPart) and p.tool_name == SHOW_GLYPH_MATRIX for m in between for p in m.parts
+    ):
+        between = _without_glyph_matrix(between)
     if not between:
         return None
     clean = [replace(m, instructions=None) if isinstance(m, ModelRequest) else m for m in between]
@@ -189,8 +191,8 @@ def kept(messages: list[ModelMessage], *, said: bool = False) -> list[Any] | Non
     return ModelMessagesTypeAdapter.dump_python(clean, mode="json")
 
 
-def _without_pixels(messages: list[ModelMessage]) -> list[ModelMessage]:
-    """Keep other tool history and discard pixel arguments, replies and model reasoning."""
+def _without_glyph_matrix(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """Keep other tool history and discard glyph program arguments, replies, retries and model reasoning."""
     out: list[ModelMessage] = []
     for message in messages:
         message = unthought(message)
@@ -198,7 +200,8 @@ def _without_pixels(messages: list[ModelMessage]) -> list[ModelMessage]:
             p
             for p in message.parts
             if not (
-                isinstance(p, ToolCallPart | ToolReturnPart | RetryPromptPart) and p.tool_name == SHOW_PIXELS
+                isinstance(p, ToolCallPart | ToolReturnPart | RetryPromptPart)
+                and p.tool_name == SHOW_GLYPH_MATRIX
             )
         ]
         if parts:

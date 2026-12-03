@@ -22,6 +22,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     """`pisa doctor`: what in this server's configuration weakens it, each with what to do. Offline: it reads
     the settings only. 0 when nothing is found, 1 with a warning per finding. `--live`: also opens a real
     session with natural mode's talker (`cli_doctor`), which spends a little."""
+    from pisa.cli_doctor import app_id_findings, app_id_note
     from pisa.domain import executor, experimental, guide
     from pisa.infra.keys import KeyStore
 
@@ -33,6 +34,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         findings.append("insecure_loopback_pairing")
     elif not _pairing_possible(settings):  # nothing can pair, so a new server can't be used
         findings.append("pairing_off")
+    findings.extend(app_id_findings(settings))
     for key in findings:
         print(f"warning: {guide.doctor_text(key, settings.language)}", file=sys.stderr)
     live_ok = True
@@ -40,15 +42,20 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         from pisa.cli_doctor import live_lines
 
         try:
-            live_ok, line = asyncio.run(live_lines(settings, settings.language))
+            talker_ok, line, phone_line = asyncio.run(live_lines(settings, settings.language))
         except psycopg.OperationalError as exc:
             return _fail(_unreachable(exc))
-        print(line if live_ok else f"warning: {line}", file=sys.stdout if live_ok else sys.stderr)
+        live_ok = talker_ok and phone_line is None
+        print(line if talker_ok else f"warning: {line}", file=sys.stdout if talker_ok else sys.stderr)
+        if phone_line:
+            print(f"warning: {phone_line}", file=sys.stderr)
     if not findings and live_ok:
         print(guide.doctor_text("ok", settings.language))
     enabled = experimental.enabled(settings.experimental, review_mode=settings.review_mode)
     if not experimental.on(executor.FEATURE, enabled):  # a note, not a finding: off is the default
         print(guide.doctor_text("executor_off", settings.language))
+    if app_id_note(settings):
+        print(guide.doctor_text("app_id_unset", settings.language))
     return 1 if findings or not live_ok else 0
 
 

@@ -29,7 +29,9 @@ autonomy level, turns on a skill, vouches for or gets a key, and signs no device
 
 **The first keys.** While no presence-or-better key exists, a key is registered without a vouch, only by an
 iPhone paired with a code made on the host; it is `presence` or `biometric` only with App Attest. Once one
-exists, every new key needs a vouch. Until the store holds any key (a fresh install), an account-level action
+exists, every new key needs a vouch, with one exception: a device that holds a Face ID key from before 0.1.10
+(`proof = 'migrated'`, a label that was never proven) registers one key with App Attest and no vouch, once,
+in place of it (`_migrated_swap`). Until the store holds any key (a fresh install), an account-level action
 whose class asks only `device` needs no signature at all; one that asks more is refused unsigned.
 
 App Store review mode's devices (`devices.review`) register no key, first or later, and vouch for none (403
@@ -696,7 +698,11 @@ class PhoneKeys:
         - no proof: `device` only.
         While no presence-or-better key exists, a key needs no vouch, but only a host-paired iPhone registers
         one, and the check and the insert are one locked step (two at once can't both be first); once one
-        exists, every new key needs a vouch. A watch neither vouches nor gets a key. A key id `device-...`
+        exists, every new key needs a vouch, except that a device holding a migrated presence-or-better key
+        (the Face ID keys 0.1.10 labelled without proof) registers one attested key in place of it, once: no
+        higher a kind than the migrated key's, none lower than the policy asks for any class, the device's
+        migrated keys deleted in the same step, every device told, the policy untouched
+        (`_migrated_swap`). A watch neither vouches nor gets a key. A key id `device-...`
         names a device's own key, never a stored one."""
         wanted: signing.Kind = kind or DEVICE
         if wanted not in signing.KINDS:
@@ -749,15 +755,26 @@ class PhoneKeys:
         now = self._clock()
         async with self._pool.connection() as conn, conn.transaction():
             strong = await _first_key_rule(conn, platform, device_id)
+            replaced: list[str] = []
+            replaced_voucher: uuid.UUID | None = None
             if strong is not None and voucher is None:
-                _log.info("phone_key_refused", why="no vouch")
-                raise _refused()
+                swap = await _migrated_swap(conn, device_id, wanted, attested is not None, now)
+                if swap is None:
+                    _log.info("phone_key_refused", why="no vouch")
+                    raise _refused()
+                replaced, replaced_voucher = swap
+                # the old keys go first (the new key may reuse an old key's id), and all of those read: if
+                # fewer go, the step is rolled back and the old refusal stands
+                gone = await conn.execute("DELETE FROM phone_keys WHERE key_id = ANY(%s)", (replaced,))
+                if gone.rowcount != len(replaced):
+                    _log.info("phone_key_refused", why="migrated keys changed")
+                    raise _refused()
             made = await conn.execute(
                 "INSERT INTO phone_keys (key_id, public_key, label, device_id, created_at, kind, vouched_by, "
                 "proof, attested_at, attest_key_id, attest_receipt) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, "
                 "%s, %s, %s) ON CONFLICT DO NOTHING",
                 (
-                    key_id, raw, label, device_id, now, wanted, voucher, proof,
+                    key_id, raw, label, device_id, now, wanted, voucher or replaced_voucher, proof,
                     now if attested else None,
                     attested.key_identifier if attested else None,
                     attested.receipt if attested else None,
@@ -765,10 +782,19 @@ class PhoneKeys:
             )  # fmt: skip
             if not made.rowcount:
                 raise _invalid("That key_id is taken, or that attested key is registered already.")
-            await signing_policy.tell(conn, self._owner, now, "key_added", device_id, kind=wanted)
-            if signing.at_least(wanted, signing.STRONG):
-                await signing_policy.offer_raise(conn, self._owner, now, device_id)
-        _log.info("phone_key_registered", first=strong is None, kind=wanted, proof=proof.partition(":")[0])
+            if replaced:  # every device is told
+                await signing_policy.tell(conn, self._owner, now, "migrated_replaced", device_id, kind=wanted)
+            else:
+                await signing_policy.tell(conn, self._owner, now, "key_added", device_id, kind=wanted)
+                if signing.at_least(wanted, signing.STRONG):
+                    await signing_policy.offer_raise(conn, self._owner, now, device_id)
+        _log.info(
+            "phone_key_registered",
+            first=strong is None,
+            kind=wanted,
+            proof=proof.partition(":")[0],
+            replaced=len(replaced),
+        )
         return {
             "key_id": key_id,
             "label": label,
@@ -929,6 +955,32 @@ def _approval_text(subject: dict[str, str], nonce: str, version: int, floor: str
         nonce=nonce,
         expires_at=subject["expires_at"],
     )
+
+
+async def _migrated_swap(
+    conn: Any, device_id: uuid.UUID, wanted: signing.Kind, attested: bool, now: datetime
+) -> tuple[list[str], uuid.UUID | None] | None:
+    """The one exception to "every new key needs a vouch once a presence-or-better key exists": a device
+    replaces its own migrated Face ID keys (`proof = 'migrated'`, the label 0.1.10 gave without proof) with
+    one key that App Attest proved, once. Called in the locked step (`_first_key_rule` holds the lock).
+    Returns the key ids to delete and the voucher the new key inherits, or None when the rule does not apply:
+    - the new key is attested and presence or better (never a device key);
+    - the device holds a migrated key of presence or better that may sign (not revoked, no revoked voucher up
+      its chain), and they all share one voucher;
+    - the new kind is no higher than the strongest of them, and no lower than the highest kind the policy in
+      force asks for any class (read in this transaction), so the phone can sign all the policy asks.
+    After the swap the device holds no migrated key: the rule cannot run twice. No policy value changes."""
+    if not attested or not signing.at_least(wanted, signing.STRONG):
+        return None
+    held = await signing_policy.migrated_strong_keys(conn, device_id)
+    if not held or len({voucher for _, _, voucher in held}) != 1:
+        return None
+    if signing.rank(wanted) > max(signing.rank(kind) for _, kind, _ in held):
+        return None
+    policy = await signing_policy.current(conn, now, "share")
+    if not signing.at_least(wanted, signing.strongest(policy.required(c) for c in signing.CLASSES)):
+        return None
+    return [key_id for key_id, _, _ in held], held[0][2]
 
 
 async def _first_key_rule(conn: Any, platform: str, device_id: uuid.UUID) -> object:

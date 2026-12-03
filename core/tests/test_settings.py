@@ -31,7 +31,7 @@ def test_defaults_are_exactly_the_contract(client, auth) -> None:  # type: ignor
             "max_words": 60,
         },
         "reminders": {"event_lead_min": 15, "task_lead_min": 15},
-        "quiet": {"hours": {"start": "22:30", "end": "07:00"}, "until": None},
+        "quiet": {"hours": {"start": "22:00", "end": "07:00"}, "until": None},
         "places": {
             "routes": ["apple", "google"],
             "search": ["apple", "google"],

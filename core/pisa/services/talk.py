@@ -27,6 +27,7 @@ Logs carry ids and times only.
 """
 
 import asyncio
+import json
 import re
 import time
 import uuid
@@ -46,6 +47,7 @@ from psycopg_pool import AsyncConnectionPool
 from wordfreq import zipf_frequency
 
 from pisa.brain import history
+from pisa.brain.glyph_tools import GlyphProgram, TooLarge
 from pisa.brain.research_turn import WORKING
 from pisa.db.settings import get_setting
 from pisa.domain import actions as action_rules
@@ -113,6 +115,11 @@ if TYPE_CHECKING:
     from pisa.services.reflex import ReflexService
 
 SLOT = "voice.talk"
+# the data channel's largest message: RFC 8841's default `max-message-size` (what an SDP that names none
+# means, and the value pisa's own peer advertises); a phone may take more, none may be assumed to. A core:4
+# drawing (up to 256 KiB for the tool) rides one message here, so its frame must fit under this, whole.
+CHANNEL_MESSAGE_MAX = 65_536
+FRAME_ENVELOPE_MAX = 1_024  # what the contract-2 frame adds around the surface's content (seq, ids, replace)
 IDLE_AFTER_S = 30.0  # FACT: the session closes after 30 s of silence
 # the user's voice arriving keeps a session open, but not
 # past this long with nothing at all from the talker (a TV: the talker hears nothing to answer).
@@ -396,10 +403,10 @@ class TalkScreen:
         lang: str,
         blocks: frozenset[str] | None = None,
         *,
-        pixel_matrix: bool = False,
+        glyph_matrix: bool = False,
     ) -> None:
         self._link = link
-        self.pixel_matrix = pixel_matrix
+        self.glyph_matrix = glyph_matrix
         self.kinds = kinds
         self.blocks = blocks  # the drawing blocks the phone draws (None: none)
         self._lang = lang
@@ -460,15 +467,25 @@ class TalkScreen:
         on the talk's channel: never on the live session too."""
         self._link.send({"type": "talk.custom", "name": name, "value": value})
 
-    def surface(self, surface_id: str, content: dict[str, Any]) -> None:
+    def surface(self, surface_id: str, content: dict[str, Any], replace: bool | None = None) -> None:
         """A card of the talk's turn (a place, the sources), in the exchange's run on the talk's channel."""
-        self._link.send({"type": "talk.surface", "surface_id": surface_id, "content": content})
+        message: dict[str, Any] = {"type": "talk.surface", "surface_id": surface_id, "content": content}
+        if replace is not None:
+            message["replace"] = replace
+        self._link.send(message)
 
-    async def show_pixels(self, summary: str, runs: list[dict[str, int]]) -> bool:
-        if not self.pixel_matrix:
+    async def show_glyph_matrix(self, program: GlyphProgram) -> bool:
+        """A core:4 drawing in the talk's run. The data channel carries one message of at most
+        CHANNEL_MESSAGE_MAX bytes (the whole frame): a drawing that would not fit is refused (`TooLarge`: the
+        model is asked to simplify it), never cut."""
+        if not self.glyph_matrix:
             return False
-        surface_id = f"pixel-matrix:{uuid.uuid4()}"
-        self.surface(surface_id, a2ui.pixel_matrix_content(surface_id, summary, runs))
+        surface_id = f"glyph-matrix:{uuid.uuid4()}"
+        content = a2ui.glyph_matrix_content(surface_id, program)
+        size = len(json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode())
+        if size > CHANNEL_MESSAGE_MAX - FRAME_ENVELOPE_MAX:
+            raise TooLarge
+        self.surface(surface_id, content, replace=True)
         return True
 
     def note(self, title: str, lines: list[str], kind: str = "info") -> None:
@@ -2478,7 +2495,7 @@ class Opening:
     line: str = ""
     ask_id: uuid.UUID | None = None
     kinds: frozenset[str] = frozenset(OBJECT_KINDS) - {"sheet", "drawing"}
-    pixel_matrix: bool = False  # the phone negotiated core:3 on its live session
+    glyph_matrix: bool = False  # the phone negotiated core:4 on its live session
     blocks: frozenset[str] | None = None  # the drawing blocks the phone draws (its WebSocket hello's)
     chosen: Callable[[str, str], Awaitable[str | None]] = lambda object_id, option: _no_words()
     # a tap on a drawing's element (its object id, the element id) → the turn's words
@@ -2724,7 +2741,7 @@ class TalkService:
                 )  # fmt: skip
                 run.timeline.add("gate", decision="on", route=opening.route, model=gated[0].model)
             run.screen = TalkScreen(
-                link, opening.kinds, lang, opening.blocks, pixel_matrix=opening.pixel_matrix
+                link, opening.kinds, lang, opening.blocks, glyph_matrix=opening.glyph_matrix
             )
             run.first_line = opening.line
             if self._reflex is not None:

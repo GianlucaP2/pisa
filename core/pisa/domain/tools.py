@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from pisa.domain import tool_table
 from pisa.domain.tool_decl import Tool
 
-SHOW_PIXELS = "show_pixels"  # the canvas tool: offered only to a session that negotiated core:3
+SHOW_GLYPH_MATRIX = "show_glyph_matrix"  # the canvas tool: offered only to a session that negotiated core:4
 
 # generated from the `@tool(...)` decorators of the brain (`python -m pisa_tools.gen_tool_table`)
 TOOLS: tuple[Tool, ...] = tool_table.ROWS

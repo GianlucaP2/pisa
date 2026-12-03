@@ -1,0 +1,159 @@
+{
+  "seq": 2,
+  "threadId": "conversation:00000000-0000-4000-8000-000000000001",
+  "runId": "run-00000000-0000-4000-8000-000000000002",
+  "event": {
+    "type": "ACTIVITY_SNAPSHOT",
+    "messageId": "glyph-matrix:00000000-0000-4000-8000-000000000003",
+    "activityType": "a2ui-surface",
+    "replace": true,
+    "content": {
+      "a2ui_operations": [
+        {
+          "version": "1.0",
+          "createSurface": {
+            "surfaceId": "glyph-matrix:00000000-0000-4000-8000-000000000003",
+            "catalogId": "urn:pisa:a2ui:catalog:core:4",
+            "components": [
+              {
+                "id": "root",
+                "component": "GlyphMatrix",
+                "columns": 120,
+                "rows": 216,
+                "summary": "Scattered glyphs gather into a schematic of a quiet café.",
+                "glyphs": [
+                  {
+                    "symbol": "⌖",
+                    "bitmap": [
+                      "00100",
+                      "01110",
+                      "11111",
+                      "01110",
+                      "00100"
+                    ]
+                  }
+                ],
+                "background": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "text": "0 1 + − ◇ △",
+                    "brightness": 0.15
+                  }
+                ],
+                "frames": [
+                  {
+                    "phase": "thinking",
+                    "motion": "step",
+                    "durationMs": 100,
+                    "holdMs": 100,
+                    "cells": [
+                      {
+                        "id": "here",
+                        "x": 12,
+                        "y": 48,
+                        "symbol": "○",
+                        "brightness": 0.8,
+                        "scale": 1.5
+                      },
+                      {
+                        "id": "cafe",
+                        "x": 101,
+                        "y": 132,
+                        "symbol": "⌖",
+                        "brightness": 0.75,
+                        "scale": 2
+                      }
+                    ]
+                  },
+                  {
+                    "phase": "forming",
+                    "motion": "curve",
+                    "durationMs": 520,
+                    "cells": [
+                      {
+                        "id": "here",
+                        "x": 32,
+                        "y": 100,
+                        "symbol": "○",
+                        "brightness": 0.9,
+                        "scale": 2
+                      },
+                      {
+                        "id": "cafe",
+                        "x": 86,
+                        "y": 100,
+                        "symbol": "⌖",
+                        "brightness": 0.9,
+                        "scale": 2
+                      }
+                    ]
+                  },
+                  {
+                    "phase": "ready",
+                    "motion": "glide",
+                    "durationMs": 460,
+                    "runs": [
+                      {
+                        "x": 32,
+                        "y": 100,
+                        "text": "──────┐",
+                        "brightness": 0.8
+                      },
+                      {
+                        "x": 38,
+                        "y": 101,
+                        "text": "└──────────────────────────────────────────┐",
+                        "brightness": 0.8
+                      },
+                      {
+                        "x": 81,
+                        "y": 100,
+                        "text": "┌─────",
+                        "brightness": 0.8
+                      },
+                      {
+                        "x": 31,
+                        "y": 106,
+                        "text": "Here",
+                        "brightness": 1
+                      },
+                      {
+                        "x": 84,
+                        "y": 106,
+                        "text": "Café",
+                        "brightness": 1
+                      }
+                    ],
+                    "cells": [
+                      {
+                        "id": "here",
+                        "x": 32,
+                        "y": 100,
+                        "symbol": "○",
+                        "brightness": 1.0,
+                        "scale": 2
+                      },
+                      {
+                        "id": "cafe",
+                        "x": 86,
+                        "y": 100,
+                        "symbol": "⌖",
+                        "brightness": 1.0,
+                        "scale": 2
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "pisa": {
+        "focus": "offer",
+        "fallbackText": "Scattered glyphs gather into a schematic of a quiet café."
+      }
+    }
+  }
+}

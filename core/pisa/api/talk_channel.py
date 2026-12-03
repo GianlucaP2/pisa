@@ -172,7 +172,7 @@ class TalkChannel:
             self._custom_out(str(m.get("name") or ""), m.get("value"))
         elif kind == "talk.surface":  # a card of the talk's turn (a place, the sources)
             if isinstance(m.get("content"), dict) and m.get("surface_id"):
-                self._writer().surface(str(m["surface_id"]), m["content"])
+                self._writer().surface(str(m["surface_id"]), m["content"], replace=m.get("replace"))
         elif kind == "talk.playout_stop":
             self._close(RunWriter.cancelled)
         elif kind == "talk.ended":

@@ -16,7 +16,7 @@ from cryptography.x509.oid import NameOID
 
 from pisa.domain import app_attest
 
-APP_ID = "EXAMPLETEAM.com.example.pisa"  # the suite's PISA_APNS_TEAM_ID and PISA_APNS_TOPIC
+APP_ID = "A1B2C3D4E5.com.example.pisa"  # the suite's PISA_APNS_TEAM_ID and PISA_APNS_TOPIC
 
 
 def cbor(value: Any) -> bytes:

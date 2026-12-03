@@ -53,6 +53,12 @@ NOTICES: dict[str, dict[str, str]] = {
         "en-US": "A {kind} signing key was added for {who}.",
         "it-IT": "È stata aggiunta una chiave di firma {kind} per {who}.",
     },
+    "migrated_replaced": {
+        "en-US": "{who} replaced its Face ID key from before 0.1.10 with a {kind} key that Apple attested. "
+        "The signing policy did not change.",
+        "it-IT": "{who} ha sostituito la sua chiave Face ID precedente alla 0.1.10 con una chiave "
+        "{kind_phrase}, attestata da Apple. Le regole di firma non sono cambiate.",
+    },
     "device_revoked": {
         "en-US": "{who} was revoked: its keys sign nothing and its session ends.",
         "it-IT": "{who} è stato revocato: le sue chiavi non firmano più niente e la sua sessione finisce.",
@@ -83,6 +89,15 @@ NOTICES: dict[str, dict[str, str]] = {
 KIND_WORDS: dict[str, dict[str, str]] = {
     "en-US": {"device": "device", "presence": "presence", "biometric": "biometric"},
     "it-IT": {"device": "dispositivo", "presence": "presenza", "biometric": "biometrica"},
+}
+# a key's kind as a phrase after "una chiave" (Italian reads better than the bare word)
+KIND_PHRASES: dict[str, dict[str, str]] = {
+    "en-US": {"device": "device", "presence": "presence", "biometric": "biometric"},
+    "it-IT": {
+        "device": "del dispositivo",
+        "presence": "che richiede la tua presenza",
+        "biometric": "che richiede il Face ID",
+    },
 }
 UNKNOWN_DEVICE = {"en-US": "a device that is gone", "it-IT": "un dispositivo che non c'è più"}
 
@@ -177,6 +192,25 @@ async def strong_left_without(conn: AsyncConnection, device_id: uuid.UUID) -> bo
     return bool(row and row[0])
 
 
+async def migrated_strong_keys(
+    conn: AsyncConnection, device_id: uuid.UUID
+) -> list[tuple[str, signing.Kind, uuid.UUID | None]]:
+    """A device's presence-or-better keys of `proof = 'migrated'` (the Face ID keys the 0.1.10 migration
+    labelled `biometric` without proof) that may sign: the device not revoked, no voucher up the chain
+    revoked. The rows are locked (the caller deletes them in the same transaction).
+    Each as (key id, kind, the device that vouched for it)."""
+    rows = await (
+        await conn.execute(
+            "SELECT k.key_id, k.kind, k.vouched_by FROM phone_keys k JOIN devices d ON d.id = k.device_id "  # noqa: S608
+            "WHERE k.device_id = %s AND d.revoked_at IS NULL AND k.proof = 'migrated' "
+            "AND k.kind IN ('presence', 'biometric') AND NOT EXISTS (" + _REVOKED_VOUCHER + ") "
+            "ORDER BY k.key_id FOR UPDATE OF k",
+            (device_id,),
+        )
+    ).fetchall()
+    return [(str(r[0]), signing.as_kind(r[1]), r[2]) for r in rows]
+
+
 async def device_kind(conn: AsyncConnection, device_id: uuid.UUID) -> signing.Kind:
     """The strongest kind of the keys a device holds (`device`: its own device key)."""
     rows = await (
@@ -245,6 +279,7 @@ async def tell_as(
     lang = _lang(tag)
     who = await _who(conn, device_id, lang)
     if "kind" in fields:
+        fields["kind_phrase"] = KIND_PHRASES[lang].get(fields["kind"], fields["kind"])
         fields["kind"] = KIND_WORDS[lang].get(fields["kind"], fields["kind"])
     text = NOTICES[what][lang].format(who=who, **fields)
     await notifications.enqueue(

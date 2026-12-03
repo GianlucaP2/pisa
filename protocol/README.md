@@ -1446,6 +1446,11 @@ transaction that spends the nonce). Feature `signing.policy` v1.
   - A vouch: an `add_key` challenge names the new key's fingerprint, `kind` and `device`; a key of at least that
     kind signs it (`proof: vouch`). A vouched kind never exceeds the voucher's.
   - The first presence-or-better key comes only with App Attest; with no proof a key is `device`.
+  - A phone that held a Face ID key at the update to 0.1.10 (stored as `biometric`, never proven) registers its new
+    key with App Attest and no vouch, once: pisa accepts it in place of the old key, and deletes its usable old
+    Face ID keys in the same step. Only from that phone, only attested, at a kind no higher than the old key's and no
+    lower than the highest kind the policy asks for any class (otherwise 403 `biometric_required`, as for any key
+    with no vouch). Every device is told; the policy is not changed.
 - **The policy**: `GET /v1/signing/policy` → `{minimum, floors, required, version, pending, strongest_enrolled,
   suggest_raise}`. Every signed action has a class: `account` (any other account-level change: the minimum),
   `send` (an approval that writes to someone; an autonomy level, a standing yes that includes sends), `money`

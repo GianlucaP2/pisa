@@ -52,10 +52,10 @@ class TalkTurns:
         live = self.live()
         kinds = live.screen.kinds if live is not None else frozenset()
         blocks = getattr(live.screen, "blocks", None) if live is not None else None
-        pixel_matrix = live is not None and protocol_versions.A2UI_CATALOG_V3_ID in live.negotiated.catalogs
+        glyph_matrix = live is not None and protocol_versions.A2UI_CATALOG_V4_ID in live.negotiated.catalogs
         return Opening(route=route, line=line, ask_id=ask_id if line else None, chosen=self.chosen,
                        asked=self.asked, decide=self.decide, blocks=blocks, in_card=self.in_card,
-                       spoken=self.spoken, pixel_matrix=pixel_matrix,
+                       spoken=self.spoken, glyph_matrix=glyph_matrix,
                        **({"kinds": kinds} if kinds else {}))  # fmt: skip
 
     def in_card(self, turn_id: str | None, text: str, lang: str) -> bool:
@@ -149,7 +149,7 @@ def turn_senders(live: Any, run: TalkRun | None) -> dict[str, Any]:
         senders = live.turn_senders(None)
     if run is not None and run.screen is not None:
         senders["device"] = run.screen
-        senders["pixels"] = run.screen.show_pixels if run.screen.pixel_matrix else None
+        senders["glyph_matrix"] = run.screen.show_glyph_matrix if run.screen.glyph_matrix else None
         run.screen.turn()
     return senders
 

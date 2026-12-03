@@ -22,8 +22,9 @@
 #                  Without it, nothing changes.
 #   TS_AUTHKEY     tailscale mode: the auth key, read from the environment rather than a prompt
 #
-# Arguments go to `pisa init`: --mode tailscale|caddy|local, --domain, --email, --timezone, --country, --yes,
-# --force; except one, the script's own:
+# Arguments go to `pisa init`: --mode tailscale|caddy|local, --domain, --email, --timezone, --country, --app-id, --yes,
+# --force (the pisa app's App ID, shown in the pisa app in Settings: --app-id A1B2C3D4E5.com.example.pisa, or
+# --app-id - for none; --app-attest-env development for a build run from Xcode); except one, the script's own:
 #   --no-start     write the .env only; don't start Pisa (by default the script runs `docker compose up -d` once
 #                  init has written it, waits until every service is healthy, then prints the next steps)
 #

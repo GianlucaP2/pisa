@@ -28,11 +28,18 @@ Reads the settings only (no network), prints each finding with what to do, and e
 
 - `PISA_SECRETS_KEY` is not set: pairing codes are stored in plaintext for their 10 minutes, and provider
   keys can't be stored. Set it (see [Configuration](configuration.md)) and restart.
+- The pisa app's App ID is wrong ([Configuration](configuration.md)): only one of `PISA_APNS_TEAM_ID` and
+  `PISA_APNS_TOPIC` is set; the team id is not 10 capitals and digits; the topic has the team id in front or is
+  not a bundle id; or `PISA_APP_ATTEST_ENV` is `development` on a production server. Each makes no attestation
+  match, so the app's key can't be proven. Copy the App ID from the pisa app (Settings) and restart.
+- With no App ID at all it prints a note, not a finding (a server with no iPhone app is fine): the phone's key
+  signs as a device key. The note also says that `PISA_APNS_TEAM_ID` is the team of the Apple Maps key too.
 
 `pisa doctor --live` also opens a real session with natural mode's talker (Gemini Live or Grok Voice, with the
 model `PISA_TALKER_MODEL_GEMINI` / `PISA_TALKER_MODEL_XAI` sets, else the catalog's), closes it, and prints OK or
 the provider's exact error (its code and words, keys hidden). It spends a little; use it when natural voice
-talks fall back to economy.
+talks fall back to economy. It also reads the database for one more finding: an iPhone is paired and no App ID is
+set, so its key can't be proven and it can't sign what the signing policy asks a present person for.
 
 ## `pisa consent`
 

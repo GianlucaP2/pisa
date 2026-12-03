@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Mapping
 from typing import Any
 
-from pisa.domain import guide, model_catalog
+from pisa.domain import app_id, guide, model_catalog
 from pisa.ports.talker import Talker, TalkerConfig, TalkerError
 from pisa.settings import Settings
 
@@ -60,12 +60,48 @@ def _safe(text: str, key: str) -> str:
     return redact(text, key)[:400]
 
 
+def app_id_findings(settings: Settings) -> list[str]:
+    """The doctor's keys for the iPhone app's App ID (`<PISA_APNS_TEAM_ID>.<PISA_APNS_TOPIC>`, what App Attest
+    proves a phone's key against), from the settings alone: `app_id_half`, `app_id_team`, `app_id_topic`,
+    `app_attest_env`. Both unset is no finding (`app_id_unset` is a note, `app_id_note`)."""
+    team, topic = settings.apns_team_id or "", settings.apns_topic or ""
+    found: list[str] = []
+    if bool(team) != bool(topic):
+        found.append("app_id_half")
+    else:
+        if team and not app_id.is_team_id(team):
+            found.append("app_id_team")
+        if topic and (topic.startswith(f"{team}.") or not app_id.is_bundle_id(topic)):
+            found.append("app_id_topic")
+    if settings.app_attest_env == "development" and settings.env == "prod":
+        found.append("app_attest_env")
+    return found
+
+
+def app_id_note(settings: Settings) -> bool:
+    """Both unset: a note (`app_id_unset`), not a finding: a headless server is fine without an App ID."""
+    return not (settings.apns_team_id or settings.apns_topic)
+
+
+async def phone_without_app_id(conn: Any, settings: Settings) -> bool:
+    """An iPhone is paired (not revoked) and no App ID is set, so its key cannot be attested."""
+    if settings.apns_team_id and settings.apns_topic:
+        return False
+    row = await (
+        await conn.execute("SELECT 1 FROM devices WHERE platform = 'ios' AND revoked_at IS NULL LIMIT 1")
+    ).fetchone()
+    return row is not None
+
+
 async def live_lines(
     settings: Settings, lang: str, talkers: Mapping[str, Talker] | None = None
-) -> tuple[bool, str]:
-    """(fine, the line to print) for `pisa doctor --live`."""
+) -> tuple[bool, str, str | None]:
+    """(the talker is fine, its line, the paired-iPhone-without-an-App-ID finding or None) for `pisa doctor
+    --live`."""
     import psycopg
 
     async with await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True) as conn:
         key, values = await talker_check(conn, settings, talkers)
-    return key in ("talker_ok", "talker_off"), guide.doctor_text(key, lang, **values)
+        phone = await phone_without_app_id(conn, settings)
+    finding = guide.doctor_text("app_id_unset_phone", lang) if phone else None
+    return key in ("talker_ok", "talker_off"), guide.doctor_text(key, lang, **values), finding

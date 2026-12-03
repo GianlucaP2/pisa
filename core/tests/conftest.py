@@ -667,7 +667,7 @@ def app_settings(test_database_url: str, secrets_key: str):  # type: ignore[no-u
         country="IT",
         database_url=test_database_url,
         secrets_key=SecretStr(secrets_key),
-        apns_team_id="EXAMPLETEAM",
+        apns_team_id="A1B2C3D4E5",
         apns_topic="com.example.pisa",
         # no OpenStreetMap fallback in the suite (no network): the tests that ask it build their own
         osm_enabled=False,

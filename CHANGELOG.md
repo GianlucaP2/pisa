@@ -7,6 +7,28 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.12
+
+- **A phone that held a Face ID key before 0.1.10 could not register its new key.** The 0.1.10 update labelled
+  that key `biometric` without proof, so every new key needed a vouch from a key that no longer signs, and the
+  pisa app's registration (build 74, App Attest only) was refused with 403 `biometric_required`; the only way out
+  was `pisa phone-keys reset`. After an update from 0.1.9, a phone that held a Face ID key registers its new key
+  by itself: pisa accepts it once, in place of the old key, only from that same phone and only with Apple's
+  attestation of the pisa app, tells every device, and leaves the signing policy as it was. The new key is no
+  stronger than the old one and no weaker than the policy asks; its usable old Face ID keys are deleted in the
+  same step, so a second key needs a vouch again. No contract change (2.8), no change to the app.
+- pisa init asks for the pisa app's App ID (or takes --app-id) and pisa doctor checks it.
+- Quiet hours are your setting, kept on your server: 22:00 to 07:00 unless you choose other times in Settings, and during them pisa holds its notices and asks nothing unasked; notices about your signing keys still arrive.
+- **The A2UI catalog `core:4`: a glyph canvas.** `core:4`'s `GlyphMatrix` (120 columns by 216 rows, up to 16 frames,
+  30 seconds and 256 KiB, tool `show_glyph_matrix`) replaces `core:3`'s pixel matrix, which no released app listed;
+  `core:3` and `show_pixels` are gone. pisa draws only in a turn, never from a turn that read outside text (an email,
+  a page, an invite's title), and never draws a link that is not yours or words quoted from outside text. The
+  drawing stays out of the saved conversation and out of the logs, and the frame stays on the phone: the server
+  keeps no copy. A drawing during a talk is limited to what one data-channel message holds (64 KiB); a larger
+  one is not cut: pisa simplifies it.
+- Compliance: the drawing a turn made stays on the phone that received it until pisa draws again or you clear it; the
+  server keeps no copy, and pisa never draws from a turn that read outside text.
+
 ### 0.1.11
 
 A fix of 0.1.10's upgrade; everything else is as 0.1.10 (contract 2.8, the pisa app build 74).

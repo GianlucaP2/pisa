@@ -16,16 +16,27 @@ import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlparse, urlunparse
 
+import httpx
 import psycopg
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
+from pisa.api.app import create_app
 from pisa.db import migrate as runner
 from pisa.db.migrate import Migration, load_migrations, migrate
+from pisa.services.approvals import Outcome
+from pisa.services.runtime import Runtime
+from tests.app_attest_fake import FakeApple
+from tests.conftest import choose_test_models, device_key, session_for
+from tests.phone_signing import challenge, new_key, sign
+from tests.test_signing_policy import attest_body, auth, erase
 
 PREVIOUS_RELEASE = (
     "0041_google_mcp_proofs.sql"  # the last migration of v0.1.9, the previous published release
@@ -280,3 +291,200 @@ def test_a_changed_applied_migration_is_still_refused(own_url: str, monkeypatch:
     changed = Migration(1, first[0].name, first[0].sql + "\n-- changed\n")
     with pytest.raises(runner.MigrationError, match="was changed after it was applied"):
         _migrate_with(own_url, [changed], monkeypatch)
+
+
+# --- a phone with a Face ID key from before 0.1.10 (0.1.12) ---------------------------------------------
+# 0.1.10's migration left every Face ID key `biometric`, `proof = 'migrated'`; the app (build 74) registers a
+# new key with App Attest only and no vouch, which the first-key rule refused (403) once any such key existed.
+def _device_row(conn: psycopg.Connection, name: str, platform: str, created: datetime) -> tuple[str, Any]:
+    key = device_key()
+    der = key.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    device_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO devices (id, name, platform, created_at, paired_via, device_key) "
+        "VALUES (%s, %s, %s, %s, 'host', %s)",
+        (device_id, name, platform, created, der),
+    )
+    return device_id, key
+
+
+def test_a_phone_with_a_face_id_key_registers_its_new_key_after_the_upgrade(
+    own_url: str, monkeypatch: pytest.MonkeyPatch, app_settings: Any, fake_models: Any, clock: Any
+) -> None:
+    """The ten rows of the lockout (D-0112 section 4), on a v0.1.9 database migrated to head. Every row is
+    checked and the failures listed together, so a base that fails shows which rows it fails."""
+    failed: list[str] = []
+
+    def check(row: int, what: str, ok: bool) -> None:
+        if not ok:
+            failed.append(f"{row}. {what}")
+
+    created = clock.now - timedelta(days=30)
+    _migrate_with(own_url, _through(PREVIOUS_RELEASE), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:  # the database as 0.1.9 held it
+        phone_id, phone_key = _device_row(conn, "iPhone", "ios", created)
+        ipad_id, ipad_key = _device_row(conn, "iPad", "ios", created)
+        cli_id, cli_key = _device_row(conn, "Laptop", "cli", created)
+        face = (
+            ec.generate_private_key(ec.SECP256R1())
+            .public_key()
+            .public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        )
+        conn.execute(
+            "INSERT INTO phone_keys (key_id, public_key, device_id, created_at, kind) "
+            "VALUES ('face-id', %s, %s, %s, 'biometric')",
+            (face, phone_id, created),
+        )
+    assert migrate(own_url) == [m.name for m in _later()]
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        choose_test_models(conn)
+        tokens = {d: session_for(conn, d, k) for d, k in ((phone_id, phone_key), (ipad_id, ipad_key),
+                                                          (cli_id, cli_key))}  # fmt: skip
+
+    def state(conn: psycopg.Connection) -> tuple[Any, ...]:
+        return conn.execute("SELECT minimum, floors, version, pending_id FROM signing_policy").fetchone()  # type: ignore[return-value]
+
+    async def factory(settings: Any) -> Runtime:
+        transport = httpx.MockTransport(lambda r: (_ for _ in ()).throw(httpx.ConnectError("off", request=r)))
+        return await Runtime.start(settings, model_factory=fake_models, http_transport=transport, clock=clock)
+
+    settings = app_settings.model_copy(update={"database_url": own_url})
+    with (
+        TestClient(create_app(settings, runtime_factory=factory)) as client,
+        psycopg.connect(own_url, autocommit=True) as conn,
+    ):
+        runtime = cast(Any, client.app).state.runtime
+        assert client.portal is not None
+        runtime.conversations.hold_after_s = 60.0
+
+        async def execute(payload: dict[str, Any]) -> Outcome:
+            return Outcome("Added Lunch on Wednesday at 12:30.")
+
+        async def verify(payload: dict[str, Any], outcome: Outcome) -> bool:
+            return True
+
+        runtime.approvals.register("calendar_create", execute, verify=verify)
+        # 1. the migration's own state
+        after_migration = state(conn)
+        face_row = conn.execute("SELECT kind, proof FROM phone_keys WHERE key_id = 'face-id'").fetchone()
+        check(1, "migrated policy and key",
+              after_migration[0] == "presence" and after_migration[1]["keys"] == "presence"
+              and after_migration[2] == 1 and face_row == ("biometric", "migrated"))  # fmt: skip
+        # 2. before the phone registers: no vouchless key for the iPad, no vouch from the computer's key
+        apple = FakeApple()
+        _, body = attest_body(client, tokens[ipad_id], apple, "ipad-se")
+        iPad_before = client.post("/v1/phone/keys", json=body, headers=auth(tokens[ipad_id]))
+        _, public = new_key()
+        c = challenge(client, auth(tokens[cli_id]), action="add_key", key_id="cli-p", public_key=public,
+                      kind="presence")  # fmt: skip
+        vouch = {"key_id": "cli-p", "public_key": public, "kind": "presence", "nonce": c["nonce"],
+                 "signature": sign(cli_key, c["canonical"]), "signer_key_id": f"device-{cli_id}"}  # fmt: skip
+        by_cli = client.post("/v1/phone/keys", json=vouch, headers=auth(tokens[cli_id]))
+        check(
+            2,
+            "the iPad and the computer are refused",
+            iPad_before.status_code == 403 and by_cli.status_code == 403,
+        )
+        # 3. the phone registers as build 74 does: App Attest only
+        new, body = attest_body(client, tokens[phone_id], apple, "se")
+        made = client.post("/v1/phone/keys", json=body, headers=auth(tokens[phone_id]))
+        done = made.status_code == 201
+        check(3, f"the phone's registration answers 201 presence/attest (got {made.status_code})",
+              done and made.json()["kind"] == "presence" and made.json()["proof"] == "attest")  # fmt: skip
+        # 4. its stored keys
+        rows = conn.execute(
+            "SELECT key_id, kind, proof FROM phone_keys WHERE device_id = %s", (phone_id,)
+        ).fetchall()
+        check(4, f"the phone holds exactly the new key (has {rows})", rows == [("se", "presence", "attest")])
+        # 5. the new key signs: an erase, and an approval recorded with its kind
+        signs = done and erase(client, tokens[phone_id], new, "se").status_code == 202
+        if done:
+            approvals = runtime.approvals
+            view = client.portal.call(lambda: approvals.create(
+                "calendar_create", "Add Lunch on Wednesday?", ["Wednesday 12:30"],
+                {"calendar": "primary", "title": "Lunch", "start": "2026-10-21T12:30:00+02:00",
+                 "lang": "en-US", "event": str(uuid.uuid4())},
+                requires_biometric=True, device_id=uuid.UUID(phone_id), lang="en-US"))  # fmt: skip
+            approval_id = str(view["id"])
+            asked = challenge(client, auth(tokens[phone_id]), action="approval", approval_id=approval_id,
+                              interrupt_id=f"int-{approval_id}")  # fmt: skip
+            digest = asked["canonical"].split("digest=")[1].split("\n")[0]
+            resumed = client.post(f"/v1/approvals/{approval_id}/resume", headers=auth(tokens[phone_id]),
+                                  json={"decision": "approve", "auth": "biometric", "digest": digest,
+                                        "nonce": asked["nonce"], "signature": sign(new, asked["canonical"]),
+                                        "keyId": "se"})  # fmt: skip
+            recorded = conn.execute("SELECT decided_auth, decided_key_kind FROM approvals WHERE id = %s",
+                                    (uuid.UUID(approval_id),)).fetchone()  # fmt: skip
+            signs = signs and resumed.status_code == 200 and recorded == ("signed", "presence")
+        check(5, "the new key signs an erase and an approval", bool(signs))
+        # 6. the policy as the migration left it
+        after = state(conn)
+        check(6, "the policy is untouched", after == after_migration)
+        # 7. the strongest key the server holds
+        strongest = client.get("/v1/signing/policy", headers=auth(tokens[phone_id])).json()[
+            "strongest_enrolled"
+        ]
+        check(7, f"strongest_enrolled is presence (is {strongest})", strongest == "presence")
+        # 8. every device was told, naming the phone
+        told = [t for (t,) in conn.execute(
+            "SELECT text FROM notifications WHERE device_id IS NULL").fetchall()]  # fmt: skip
+        check(
+            8, "a notice names the phone", any(phone_id in t and "precedente alla 0.1.10" in t for t in told)
+        )
+        # 9. a second vouchless attested key from the phone: refused, the door closed
+        _, again = attest_body(client, tokens[phone_id], apple, "se-2")
+        second = client.post("/v1/phone/keys", json=again, headers=auth(tokens[phone_id]))
+        check(9, "a second attested key without a vouch is refused",
+              second.status_code == 403
+              and second.json()["error"]["code"] == "biometric_required")  # fmt: skip
+        # 10. the iPad still needs a vouch, and gets it from the phone's new key
+        if done:
+            _, public = new_key()
+            c = challenge(client, auth(tokens[ipad_id]), action="add_key", key_id="ipad-se2",
+                          public_key=public, kind="presence")  # fmt: skip
+            vouch = {"key_id": "ipad-se2", "public_key": public, "kind": "presence", "nonce": c["nonce"],
+                     "signature": sign(new, c["canonical"]), "signer_key_id": "se"}  # fmt: skip
+            vouched = client.post("/v1/phone/keys", json=vouch, headers=auth(tokens[ipad_id]))
+            check(10, "the iPad is vouched for by the new key",
+                  vouched.status_code == 201 and vouched.json()["proof"] == "vouch")  # fmt: skip
+        else:
+            check(10, "the iPad is vouched for by the new key", False)
+    assert not failed, failed
+
+
+# --- quiet hours: the default moved to 22:00 (0.1.12), with no migration ----------------------------------
+def _quiet_hours(url: str) -> dict[str, str]:
+    import asyncio
+
+    from pisa.services import settings as settings_service
+
+    async def go() -> dict[str, str]:
+        async with await psycopg.AsyncConnection.connect(url, autocommit=True) as conn:
+            return (await settings_service.load(conn, "en-US"))["quiet"]["hours"]
+
+    return asyncio.run(go())
+
+
+def test_a_previous_release_database_with_no_settings_row_reads_the_new_quiet_hours(
+    own_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _migrate_with(own_url, _through(PREVIOUS_RELEASE), monkeypatch)
+    migrate(own_url)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        assert conn.execute("SELECT count(*) FROM app_settings WHERE key = 'settings'").fetchone() == (0,)
+    assert _quiet_hours(own_url) == {"start": "22:00", "end": "07:00"}
+
+
+def test_a_stored_quiet_span_is_unchanged_by_the_upgrade(
+    own_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _migrate_with(own_url, _through(PREVIOUS_RELEASE), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('settings', %s)",
+            (Jsonb({"quiet": {"hours": {"start": "23:15", "end": "06:45"}, "until": None}}),),
+        )
+    migrate(own_url)
+    assert _quiet_hours(own_url) == {"start": "23:15", "end": "06:45"}

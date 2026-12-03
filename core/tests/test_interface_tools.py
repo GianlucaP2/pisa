@@ -493,7 +493,7 @@ def test_the_presentation_tools_are_always_loaded_in_one_order() -> None:
         "show_sheet",
         "show_findings",
         "show_drawing",
-        "show_pixels",
+        "show_glyph_matrix",
     } == PRESENTATION
     assert "ask_to_look" not in names  # Batch D
 

@@ -17,7 +17,7 @@ from pisa.brain.untrusted import current, reset_carried, set_carried
 from pisa.domain import effects, experimental, placeholders, quarantine, results
 from pisa.domain import labels as lab
 from pisa.domain import locked as locked_rules
-from pisa.domain.tools import SHOW_PIXELS, named
+from pisa.domain.tools import SHOW_GLYPH_MATRIX, named
 from pisa.logging import get_logger
 
 # The writes that answer in words: every write of the manifest but
@@ -204,15 +204,17 @@ class ReadBeside(Rail):
         return await handler(args)
 
 
-PIXELS_TAINTED = (
-    "show_pixels: not shown: this turn carries outside text. Nothing was drawn. Say it in words instead."
+GLYPH_TAINTED = (
+    "show_glyph_matrix: not shown: this turn carries outside text. "
+    "Nothing was drawn. Say it in words instead."
 )
 
 
 def foreign_link(text: str, known: Any, own: Any, words: list[str], today: Any) -> str | None:
     """The first link in model-written `text` that is none of the user's own words, none Pisa's own records
     hold (`own`) and none of the turn's outside values the card names (`known`); None when every link is one
-    of those. The link rule of a draft's text (`OutsideValues`) and of a canvas's summary (`show_pixels`)."""
+    of those. The link rule of a draft's text (`OutsideValues`) and of a canvas's summary and words
+    (`show_glyph_matrix`)."""
     for link in lab.links_in(text):
         n = quarantine.norm("link", link)
         if ("link", n) in known or n in own or quarantine.in_words("link", n, words, today):
@@ -234,14 +236,15 @@ class TaintedTurn(Rail):
     async def wrap(self, call: Call, handler: Handler) -> Any:
         args = call.args
         tool = call.name
-        if tool == SHOW_PIXELS:
-            # a canvas of 76 x 140 cells can draw a code or a link the user would trust: after any outside
+        if tool == SHOW_GLYPH_MATRIX:
+            # a canvas of 120 x 216 cells can draw a code, a link or words the user would trust: after any
+            # outside
             # text (an invite's title too) it draws nothing
             now, past = self._outside()
             if not (seen := sorted({*now, *past})):
                 return await handler(args)
             _log.info("tainted_turn_refused", tool=tool, effect="read", kinds=len(seen))
-            return PIXELS_TAINTED
+            return GLYPH_TAINTED
         if tool in effects.MANIFEST and (tool not in effects.GATED or tool in effects.OWN_RAIL):
             return await handler(args)
         now, past = self._outside()

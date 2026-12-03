@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 from pydantic import BaseModel, ValidationError
 from structlog.stdlib import BoundLogger
 
+from pisa.brain.glyph_tools import GlyphProgram
 from pisa.brain.place_tools import PlaceCard
 from pisa.brain.present_tools import ACK_WAIT_S
 from pisa.db.errors import UNREACHABLE, database_unreachable
@@ -1185,12 +1186,12 @@ class DeviceSession:
                 )
             )
 
-        async def send_pixels(summary: str, runs: list[dict[str, int]]) -> bool:
+        async def send_glyph_matrix(program: GlyphProgram) -> bool:
             if self.closed or not self.live.attached:
                 return False
-            surface_id = f"pixel-matrix:{new_id()}"
-            content = a2ui.pixel_matrix_content(surface_id, summary, runs)
-            return self._in_turn(lambda w: w.surface(surface_id, content))
+            surface_id = f"glyph-matrix:{new_id()}"
+            content = a2ui.glyph_matrix_content(surface_id, program)
+            return self._in_turn(lambda w: w.surface(surface_id, content, replace=True))
 
         async def send_understood(body: dict[str, Any]) -> bool:
             """What Pisa understood, before the answer (only when something changed or Pisa asks)."""
@@ -1219,7 +1220,7 @@ class DeviceSession:
         senders: dict[str, Any] = {
             "card": send_card, "places_card": send_places, "sources_card": send_sources,
             "weather_card": send_weather if a2ui.CATALOG_V2_ID in self.negotiated.catalogs else None,
-            "pixels": send_pixels if a2ui.CATALOG_V3_ID in self.negotiated.catalogs else None,
+            "glyph_matrix": send_glyph_matrix if a2ui.CATALOG_V4_ID in self.negotiated.catalogs else None,
             "directions": send_directions, "compose": send_compose, "call_phone": send_call,
             "understood": send_understood, "device": self.screen,
         }  # fmt: skip

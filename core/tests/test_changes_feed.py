@@ -238,8 +238,8 @@ def test_a_turn_carries_the_common_tools_and_finds_the_rest() -> None:
     offered = ev.tool_definitions()
     names = {t.name for t in offered}
     # stop_everything is always offered, but needs Pisa's store (the eval has none, as for the views)
-    # show_pixels too: it is offered only to an app that negotiated core:3 (the eval's has no canvas)
-    always = set(tool_search.ALWAYS) - {"stop_everything", "show_pixels"}
+    # show_glyph_matrix too: it is offered only to an app that negotiated core:4 (the eval's has no canvas)
+    always = set(tool_search.ALWAYS) - {"stop_everything", "show_glyph_matrix"}
     assert names == always | {"search_tools"} and len(names) <= 33  # + finish
     deferred = ev.deferred_definitions(offered)
     assert {"set_task_priority", "map_search", "draft_reply", "remember_about_me"} <= set(deferred)

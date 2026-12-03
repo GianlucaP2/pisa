@@ -42,6 +42,7 @@ from pisa.brain.executor import offered as plan_offered
 from pisa.brain.executor_tools import add_executor_tools
 from pisa.brain.explore_tools import add_explore_tools
 from pisa.brain.follow_tools import Change, Describe, Gate, SendDirections, add_follow_tools, change_words
+from pisa.brain.glyph_tools import SendGlyphMatrix, add_glyph_tool
 from pisa.brain.handoff_tools import add_handoff_tools
 from pisa.brain.learn_tools import add_learn_tools
 from pisa.brain.loop_tools import add_loop_tools
@@ -50,7 +51,6 @@ from pisa.brain.memory_tools import add_memory_tools
 from pisa.brain.money_tools import add_money_tools
 from pisa.brain.night_tools import add_night_tools
 from pisa.brain.people_tools import add_people_tools
-from pisa.brain.pixel_tools import SendPixels, add_pixel_tool
 from pisa.brain.place_tools import NotePlace, ShowWeather, add_place_tools
 from pisa.brain.plan_tools import add_plan_tools
 from pisa.brain.prefix import StablePrefix
@@ -611,7 +611,7 @@ class TurnContext(ToolFamilies):
     weather: ShowWeather | None = (
         None  # get_weather's forecast, as a WeatherSummary (an app that picked core:2)
     )
-    pixels: SendPixels | None = None
+    glyph_matrix: SendGlyphMatrix | None = None
     directions: SendDirections | None = None
     compose: SendToPhone | None = None
     call: SendToPhone | None = None
@@ -693,7 +693,9 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
     drawing_words = drawing_rules.asks(said_now) or (
         drawing.kept is not None and drawing_rules.redraws(said_now)
     )
-    canvas = c.pixels is not None  # the app negotiated core:3: a frame may need the drawing budget (no words)
+    canvas = (
+        c.glyph_matrix is not None
+    )  # the app negotiated core:4: a frame may need the drawing budget (no words)
     held = c.profile_turn or ProfileTurn(lang=owner.tag)
 
     # the cached prefix (every tool not deferred, in one order, then the system prompt) is the
@@ -1153,8 +1155,13 @@ def _always(_: _Built) -> bool:
 GROUPS: tuple[ToolGroup, ...] = (
     ToolGroup("decisions", _has(lambda c: c.decided), _decisions),
     ToolGroup("present", _always, _present),
-    ToolGroup("pixels", _has(lambda c: c.pixels),
-              lambda b: add_pixel_tool(b.agent, cast(SendPixels, b.context.pixels), b.context.loop, b.held)),
+    ToolGroup(
+        "glyph_matrix",
+        _has(lambda c: c.glyph_matrix),
+        lambda b: add_glyph_tool(
+            b.agent, cast(SendGlyphMatrix, b.context.glyph_matrix), b.context.loop, b.held
+        ),
+    ),
     ToolGroup("core", _always, _core),  # finish, the app's help, the time
     ToolGroup("team", _has(lambda c: c.team), _team),
     # Pisa's own views

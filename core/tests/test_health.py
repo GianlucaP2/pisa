@@ -86,7 +86,7 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
     apple = Settings(
         timezone="UTC",
         database_url=test_database_url,
-        apns_team_id="EXAMPLETEAM",
+        apns_team_id="A1B2C3D4E5",
         apns_topic="com.example.pisa",
     )
     assert TestClient(create_app(apple)).get("/readyz").json()["push"] == "off"  # no key stored yet
@@ -97,10 +97,11 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 
 # the contract as published at 2.8 (the app's builds are made against it), with `info.version` (the
 # package's version, which moves with every release) blanked: the file differs from the published one in that
-# field only. 2.8: the signing policy, the draft link, the feature ids, core:3, one yes, then act (end_state,
+# field only. 2.8: the signing policy, the draft link, the feature ids, core:4, one yes, then act (end_state,
 # failure_code, latched, retry_available), the signing floor of an unsigned yes and of an outward undo, and a
-# documented 403 on every route that takes a signature.
-PUBLISHED_CONTRACT_SHA256 = "1ef7af51e8efadcd91ea3b24bc9f7bd3a41ee4eaf440dc930ed6adafb5b9fade"
+# documented 403 on every route that takes a signature; 0.1.12: POST /v1/phone/keys describes the one
+# replacement of a migrated Face ID key (no shape changes).
+PUBLISHED_CONTRACT_SHA256 = "ec55877bf0b5ebad2057e4911e9748524e102832ca776162b00ba26c35ae51cb"
 
 
 def _contract(doc: dict[str, object]) -> str:
