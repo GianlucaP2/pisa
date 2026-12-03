@@ -119,6 +119,9 @@ REGISTRY: tuple[Feature, ...] = (
     # --- the executor: generated programs in a local sandbox; off until the operator names it and the suite's
     # stamp matches what runs (`pisa.brain.executor_stamp`) ------------------------------------------------
     Feature("executor", "tools", "run_plan: a program of calls, run in a local sandbox", hidden=True),
+    # --- perception's live loop over the user's mail (design 1.3; the user's own opt-in sits on top) ---
+    Feature("perception", "tools", "the live loop over mail: the steps `perception`, `perception_hour`, "
+            "`perception_night`", hidden=True),
     # --- voice: the xAI talker failed as the default (natural voice uses Gemini), so it stays experimental --
     _built("tts_server", "voice", "the server's voices (OpenAI speech, ElevenLabs): without it the phone "
             "speaks",

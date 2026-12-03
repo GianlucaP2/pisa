@@ -103,6 +103,18 @@ def _tier_log(i: int, row: dict[str, Any]) -> dict[str, Any]:
     return dict(row)  # `id` is an identity column
 
 
+def _llm_call(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": uuid.UUID(int=0x2000 + i),
+        "slot": "chat.conversation",
+        "model_ref": "openai:x",
+        "reserved_eur": 0,
+        "price_known": True,
+        "trace_id": f"trace-{i}",
+        **row,
+    }
+
+
 # Every table a later migration touches: its required columns; the test cycles each CHECK enum column through
 # every value the previous release allowed.
 SEEDS: dict[str, Callable[[int, dict[str, Any]], dict[str, Any]]] = {
@@ -110,6 +122,7 @@ SEEDS: dict[str, Callable[[int, dict[str, Any]], dict[str, Any]]] = {
     "phone_keys": _phone_key,
     "phone_challenges": _challenge,
     "google_ai_tier_log": _tier_log,
+    "llm_calls": _llm_call,
 }
 
 

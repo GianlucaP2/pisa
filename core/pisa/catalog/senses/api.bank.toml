@@ -1,0 +1,8 @@
+# A bank feed, added with no change under core/pisa/perception/.
+source = { sense = "api.bank", records = ["transaction"], proof = "source_auth", describe = "code", channels = ["api"] }
+policy = { retention = "structured_matter", cloud = "codes_only", people = "none_possible" }
+ids    = { subject = "/id", revision = "/booking_status", valid = "/value_date" }
+text   = { segments = "json.fields", free_text = ["/remittance_info"] }
+map = [
+  { when = { "/booking_status" = "booked" }, event = "payment_booked", facets = [{ name = "amount", pointer = "/amount" }, { name = "counterparty_name", pointer = "/creditor_name" }] },
+  { pointer = "/end_to_end_id", facet = "payment_ref", strength = "key" } ]

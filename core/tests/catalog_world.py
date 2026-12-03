@@ -140,9 +140,10 @@ def write(root: Path, rel: str, text: str) -> None:
 def make(root: Path, *, builtin_files: bool = True) -> Path:
     """The vocabulary and tiers of the built-in catalog, plus the invented packages above."""
     if builtin_files:
-        for name in ("vocabulary.toml", "tiers.toml"):
+        for name in ("vocabulary.toml", "tiers.toml", "retention.toml"):
             shutil.copy(BUILTIN_ROOT / name, root / name)
         shutil.copytree(BUILTIN_ROOT / "locales", root / "locales")
+        shutil.copytree(BUILTIN_ROOT / "senses", root / "senses")
     write(root, "playbooks/sale.toml", SALE)
     write(root, "playbooks/matter.toml", MATTER)
     write(root, "sources/notes/source.toml", SOURCE)

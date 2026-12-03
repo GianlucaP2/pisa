@@ -34,6 +34,10 @@ TAXI_FILES = {
     "core/tests/test_world_handoffs.py",
 }
 
+# Unicode's confusables table (bundled unchanged, third-party data): its lines are hexadecimal code points,
+# whose runs of digits ("0661 ; 0031") read as 06 numbers; no line of it is a phone number
+CODE_POINT_TABLES = {"core/pisa/perception/data/confusables.txt"}
+
 # domain: the product rule that names it (a test of the rule needs the real sender's domain)
 RULE_DOMAINS = {
     "amazon.it": "pisa/domain/money_links.py and people_offers.py: Amazon's order and marketplace senders",
@@ -115,7 +119,8 @@ def real_streets(text: str) -> list[tuple[int, str]]:
 
 def _scan(rel: str, text: str) -> list[str]:
     found = [f"{rel}:{n} IBAN" for n, _ in ibans(text)]
-    found += [f"{rel}:{n} 06 number" for n, _ in rome_landlines(text, taxi_ok=rel in TAXI_FILES)]
+    if rel not in CODE_POINT_TABLES:
+        found += [f"{rel}:{n} 06 number" for n, _ in rome_landlines(text, taxi_ok=rel in TAXI_FILES)]
     if rel.startswith(TESTS_AND_FIXTURES) and rel != SELF:
         found += [f"{rel}:{n} mail on {d}" for n, d in mail_domains(text)]
         found += [f"{rel}:{n} street" for n, _ in real_streets(text)]

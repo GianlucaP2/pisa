@@ -10,7 +10,7 @@ import json
 from pisa.domain.visible import html, normalize
 from pisa.logging import get_logger
 
-_log = get_logger("pisa.gmail.text")
+_log = get_logger("pisa.html_text")
 
 LD_MAX = 4_000  # characters of JSON-LD kept per email
 

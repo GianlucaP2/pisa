@@ -1,0 +1,568 @@
+acl change_log public: none
+comment absence.observation_id = the user's answer: the absence goes with it
+comment binding.matter_id = the matter the binder proposed, or the one a record joined through an expectation: the row is deleted with it
+comment blob.digest = the address: HMAC-SHA256(name key, sha-256 of the plaintext), never the sha-256 itself
+comment blob_key.wrapped_key = the per-blob AES-256 key, AES-KW-wrapped under a key derived from the root secret; deleted on erasure
+comment blob_unlink.address = a destroyed blob's address, its file still to be removed
+comment description.value = user data: purged by retention
+comment edge.label = user data: purged by retention
+comment edge.reason = user data: purged by retention
+comment edge.tx = the transaction that wrote this version
+comment expectation.event_type = the expected event kind, or alternatives "a|b": catalog codes
+comment expectation.known_at = the valid-time instant the store first knew of the row (the writer's now, never a server clock)
+comment expectation.missed_at = when the overdue check found the row missed; kept once it is met or cancelled, so an undo restores it
+comment expectation.opened_by = the event whose step entered the state the window counts from
+comment facet.tx = the transaction that wrote this version
+comment facet.value_shown = user data: purged by retention
+comment intake.source_ref = user data: erased with the mail it names
+comment mention.as_read = the mention was found in a reading, never in source text
+comment mention.facet = the facet name whose value the span states: a code
+comment mention.route = how code found the mention: stated (a facet value whole) or author
+comment model_output.output = user data: purged by retention
+comment node.idem = a digest of user data (keys, evidence): deleted with the node
+comment observation.actor_name = user data: purged by retention
+comment part.blob_digest = the blob's address (blob.digest), never its plaintext sha-256
+comment part.body = user data: purged by retention
+comment part.body_sha = sha-256 of the text or canonical JSON; for a blob part, the blob's address
+comment part.name_shown = user data: purged by retention
+comment priming.cues = the expectation's cue paths: catalog codes
+comment priming.facets = the live facets the cues name when recorded: ids, never values
+comment question.choice = a contradiction's side the user picked: a code (a, b)
+comment question.reply = the user's reply: a code (yes, no, not_now, never)
+comment support.partner_observation = the other end of a structure fact: the support dies with it
+comment support.partner_segment = the span at the other end of a structure fact: the support dies with it
+comment support.quote = user data: purged by retention
+comment support.route = the structure fact a code support rests on: an edge route of the corroboration pass, or a facet route of the party addresses
+comment support.verdict = an owner support's yes or no (NULL: an attestation, counted as yes)
+comment support.when_precision = the stated period's precision: a code
+comment support.when_valid = the period a when pointer states, resolved by code; NULL: words kept
+comment surprise.as_read = a side rests on a reading (a transcript, scene text)
+comment surprise.expectation_id = an overdue: the expectation past its window (no key: rebuilt rows)
+comment surprise.idem = a digest of the scope, slot, issuer and the two stored values: deleted with the row
+comment surprise.met_by = a withdrawn overdue: the event whose late arrival met the expectation
+comment surprise.scope_key = a digest of the scope's ids: the cluster, the matter and role, or the events
+comment surprise.slot = the facet name the two values disagree on, or a look-alike's known address facet: a catalog code
+comment turn.observation_id = the observation under read: nulled by its erasure
+comment turn_segment.segment_id = a segment the turn showed or read: deleted with the segment
+extension btree_gist
+function actor_keys(ids jsonb) text[] sql 79b560b44cd546985c7205850be2e546
+function versioned_guard() trigger plpgsql 6f8cd0be0de3b37d7772f76bc9fa5c48
+index CREATE INDEX absence_matter ON perception.absence USING btree (matter_id)
+index CREATE INDEX absence_observation ON perception.absence USING btree (observation_id)
+index CREATE INDEX absence_opened_by ON perception.absence USING btree (opened_by)
+index CREATE INDEX binding_matter ON perception.binding USING btree (matter_id) WHERE (matter_id IS NOT NULL)
+index CREATE INDEX desc_seg ON perception.description USING btree (segment_id, kind)
+index CREATE INDEX edge_asof ON perception.edge USING gist (sys)
+index CREATE INDEX edge_from_all ON perception.edge USING btree (from_id)
+index CREATE INDEX edge_in ON perception.edge USING btree (to_id, type) INCLUDE (from_id, grade, edge_id) WHERE (upper_inf(sys) AND (status = 'live'::text))
+index CREATE INDEX edge_out ON perception.edge USING btree (from_id, type) INCLUDE (to_id, grade, edge_id) WHERE (upper_inf(sys) AND (status = 'live'::text))
+index CREATE INDEX edge_relation ON perception.edge USING btree (from_id, to_id, type)
+index CREATE INDEX edge_to_all ON perception.edge USING btree (to_id)
+index CREATE INDEX expect_missed ON perception.expectation USING btree (matter_id) WHERE (state = 'missed'::text)
+index CREATE INDEX expect_open ON perception.expectation USING gist (time_window) WHERE (state = 'open'::text)
+index CREATE INDEX expectation_matter ON perception.expectation USING btree (matter_id)
+index CREATE INDEX expectation_met_by ON perception.expectation USING btree (met_by) WHERE (met_by IS NOT NULL)
+index CREATE INDEX expectation_opened_by ON perception.expectation USING btree (opened_by)
+index CREATE INDEX facet_lookup ON perception.facet USING btree (name, value_norm) WHERE upper_inf(sys)
+index CREATE INDEX facet_node ON perception.facet USING btree (node_id) WHERE upper_inf(sys)
+index CREATE INDEX facet_node_all ON perception.facet USING btree (node_id)
+index CREATE INDEX intake_observation ON perception.intake USING btree (observation_id) WHERE (observation_id IS NOT NULL)
+index CREATE INDEX intake_pending ON perception.intake USING btree (sent_at, source_ref) WHERE (state = 'pending'::text)
+index CREATE INDEX matter_state_event ON perception.matter_state USING btree (event_id)
+index CREATE INDEX mention_observation ON perception.mention USING btree (observation_id)
+index CREATE INDEX mention_segment ON perception.mention USING btree (segment_id)
+index CREATE INDEX model_output_obs ON perception.model_output USING btree (observation_id) WHERE (observation_id IS NOT NULL)
+index CREATE INDEX node_canon ON perception.node USING btree (canonical_id)
+index CREATE INDEX node_type ON perception.node USING btree (type)
+index CREATE INDEX node_when ON perception.node USING gist (valid) WHERE (class = 'event'::text)
+index CREATE INDEX obs_actor ON perception.observation USING gin (perception.actor_keys(actor_ids))
+index CREATE INDEX obs_captured ON perception.observation USING btree (t_captured)
+index CREATE INDEX obs_channel ON perception.observation USING btree (channel, account_class)
+index CREATE INDEX obs_expiry ON perception.observation USING btree (retain_until) WHERE (purged_at IS NULL)
+index CREATE INDEX obs_mail_id ON perception.observation USING btree (subject) WHERE (sense = 'mail'::text)
+index CREATE INDEX obs_source_key ON perception.observation USING btree (source, subject, revision)
+index CREATE INDEX obs_supersedes ON perception.observation USING btree (supersedes) WHERE (supersedes IS NOT NULL)
+index CREATE INDEX obs_tags ON perception.observation USING gin (origin_tags)
+index CREATE INDEX obs_thread ON perception.observation USING btree (thread_ref) WHERE (thread_ref IS NOT NULL)
+index CREATE INDEX obs_valid ON perception.observation USING gist (t_valid)
+index CREATE INDEX part_blob ON perception.part USING btree (blob_digest) WHERE (blob_digest IS NOT NULL)
+index CREATE INDEX priming_matter ON perception.priming USING btree (matter_id)
+index CREATE INDEX question_about ON perception.question USING gin (about jsonb_path_ops)
+index CREATE INDEX question_answer ON perception.question USING btree (answer_observation) WHERE (answer_observation IS NOT NULL)
+index CREATE INDEX question_state ON perception.question USING btree (state, released_at)
+index CREATE INDEX seg_obs ON perception.segment USING btree (observation_id, idx)
+index CREATE INDEX seg_quote_of ON perception.segment USING btree (quote_of) WHERE (quote_of IS NOT NULL)
+index CREATE INDEX seg_sha ON perception.segment USING btree (content_sha)
+index CREATE INDEX supersedes_wait ON perception.supersedes_pending USING btree (supersedes)
+index CREATE INDEX support_obs ON perception.support USING btree (observation_id)
+index CREATE INDEX support_partner_obs ON perception.support USING btree (partner_observation) WHERE (partner_observation IS NOT NULL)
+index CREATE INDEX support_partner_seg ON perception.support USING btree (partner_segment) WHERE (partner_segment IS NOT NULL)
+index CREATE INDEX support_segment ON perception.support USING btree (segment_id) WHERE (segment_id IS NOT NULL)
+index CREATE INDEX support_target ON perception.support USING btree (target_kind, target_id)
+index CREATE INDEX surprise_expectation ON perception.surprise USING btree (expectation_id) WHERE (expectation_id IS NOT NULL)
+index CREATE INDEX surprise_matter ON perception.surprise USING btree (matter_id) WHERE (matter_id IS NOT NULL)
+index CREATE INDEX surprise_met_by ON perception.surprise USING btree (met_by) WHERE (met_by IS NOT NULL)
+index CREATE INDEX surprise_node_a ON perception.surprise USING btree (node_a)
+index CREATE INDEX surprise_node_b ON perception.surprise USING btree (node_b)
+index CREATE INDEX surprise_observation_a ON perception.surprise USING btree (observation_a)
+index CREATE INDEX surprise_observation_b ON perception.surprise USING btree (observation_b)
+index CREATE INDEX surprise_scope ON perception.surprise USING btree (scope_key)
+index CREATE INDEX surprise_support_a ON perception.surprise USING btree (support_a)
+index CREATE INDEX surprise_support_b ON perception.surprise USING btree (support_b)
+index CREATE INDEX turn_obs ON perception.turn USING btree (observation_id) WHERE (observation_id IS NOT NULL)
+index CREATE INDEX turn_segment_seg ON perception.turn_segment USING btree (segment_id)
+index CREATE UNIQUE INDEX edge_live ON perception.edge USING btree (edge_id) WHERE upper_inf(sys)
+index CREATE UNIQUE INDEX facet_live_key ON perception.facet USING btree (name, issuer, value_norm) WHERE ((strength = 'key'::text) AND upper_inf(sys))
+sequence change_log_seq_seq bigint start 1 increment 1
+table absence column expectation_id uuid not null
+table absence column id uuid not null
+table absence column matter_id uuid not null
+table absence column observation_id bytea not null
+table absence column opened_by uuid not null
+table absence column rule_ref text not null
+table absence column said_at timestamp with time zone not null
+table absence constraint absence_matter_id_fkey FOREIGN KEY (matter_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table absence constraint absence_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE CASCADE
+table absence constraint absence_opened_by_fkey FOREIGN KEY (opened_by) REFERENCES perception.node(id) ON DELETE CASCADE
+table absence constraint absence_pkey PRIMARY KEY (id)
+table binding column candidates integer not null
+table binding column decided_at timestamp with time zone not null default clock_timestamp()
+table binding column features text[] not null default '{}'::text[]
+table binding column matter_id uuid
+table binding column observation_id bytea not null
+table binding column outcome text not null
+table binding column runner_up double precision
+table binding column score double precision
+table binding column weights_digest bytea not null
+table binding constraint binding_candidates_check CHECK ((candidates >= 0))
+table binding constraint binding_check CHECK (((outcome = ANY (ARRAY['bound'::text, 'joined'::text])) = (matter_id IS NOT NULL)))
+table binding constraint binding_matter_id_fkey FOREIGN KEY (matter_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table binding constraint binding_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE CASCADE
+table binding constraint binding_outcome_check CHECK ((outcome = ANY (ARRAY['bound'::text, 'below_bar'::text, 'ambiguous'::text, 'no_candidate'::text, 'joined'::text])))
+table binding constraint binding_pkey PRIMARY KEY (observation_id)
+table binding constraint binding_weights_digest_check CHECK ((octet_length(weights_digest) = 32))
+table blob column digest bytea not null
+table blob column key_id uuid
+table blob column media_type text not null
+table blob column size bigint not null
+table blob column stored_at timestamp with time zone not null default now()
+table blob constraint blob_digest_check CHECK ((octet_length(digest) = 32))
+table blob constraint blob_key_id_fkey FOREIGN KEY (key_id) REFERENCES perception.blob_key(id)
+table blob constraint blob_pkey PRIMARY KEY (digest)
+table blob_key column id uuid not null
+table blob_key column wrapped_key bytea not null
+table blob_key constraint blob_key_pkey PRIMARY KEY (id)
+table blob_key constraint blob_key_wrapped_key_check CHECK ((octet_length(wrapped_key) = 40))
+table blob_unlink column address bytea not null
+table blob_unlink column queued_at timestamp with time zone not null default now()
+table blob_unlink constraint blob_unlink_address_check CHECK ((octet_length(address) = 32))
+table blob_unlink constraint blob_unlink_pkey PRIMARY KEY (address)
+table change_log column actor text not null
+table change_log column after_sha bytea
+table change_log column agent text
+table change_log column at timestamp with time zone not null default clock_timestamp()
+table change_log column before_sha bytea
+table change_log column codes text[] not null default '{}'::text[]
+table change_log column op text not null
+table change_log column op_id uuid not null
+table change_log column seq bigint not null identity always
+table change_log column target_id uuid
+table change_log column target_kind text
+table change_log column tool text
+table change_log column turn_id uuid
+table change_log constraint change_log_actor_check CHECK ((actor = ANY (ARRAY['model'::text, 'code'::text, 'owner'::text])))
+table change_log constraint change_log_pkey PRIMARY KEY (seq)
+table description column agent text not null
+table description column created_at timestamp with time zone not null default now()
+table description column engine_score real
+table description column fidelity text not null
+table description column generator text not null
+table description column generator_version text not null
+table description column id bytea not null
+table description column kind text not null
+table description column lang text
+table description column partial boolean not null default false
+table description column segment_id bytea not null
+table description column value jsonb
+table description constraint description_agent_check CHECK ((agent = ANY (ARRAY['code'::text, 'model'::text, 'device'::text, 'owner'::text])))
+table description constraint description_fidelity_check CHECK ((fidelity = ANY (ARRAY['rendition'::text, 'decoded'::text, 'reading'::text])))
+table description constraint description_pkey PRIMARY KEY (id)
+table description constraint description_segment_id_fkey FOREIGN KEY (segment_id) REFERENCES perception.segment(id) ON DELETE CASCADE
+table edge column agent text
+table edge column confirmed_by text
+table edge column edge_id uuid not null
+table edge column from_id uuid not null
+table edge column grade text not null
+table edge column label text
+table edge column made_by text not null
+table edge column op_id uuid not null
+table edge column reason text
+table edge column status text not null default 'live'::text
+table edge column sys tstzrange not null default tstzrange(now(), NULL::timestamp with time zone)
+table edge column to_id uuid not null
+table edge column tx xid8 not null default pg_current_xact_id()
+table edge column type text not null
+table edge column valid tstzrange not null default tstzrange(NULL::timestamp with time zone, NULL::timestamp with time zone)
+table edge column ver integer not null
+table edge constraint edge_check CHECK ((from_id <> to_id))
+table edge constraint edge_check1 CHECK (((grade = 'confirmed'::text) = (confirmed_by IS NOT NULL)))
+table edge constraint edge_confirmed_by_check CHECK ((confirmed_by = ANY (ARRAY['key'::text, 'owner'::text])))
+table edge constraint edge_edge_id_sys_excl EXCLUDE USING gist (edge_id WITH =, sys WITH &&)
+table edge constraint edge_from_id_fkey FOREIGN KEY (from_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table edge constraint edge_grade_check CHECK ((grade = ANY (ARRAY['hypothesis'::text, 'corroborated'::text, 'confirmed'::text])))
+table edge constraint edge_made_by_check CHECK ((made_by = ANY (ARRAY['model'::text, 'code'::text, 'owner'::text])))
+table edge constraint edge_pkey PRIMARY KEY (edge_id, ver)
+table edge constraint edge_status_check CHECK ((status = ANY (ARRAY['live'::text, 'proposed'::text, 'retracted'::text, 'rejected'::text])))
+table edge constraint edge_to_id_fkey FOREIGN KEY (to_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table expectation column cues jsonb not null
+table expectation column event_type text not null
+table expectation column from_role text
+table expectation column id uuid not null
+table expectation column known_at timestamp with time zone
+table expectation column matter_id uuid not null
+table expectation column met_by uuid
+table expectation column missed_at timestamp with time zone
+table expectation column moves_state boolean not null
+table expectation column on_miss text not null
+table expectation column opened_by uuid not null
+table expectation column rule_ref text not null
+table expectation column senses text[] not null
+table expectation column state text not null default 'open'::text
+table expectation column time_window tstzrange not null
+table expectation constraint expectation_matter_id_fkey FOREIGN KEY (matter_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table expectation constraint expectation_met_by_fkey FOREIGN KEY (met_by) REFERENCES perception.node(id) ON DELETE SET NULL
+table expectation constraint expectation_missed_at CHECK (((state <> 'missed'::text) OR (missed_at IS NOT NULL)))
+table expectation constraint expectation_on_miss_check CHECK ((on_miss = ANY (ARRAY['ask'::text, 'remind'::text, 'ignore'::text])))
+table expectation constraint expectation_opened_by_fkey FOREIGN KEY (opened_by) REFERENCES perception.node(id) ON DELETE CASCADE
+table expectation constraint expectation_pkey PRIMARY KEY (id)
+table expectation constraint expectation_state_check CHECK ((state = ANY (ARRAY['open'::text, 'met'::text, 'missed'::text, 'cancelled'::text])))
+table facet column id uuid not null
+table facet column issuer text not null default ''::text
+table facet column made_by text not null
+table facet column name text not null
+table facet column node_id uuid not null
+table facet column op_id uuid not null
+table facet column strength text not null
+table facet column sys tstzrange not null default tstzrange(now(), NULL::timestamp with time zone)
+table facet column tx xid8 not null default pg_current_xact_id()
+table facet column valid tstzrange not null default tstzrange(NULL::timestamp with time zone, NULL::timestamp with time zone)
+table facet column value_norm text not null
+table facet column value_shown text
+table facet column ver integer not null
+table facet constraint facet_id_sys_excl EXCLUDE USING gist (id WITH =, sys WITH &&)
+table facet constraint facet_made_by_check CHECK ((made_by = ANY (ARRAY['model'::text, 'code'::text, 'owner'::text])))
+table facet constraint facet_node_id_fkey FOREIGN KEY (node_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table facet constraint facet_pkey PRIMARY KEY (id, ver)
+table facet constraint facet_strength_check CHECK ((strength = ANY (ARRAY['key'::text, 'soft'::text, 'structure'::text, 'name'::text, 'attribute'::text, 'appearance'::text])))
+table intake column attempts smallint not null default 0
+table intake column code text
+table intake column done_at timestamp with time zone
+table intake column enqueued_at timestamp with time zone not null
+table intake column next_try timestamp with time zone
+table intake column observation_id bytea
+table intake column sense text not null
+table intake column sent_at timestamp with time zone not null
+table intake column source_ref text not null
+table intake column state text not null
+table intake constraint intake_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE SET NULL
+table intake constraint intake_pkey PRIMARY KEY (sense, source_ref)
+table intake constraint intake_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'done'::text, 'skipped'::text, 'failed'::text])))
+table live column enabled boolean not null default false
+table live column enqueued_thru timestamp with time zone
+table live column hour_checked timestamp with time zone
+table live column one boolean not null default true
+table live column paused jsonb
+table live column started_at timestamp with time zone
+table live column stopped_at timestamp with time zone
+table live constraint live_one_check CHECK (one)
+table live constraint live_pkey PRIMARY KEY (one)
+table matter_head column matter_id uuid not null
+table matter_head column playbook text not null
+table matter_head column playbook_digest bytea not null
+table matter_head column replay_sha bytea not null
+table matter_head column replayed_at timestamp with time zone not null
+table matter_head column standing text not null
+table matter_head column state text not null
+table matter_head column status text not null
+table matter_head column who_owes text
+table matter_head constraint matter_head_matter_id_fkey FOREIGN KEY (matter_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table matter_head constraint matter_head_pkey PRIMARY KEY (matter_id)
+table matter_head constraint matter_head_standing_check CHECK ((standing = ANY (ARRAY['provisional'::text, 'confirmed'::text])))
+table matter_head constraint matter_head_status_check CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text, 'archived'::text])))
+table matter_state column applied boolean not null
+table matter_state column edge_id uuid not null
+table matter_state column event_id uuid not null
+table matter_state column from_state text not null
+table matter_state column matter_id uuid not null
+table matter_state column reasons text[] not null
+table matter_state column seq integer not null
+table matter_state column t_event timestamp with time zone not null
+table matter_state column to_state text not null
+table matter_state constraint matter_state_event_id_fkey FOREIGN KEY (event_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table matter_state constraint matter_state_matter_id_fkey FOREIGN KEY (matter_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table matter_state constraint matter_state_pkey PRIMARY KEY (matter_id, seq)
+table mention column added_at timestamp with time zone not null default clock_timestamp()
+table mention column added_by text not null default 'code'::text
+table mention column as_read boolean not null default false
+table mention column facet text not null
+table mention column node_id uuid not null
+table mention column observation_id bytea not null
+table mention column op_id uuid not null
+table mention column route text not null
+table mention column segment_id bytea not null
+table mention constraint mention_added_by_check CHECK ((added_by = 'code'::text))
+table mention constraint mention_node_id_fkey FOREIGN KEY (node_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table mention constraint mention_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE CASCADE
+table mention constraint mention_pkey PRIMARY KEY (node_id, segment_id)
+table mention constraint mention_route_check CHECK ((route = ANY (ARRAY['stated'::text, 'author'::text])))
+table mention constraint mention_route_facet CHECK (((route = 'author'::text) = (facet = ''::text)))
+table mention constraint mention_segment_id_fkey FOREIGN KEY (segment_id) REFERENCES perception.segment(id) ON DELETE CASCADE
+table model_output column input_sha bytea not null
+table model_output column kept_at timestamp with time zone not null default now()
+table model_output column observation_id bytea
+table model_output column output jsonb not null
+table model_output column prompt_version text not null
+table model_output column slot text not null
+table model_output constraint model_output_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE CASCADE
+table model_output constraint model_output_pkey PRIMARY KEY (input_sha, prompt_version, slot)
+table node column agent text
+table node column attrs jsonb not null default '{}'::jsonb
+table node column canonical_id uuid not null
+table node column class text not null
+table node column created_at timestamp with time zone not null default clock_timestamp()
+table node column id uuid not null
+table node column idem bytea
+table node column made_by text not null
+table node column op_id uuid not null
+table node column status text not null default 'provisional'::text
+table node column type text not null
+table node column valid tstzrange
+table node constraint node_canonical_id_fkey FOREIGN KEY (canonical_id) REFERENCES perception.node(id) DEFERRABLE INITIALLY DEFERRED
+table node constraint node_class_check CHECK ((class = ANY (ARRAY['entity'::text, 'event'::text, 'matter'::text])))
+table node constraint node_idem_check CHECK ((octet_length(idem) = 32))
+table node constraint node_idem_key UNIQUE (idem)
+table node constraint node_made_by_check CHECK ((made_by = ANY (ARRAY['model'::text, 'code'::text, 'owner'::text])))
+table node constraint node_pkey PRIMARY KEY (id)
+table node constraint node_status_check CHECK ((status = ANY (ARRAY['provisional'::text, 'confirmed'::text, 'retired'::text])))
+table observation column account_class text not null
+table observation column actor_ids jsonb not null default '[]'::jsonb
+table observation column actor_name text
+table observation column actor_role text not null
+table observation column adapter text not null
+table observation column adapter_version integer not null
+table observation column channel text not null
+table observation column clock jsonb not null
+table observation column deleted boolean not null default false
+table observation column id bytea not null
+table observation column origin_tags text[] not null default '{}'::text[]
+table observation column parent_ref text
+table observation column privacy jsonb not null
+table observation column proof text not null
+table observation column proof_ref text
+table observation column purged_at timestamp with time zone
+table observation column retain_until timestamp with time zone
+table observation column retention_class text not null
+table observation column revision text not null default ''::text
+table observation column sense text not null
+table observation column source text not null
+table observation column subject text not null
+table observation column supersedes bytea
+table observation column t_captured timestamp with time zone not null
+table observation column t_ingested timestamp with time zone not null default clock_timestamp()
+table observation column t_valid tstzrange not null
+table observation column thread_ref text
+table observation column trust text not null
+table observation column type text not null
+table observation constraint observation_account_class_check CHECK ((account_class = ANY (ARRAY['personal'::text, 'work'::text])))
+table observation constraint observation_actor_role_check CHECK ((actor_role = ANY (ARRAY['owner'::text, 'counterpart'::text, 'third_party'::text, 'system'::text, 'unknown'::text])))
+table observation constraint observation_id_check CHECK ((octet_length(id) = 32))
+table observation constraint observation_pkey PRIMARY KEY (id)
+table observation constraint observation_supersedes_fkey FOREIGN KEY (supersedes) REFERENCES perception.observation(id) ON DELETE SET NULL
+table observation constraint observation_trust_check CHECK ((trust = ANY (ARRAY['owner_proven'::text, 'owner_likely'::text, 'known'::text, 'outside'::text, 'lookalike'::text])))
+table part column blob_digest bytea
+table part column body text
+table part column body_sha bytea not null
+table part column derived_from text
+table part column fidelity text not null
+table part column generator jsonb
+table part column lang text
+table part column media_type text not null
+table part column name_shown text
+table part column observation_id bytea not null
+table part column parent_part text
+table part column part_id text not null
+table part column role text not null
+table part column source_part text
+table part constraint part_blob_digest_fkey FOREIGN KEY (blob_digest) REFERENCES perception.blob(digest)
+table part constraint part_fidelity_check CHECK ((fidelity = ANY (ARRAY['source'::text, 'rendition'::text, 'decoded'::text, 'reading'::text])))
+table part constraint part_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE CASCADE
+table part constraint part_pkey PRIMARY KEY (observation_id, part_id)
+table priming column cues text[] not null
+table priming column event_type text not null
+table priming column expectation_id uuid not null
+table priming column facets uuid[] not null
+table priming column matter_id uuid not null
+table priming column observation_id bytea not null
+table priming column recorded_at timestamp with time zone not null default clock_timestamp()
+table priming constraint priming_matter_id_fkey FOREIGN KEY (matter_id) REFERENCES perception.node(id) ON DELETE CASCADE
+table priming constraint priming_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE CASCADE
+table priming constraint priming_pkey PRIMARY KEY (observation_id, expectation_id)
+table question column about jsonb not null
+table question column answer_observation bytea
+table question column answered_at timestamp with time zone
+table question column ask_window tstzrange
+table question column channel text
+table question column choice text
+table question column cost real not null
+table question column created_at timestamp with time zone not null default now()
+table question column expires_at timestamp with time zone
+table question column id uuid not null
+table question column kind text not null
+table question column options jsonb not null
+table question column released_at timestamp with time zone
+table question column reply text
+table question column state text not null default 'candidate'::text
+table question column value real not null
+table question constraint question_answer_observation_fkey FOREIGN KEY (answer_observation) REFERENCES perception.observation(id) ON DELETE SET NULL
+table question constraint question_answered CHECK ((((state = 'answered'::text) = ((reply IS NOT NULL) AND (answered_at IS NOT NULL))) OR (state = 'dismissed'::text)))
+table question constraint question_choice_check CHECK ((choice = ANY (ARRAY['a'::text, 'b'::text])))
+table question constraint question_kind_check CHECK ((kind = ANY (ARRAY['link'::text, 'identity'::text, 'overdue'::text, 'contradiction'::text, 'confirm_step'::text, 'confirm_matter'::text, 'lookalike'::text])))
+table question constraint question_pkey PRIMARY KEY (id)
+table question constraint question_released CHECK (((state <> ALL (ARRAY['released'::text, 'answered'::text, 'expired'::text])) OR (released_at IS NOT NULL)))
+table question constraint question_reply_check CHECK ((reply = ANY (ARRAY['yes'::text, 'no'::text, 'not_now'::text, 'never'::text])))
+table question constraint question_state_check CHECK ((state = ANY (ARRAY['candidate'::text, 'released'::text, 'answered'::text, 'expired'::text, 'dismissed'::text])))
+table segment column author text not null
+table segment column content_sha bytea not null
+table segment column id bytea not null
+table segment column idx integer not null
+table segment column instruction boolean not null default false
+table segment column kind text not null
+table segment column lang text
+table segment column observation_id bytea not null
+table segment column origin text not null
+table segment column outside boolean not null
+table segment column part_id text not null
+table segment column quote_of bytea
+table segment column selector jsonb not null
+table segment constraint segment_observation_id_part_id_fkey FOREIGN KEY (observation_id, part_id) REFERENCES perception.part(observation_id, part_id) ON DELETE CASCADE
+table segment constraint segment_pkey PRIMARY KEY (id)
+table segment constraint segment_quote_of_fkey FOREIGN KEY (quote_of) REFERENCES perception.segment(id) ON DELETE SET NULL
+table supersedes_pending column observation_id bytea not null
+table supersedes_pending column supersedes bytea not null
+table supersedes_pending constraint supersedes_pending_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE CASCADE
+table supersedes_pending constraint supersedes_pending_pkey PRIMARY KEY (observation_id)
+table supersedes_pending constraint supersedes_pending_supersedes_check CHECK ((octet_length(supersedes) = 32))
+table support column added_at timestamp with time zone not null default now()
+table support column added_by text not null
+table support column as_read boolean not null default false
+table support column id uuid not null
+table support column kind text not null
+table support column observation_id bytea not null
+table support column op_id uuid not null
+table support column partner_observation bytea
+table support column partner_segment bytea
+table support column quote text
+table support column quote_sha bytea
+table support column route text
+table support column segment_id bytea
+table support column slot text
+table support column state text not null default 'resolved'::text
+table support column sub_selector jsonb
+table support column target_id uuid not null
+table support column target_kind text not null
+table support column turn_id uuid
+table support column verdict text
+table support column when_precision text
+table support column when_valid tstzrange
+table support constraint support_added_by_check CHECK ((added_by = ANY (ARRAY['model'::text, 'code'::text, 'owner'::text])))
+table support constraint support_check CHECK (((verdict IS NULL) OR ((kind = 'owner'::text) AND (verdict = ANY (ARRAY['yes'::text, 'no'::text])))))
+table support constraint support_kind_check CHECK ((kind = ANY (ARRAY['evidence'::text, 'key_match'::text, 'structure'::text, 'owner'::text])))
+table support constraint support_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE CASCADE
+table support constraint support_partner_observation_fkey FOREIGN KEY (partner_observation) REFERENCES perception.observation(id) ON DELETE CASCADE
+table support constraint support_partner_segment_fkey FOREIGN KEY (partner_segment) REFERENCES perception.segment(id) ON DELETE CASCADE
+table support constraint support_pkey PRIMARY KEY (id)
+table support constraint support_route_check CHECK ((route = ANY (ARRAY['thread'::text, 'parent'::text, 'uid'::text, 'soft_key'::text, 'same_event'::text, 'party_key'::text, 'recipient'::text, 'authenticated'::text])))
+table support constraint support_route_partner CHECK ((((route IS NULL) AND (partner_observation IS NULL) AND (partner_segment IS NULL)) OR ((route = ANY (ARRAY['recipient'::text, 'authenticated'::text])) AND (partner_observation IS NULL) AND (partner_segment IS NULL) AND (added_by = 'code'::text) AND (kind = 'structure'::text) AND (target_kind = 'facet'::text)) OR ((route <> ALL (ARRAY['recipient'::text, 'authenticated'::text])) AND (partner_observation IS NOT NULL) AND (partner_segment IS NOT NULL) AND (added_by = 'code'::text) AND (kind = ANY (ARRAY['structure'::text, 'key_match'::text])) AND (segment_id IS NOT NULL) AND (partner_observation <> observation_id))))
+table support constraint support_segment_id_fkey FOREIGN KEY (segment_id) REFERENCES perception.segment(id) ON DELETE CASCADE
+table support constraint support_state_check CHECK ((state = ANY (ARRAY['resolved'::text, 'expired'::text, 'held'::text])))
+table support constraint support_target_kind_check CHECK ((target_kind = ANY (ARRAY['node'::text, 'facet'::text, 'edge'::text])))
+table support constraint support_when_check CHECK ((((when_valid IS NULL) = (when_precision IS NULL)) AND ((when_valid IS NULL) OR (slot = 'when'::text))))
+table support constraint support_when_precision_check CHECK ((when_precision = ANY (ARRAY['instant'::text, 'day'::text, 'week'::text, 'month'::text, 'year'::text])))
+table surprise column as_read boolean
+table surprise column cleared_at timestamp with time zone
+table surprise column detected_at timestamp with time zone not null default clock_timestamp()
+table surprise column due_at timestamp with time zone
+table surprise column expectation_id uuid
+table surprise column facet_a uuid
+table surprise column facet_b uuid
+table surprise column id uuid not null
+table surprise column idem bytea not null
+table surprise column kind text not null
+table surprise column matter_id uuid
+table surprise column met_by uuid
+table surprise column node_a uuid not null
+table surprise column node_b uuid
+table surprise column observation_a bytea
+table surprise column observation_b bytea
+table surprise column op_id uuid not null
+table surprise column scope text not null
+table surprise column scope_key bytea not null
+table surprise column slot text not null
+table surprise column state text not null default 'open'::text
+table surprise column support_a uuid
+table surprise column support_b uuid
+table surprise column withdrawn_at timestamp with time zone
+table surprise constraint surprise_check CHECK (((facet_a <> facet_b) AND (support_a <> support_b) AND (observation_a <> observation_b)))
+table surprise constraint surprise_check1 CHECK (((state = 'cleared'::text) = (cleared_at IS NOT NULL)))
+table surprise constraint surprise_idem_check CHECK ((octet_length(idem) = 32))
+table surprise constraint surprise_idem_key UNIQUE (idem)
+table surprise constraint surprise_kind_check CHECK ((kind = ANY (ARRAY['contradiction'::text, 'overdue'::text, 'lookalike'::text, 'key_claim'::text])))
+table surprise constraint surprise_matter_id_fkey FOREIGN KEY (matter_id) REFERENCES perception.node(id) ON DELETE SET NULL
+table surprise constraint surprise_met_by_fkey FOREIGN KEY (met_by) REFERENCES perception.node(id) ON DELETE SET NULL
+table surprise constraint surprise_node_a_fkey FOREIGN KEY (node_a) REFERENCES perception.node(id) ON DELETE CASCADE
+table surprise constraint surprise_node_b_fkey FOREIGN KEY (node_b) REFERENCES perception.node(id) ON DELETE CASCADE
+table surprise constraint surprise_observation_a_fkey FOREIGN KEY (observation_a) REFERENCES perception.observation(id) ON DELETE CASCADE
+table surprise constraint surprise_observation_b_fkey FOREIGN KEY (observation_b) REFERENCES perception.observation(id) ON DELETE CASCADE
+table surprise constraint surprise_pkey PRIMARY KEY (id)
+table surprise constraint surprise_scope_check CHECK ((scope = ANY (ARRAY['entity'::text, 'role'::text, 'event'::text, 'matter'::text])))
+table surprise constraint surprise_scope_key_check CHECK ((octet_length(scope_key) = 32))
+table surprise constraint surprise_shape CHECK ((((kind = 'contradiction'::text) AND (scope <> 'matter'::text) AND (node_b IS NOT NULL) AND (facet_a IS NOT NULL) AND (facet_b IS NOT NULL) AND (support_a IS NOT NULL) AND (support_b IS NOT NULL) AND (observation_a IS NOT NULL) AND (observation_b IS NOT NULL) AND (as_read IS NOT NULL) AND (expectation_id IS NULL) AND (due_at IS NULL) AND (state <> 'withdrawn'::text)) OR ((kind = 'overdue'::text) AND (scope = 'matter'::text) AND (matter_id = node_a) AND (node_b IS NOT NULL) AND (expectation_id IS NOT NULL) AND (due_at IS NOT NULL) AND (facet_a IS NULL) AND (support_a IS NULL) AND (observation_a IS NULL)) OR ((kind = 'lookalike'::text) AND (scope = 'matter'::text) AND (matter_id = node_a) AND (observation_a IS NOT NULL) AND (facet_a IS NULL) AND (support_a IS NULL) AND (as_read IS NULL) AND (expectation_id IS NULL) AND (due_at IS NULL) AND (state <> 'withdrawn'::text) AND (((node_b IS NULL) AND (facet_b IS NULL) AND (support_b IS NULL) AND (observation_b IS NULL)) OR ((node_b IS NOT NULL) AND (facet_b IS NOT NULL) AND (support_b IS NOT NULL) AND (observation_b IS NOT NULL)))) OR ((kind = 'key_claim'::text) AND (scope = 'matter'::text) AND (matter_id = node_a) AND (node_b IS NOT NULL) AND (support_a IS NOT NULL) AND (observation_a IS NOT NULL) AND (facet_a IS NULL) AND (facet_b IS NULL) AND (support_b IS NULL) AND (observation_b IS NULL) AND (expectation_id IS NULL) AND (due_at IS NULL) AND (state <> 'withdrawn'::text))))
+table surprise constraint surprise_state_check CHECK ((state = ANY (ARRAY['open'::text, 'cleared'::text, 'withdrawn'::text])))
+table surprise constraint surprise_support_a_fkey FOREIGN KEY (support_a) REFERENCES perception.support(id) ON DELETE CASCADE
+table surprise constraint surprise_support_b_fkey FOREIGN KEY (support_b) REFERENCES perception.support(id) ON DELETE CASCADE
+table surprise constraint surprise_withdrawn CHECK ((((state = 'withdrawn'::text) = (withdrawn_at IS NOT NULL)) AND ((met_by IS NULL) OR (state = 'withdrawn'::text))))
+table turn column edges integer not null default 0
+table turn column id uuid not null
+table turn column kind text not null
+table turn column merges integer not null default 0
+table turn column nodes integer not null default 0
+table turn column observation_id bytea
+table turn column outside boolean not null
+table turn column reads integer not null default 0
+table turn column started_at timestamp with time zone not null default clock_timestamp()
+table turn constraint turn_edges_check CHECK ((edges >= 0))
+table turn constraint turn_kind_check CHECK ((kind = ANY (ARRAY['extraction'::text, 'chat'::text, 'nightly'::text])))
+table turn constraint turn_merges_check CHECK ((merges >= 0))
+table turn constraint turn_nodes_check CHECK ((nodes >= 0))
+table turn constraint turn_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE SET NULL
+table turn constraint turn_pkey PRIMARY KEY (id)
+table turn constraint turn_reads_check CHECK ((reads >= 0))
+table turn_ref column kind text not null
+table turn_ref column ref uuid not null
+table turn_ref column turn_id uuid not null
+table turn_ref constraint turn_ref_kind_check CHECK ((kind = ANY (ARRAY['node'::text, 'edge'::text])))
+table turn_ref constraint turn_ref_pkey PRIMARY KEY (turn_id, kind, ref)
+table turn_ref constraint turn_ref_turn_id_fkey FOREIGN KEY (turn_id) REFERENCES perception.turn(id) ON DELETE CASCADE
+table turn_segment column how text not null
+table turn_segment column segment_id bytea not null
+table turn_segment column turn_id uuid not null
+table turn_segment constraint turn_segment_how_check CHECK ((how = ANY (ARRAY['shown'::text, 'read'::text])))
+table turn_segment constraint turn_segment_pkey PRIMARY KEY (turn_id, segment_id)
+table turn_segment constraint turn_segment_segment_id_fkey FOREIGN KEY (segment_id) REFERENCES perception.segment(id) ON DELETE CASCADE
+table turn_segment constraint turn_segment_turn_id_fkey FOREIGN KEY (turn_id) REFERENCES perception.turn(id) ON DELETE CASCADE
+trigger CREATE TRIGGER edge_guard BEFORE DELETE OR UPDATE ON perception.edge FOR EACH ROW EXECUTE FUNCTION perception.versioned_guard()
+trigger CREATE TRIGGER facet_guard BEFORE DELETE OR UPDATE ON perception.facet FOR EACH ROW EXECUTE FUNCTION perception.versioned_guard()
+view same_capture column channel text
+view same_capture column observation_id bytea
+view same_capture column other_channel text
+view same_capture column other_id bytea

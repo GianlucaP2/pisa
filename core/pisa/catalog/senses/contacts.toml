@@ -1,0 +1,9 @@
+# Contacts: one vCard 4.0 card (RFC 6350) the user imports from their address book in the signed app, as a
+# JSContact card (RFC 9553). Record `self` is the card the user marks as their own; `card` is any other.
+# Only names, email addresses, phone numbers, postal addresses and organisations are read: no photo, sound,
+# key, birthday or note is ever kept. The fields may come from a card someone sent: outside text.
+source = { sense = "contacts", records = ["card", "self"], proof = "device_signature", describe = "code", channels = ["app_capture"] }
+policy = { retention = "owner_statement", cloud = "codes_only", people = "none_possible" }
+ids    = { subject = "/uid", revision = "/updated", valid = "/updated" }
+text   = { segments = "json.fields", free_text = ["/name/full", "/addresses", "/organizations"] }
+map    = []

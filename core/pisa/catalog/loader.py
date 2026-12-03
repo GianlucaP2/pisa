@@ -1,6 +1,9 @@
 """`load(roots)`: read the catalog, check all of it, and return it frozen, or raise `CatalogError` with every
 problem found.
 
+Senses (`senses/<sense>.toml`) and retention classes (`retention.toml`) are read with the rest, and so are the
+graph's types (`types/`) and matters (`matters/`): see `pisa.catalog.graph`.
+
 Three passes, in this order:
 1. Shape: each file parses and fits its schema. Unknown keys are refused, closed enums are checked.
 2. References: every name used is declared (states, kinds, actions, roles, lanes, entity kinds, tools).
@@ -25,17 +28,23 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ValidationError
 
+from pisa.catalog import graph
 from pisa.catalog.acts import CLOSING_ACTS, COMMITMENT_ACTS
 from pisa.catalog.digest import Digest, compute_digest
 from pisa.catalog.models import (
     ADAPTER_METHODS,
+    CLOUD_ORDER,
+    FILTER_SENSE,
     NEW,
     ActionKindDecl,
+    AsClass,
     BaseKind,
     FrontMatter,
     KeyKindDecl,
     Locale,
     Playbook,
+    Retention,
+    Sense,
     Skill,
     Source,
     Tiers,
@@ -84,6 +93,9 @@ class Catalog:
     tools: Mapping[str, ToolDecl]
     tiers: Tiers
     vocabulary: Vocabulary
+    senses: Mapping[str, Sense]  # the observation format's senses: the type, cloud ceiling and filter rule
+    retention: Retention
+    graph: graph.GraphTypes  # node and edge types, event kinds and matters (the graph's catalog)
     digest: Digest
     # Merged views: the base vocabulary plus what each playbook adds. Equal names have equal meaning.
     kinds: Mapping[str, BaseKind]
@@ -270,13 +282,15 @@ class _Parsed:
     sources: dict[str, tuple[str, Source]]
     skills: dict[str, tuple[str, Skill]]
     locales: dict[str, tuple[str, Locale]]  # locale -> (file, model)
+    senses: dict[str, tuple[str, Sense]]  # sense -> (file, model)
     tiers: tuple[str, Tiers] | None = None
     vocabulary: tuple[str, Vocabulary] | None = None
+    retention: tuple[str, Retention] | None = None
 
 
 def _read_roots(roots: Sequence[Path], problems: _Problems) -> _Parsed:
-    parsed = _Parsed({}, {}, {}, {}, None, None)
-    singles: dict[str, list[tuple[str, Path]]] = {"tiers": [], "vocabulary": []}
+    parsed = _Parsed({}, {}, {}, {}, {}, None, None, None)
+    singles: dict[str, list[tuple[str, Path]]] = {"tiers": [], "vocabulary": [], "retention": []}
 
     def put(kind: str, store: dict[str, Any], name: str, file: str, model: Any) -> None:
         if name in store:
@@ -334,6 +348,20 @@ def _read_roots(roots: Sequence[Path], problems: _Problems) -> _Parsed:
                 loc = _check(Locale, data, file, problems) if data is not None else None
                 if loc is not None:
                     put("locale", parsed.locales, path.stem, file, loc)
+        sense_dir = root / "senses"
+        if sense_dir.is_dir():
+            for path in sorted(sense_dir.iterdir()):
+                file = f"{tag}senses/{path.name}"
+                if not (path.is_file() and path.suffix == ".toml"):
+                    problems.add(file, "", "unexpected_entry")
+                    continue
+                data = _toml(path, file, problems)
+                sense = _check(Sense, data, file, problems) if data is not None else None
+                if sense is None:
+                    continue
+                if sense.source.sense != path.stem:
+                    problems.add(file, "source.sense", "name_not_file")
+                put("sense", parsed.senses, path.stem, file, sense)
         sk_dir = root / "skills"
         if sk_dir.is_dir():
             for folder in sorted(sk_dir.iterdir()):
@@ -355,7 +383,7 @@ def _read_roots(roots: Sequence[Path], problems: _Problems) -> _Parsed:
     if "it" not in parsed.locales:  # the briefing's diff is in Italian for an Italian user
         problems.add("locales/it.toml", "", "missing_file")
 
-    for kind, cls in (("tiers", Tiers), ("vocabulary", Vocabulary)):
+    for kind, cls in (("tiers", Tiers), ("vocabulary", Vocabulary), ("retention", Retention)):
         found = singles[kind]
         if not found:
             problems.add(f"{kind}.toml", "", "missing_file")
@@ -533,6 +561,38 @@ def _pass_references(
             for name in skill.tools if skill.status == "reviewed" else ():
                 if name not in tools:
                     problems.add(file, "metadata.pisa.tools", "undeclared_tool")
+    assert parsed.retention is not None
+    classes = parsed.retention[1].classes
+    for file, sense in parsed.senses.values():
+        decl = classes.get(sense.policy.retention)
+        if decl is None:
+            problems.add(file, "policy.retention", "unknown_retention_class")
+        elif decl.graph_only:
+            problems.add(file, "policy.retention", "graph_only_retention_class")
+    retention_file = parsed.retention[0]
+    for class_name, decl in classes.items():
+        for layer in ("raw", "derived"):
+            span = getattr(decl, layer)
+            if not isinstance(span, AsClass):
+                continue
+            other = classes.get(span.as_class)
+            where = f"classes.{class_name}.{layer}"
+            if other is None:
+                problems.add(retention_file, where, "unknown_retention_class")
+            elif other.graph_only or isinstance(getattr(other, layer), AsClass):
+                problems.add(retention_file, where, "as_class_not_a_period")
+    for channel, override in parsed.retention[1].channels.items():
+        for sense_name, class_name in override.classes.items():
+            where = f"channels.{channel}.classes.{sense_name}"
+            decl = classes.get(class_name)
+            if sense_name not in parsed.senses:
+                problems.add(retention_file, where, "unknown_sense")
+            elif channel not in parsed.senses[sense_name][1].source.channels:
+                problems.add(retention_file, where, "channel_not_allowed")
+            if decl is None:
+                problems.add(retention_file, where, "unknown_retention_class")
+            elif decl.graph_only:
+                problems.add(retention_file, where, "graph_only_retention_class")
     tiers_file, tiers = parsed.tiers
     for i, row in enumerate(tiers.rows):
         if row.lane not in tiers.lanes:
@@ -605,6 +665,21 @@ def _pass_invariants(parsed: _Parsed, problems: _Problems) -> None:
                     if (act, author) not in covered and (act, "any") not in covered:
                         problems.add(file, f"start.{act}.{author}", "fallback_does_not_cover_act")
     _check_tiers(*parsed.tiers, problems)
+    for name, (file, sense) in sorted(parsed.senses.items()):
+        _check_sense(name, file, sense, problems)
+
+
+def _check_sense(name: str, file: str, sense: Sense, problems: _Problems) -> None:
+    policy = sense.policy
+    sees_people = re.match(FILTER_SENSE, name) is not None
+    if sees_people and policy.filter != "required":
+        problems.add(file, "policy.filter", "missing_filter_rule")
+    if policy.filter == "required":
+        if policy.people == "none_possible":
+            problems.add(file, "policy.people", "filter_needs_people")
+        # What a camera sees never goes to a cloud model by default; a per-provider consent may open it.
+        if CLOUD_ORDER.index(policy.cloud) > CLOUD_ORDER.index("consent"):
+            problems.add(file, "policy.cloud", "cloud_above_ceiling")
 
 
 def _check_tiers(file: str, tiers: Tiers, problems: _Problems) -> None:
@@ -639,6 +714,11 @@ def load(roots: Sequence[Path] | None = None, *, tools: Iterable[ToolDecl] | Non
     roots = tuple(Path(r) for r in (roots if roots is not None else (BUILTIN_ROOT,)))
     problems = _Problems()
     parsed = _read_roots(roots, problems)
+    graph_files = graph.read(
+        roots,
+        problems.add,
+        lambda model, data, file, prefix: _check(model, data, file, problems, prefix),
+    )
     declared: dict[str, ToolDecl] | None = None
     if tools is not None:
         declared = {}
@@ -649,9 +729,11 @@ def load(roots: Sequence[Path] | None = None, *, tools: Iterable[ToolDecl] | Non
     if problems:
         raise CatalogError(problems.found)
     actions, entities, keys, orgs = _pass_references(parsed, declared, problems)
+    graph.check(graph_files, frozenset(parsed.senses), problems.add)
     if problems:
         raise CatalogError(problems.found)
     _pass_invariants(parsed, problems)
+    graph.check_invariants(graph_files, problems.add)
     if problems:
         raise CatalogError(problems.found)
 
@@ -677,8 +759,20 @@ def load(roots: Sequence[Path] | None = None, *, tools: Iterable[ToolDecl] | Non
             )
     fallback = next((n for n, pb in playbooks.items() if pb.fallback), None)
     locales = {n: loc for n, (_, loc) in sorted(parsed.locales.items())}
+    assert parsed.retention is not None
+    senses = {n: s for n, (_, s) in sorted(parsed.senses.items())}
+    graph_types = graph.freeze(graph_files)
     digest = compute_digest(
-        playbooks, sources, skills, tool_map, parsed.tiers[1], parsed.vocabulary[1], locales
+        playbooks,
+        sources,
+        skills,
+        tool_map,
+        parsed.tiers[1],
+        parsed.vocabulary[1],
+        locales,
+        senses,
+        parsed.retention[1],
+        graph_types,
     )
     return Catalog(
         playbooks=MappingProxyType(playbooks),
@@ -687,6 +781,9 @@ def load(roots: Sequence[Path] | None = None, *, tools: Iterable[ToolDecl] | Non
         tools=MappingProxyType(tool_map),
         tiers=parsed.tiers[1],
         vocabulary=parsed.vocabulary[1],
+        senses=MappingProxyType(senses),
+        retention=parsed.retention[1],
+        graph=graph_types,
         digest=digest,
         kinds=MappingProxyType(dict(sorted(kinds.items()))),
         action_kinds=MappingProxyType(dict(sorted(actions.items()))),

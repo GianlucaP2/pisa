@@ -4,7 +4,7 @@ from typing import Any
 
 import psycopg
 
-from pisa.connectors.google.text import html_to_text
+from pisa.domain.html_text import html_to_text
 from tests.assistant_env import add_event, add_task, rome, set_settings
 from tests.test_done import BOBBYS
 from tests.test_planner import place, with_place

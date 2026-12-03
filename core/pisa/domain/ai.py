@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
+from pisa.domain import disclosure
 from pisa.domain.errors import PisaError
 
 Capability = Literal["tools", "structured_output", "vision", "embeddings", "audio_in", "audio_out"]
@@ -124,6 +125,19 @@ SLOTS: tuple[SlotSpec, ...] = (
         "can't rank passages or check a sentence.",
         (),
         "Pisa Learn's answers",
+    ),
+)
+SLOTS = (
+    *SLOTS,
+    # perception's second reading of each new mail: no default model, not in `pisa setup`'s list; its name and
+    # description are the approved strings of `domain.disclosure` (the one source). The phrase is English
+    # only, as every slot's is (`disclosure.SLOT_TEXT` has the Italian one).
+    SlotSpec(
+        disclosure.PERCEPTION_SLOT,
+        disclosure.SLOT_TEXT[disclosure.PERCEPTION_SLOT]["name"]["en"],
+        disclosure.SLOT_TEXT[disclosure.PERCEPTION_SLOT]["description"]["en"],
+        ("structured_output",),
+        disclosure.SLOT_TEXT[disclosure.PERCEPTION_SLOT]["phrase"]["en"],
     ),
 )
 SLOTS_BY_ID: dict[str, SlotSpec] = {s.id: s for s in SLOTS}

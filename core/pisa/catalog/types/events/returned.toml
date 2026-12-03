@@ -1,0 +1,17 @@
+# The event kind `returned`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "The goods went back to the sender, or the return is recorded as received."
+
+[[examples]]
+lang = "en"
+text = "Your return reached our warehouse."
+
+[[examples]]
+lang = "fr"
+text = "L'article retourné a bien été réceptionné."
+
+[[examples]]
+lang = "es"
+text = "Puedes devolverlo en un plazo de 30 días."
+not = true

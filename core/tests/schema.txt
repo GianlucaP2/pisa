@@ -1422,7 +1422,7 @@ table llm_calls column settled_at timestamp with time zone
 table llm_calls column slot text not null
 table llm_calls column status text not null
 table llm_calls column trace_id text not null
-table llm_calls constraint llm_calls_budget_check CHECK ((budget = ANY (ARRAY['owner'::text, 'eval'::text, 'night'::text, 'free'::text])))
+table llm_calls constraint llm_calls_budget_check CHECK ((budget = ANY (ARRAY['owner'::text, 'eval'::text, 'night'::text, 'free'::text, 'perception'::text])))
 table llm_calls constraint llm_calls_job_check CHECK ((job ~ '^[a-z_]{1,40}$'::text))
 table llm_calls constraint llm_calls_pkey PRIMARY KEY (id)
 table llm_calls constraint llm_calls_settle_basis_check CHECK ((settle_basis = ANY (ARRAY['slot_p90'::text, 'floor'::text])))

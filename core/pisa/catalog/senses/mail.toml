@@ -1,0 +1,7 @@
+# Mail: an RFC 5322 message with its attachments as parts. Any text in it is outside text.
+# `channels`: where a copy of it may come from; `account_classes` (default personal only) enables `work`.
+source = { sense = "mail", records = ["message"], proof = "none", describe = "model", channels = ["google_api", "imap_owned", "jmap_owned", "apple_mail_local", "takeout_import", "ms_graph", "ms_imap"] }
+policy = { retention = "text_30d", cloud = "allowed", people = "none_possible" }
+ids    = { subject = "header:Message-ID", thread = "header:References", parent = "header:In-Reply-To", valid = "header:Date" }
+text   = { segments = "text.sentences", free_text = [] }
+map    = []

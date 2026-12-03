@@ -1,0 +1,19 @@
+# The refund matter: the user asked for money back. `item` is what the refund is for. Granting it moves money
+# (`money`): the replay applies it only on a confirmed link.
+# The user's answer to a question (`owner_replied`) moves nothing: the seller's next word does. `passive` lists the
+# events the refund takes in that move nothing.
+matter = { kind = "refund", node = "matter.refund", identity = "key", stakes = "money", follows = ["purchase", "sale"] }
+state  = { all = ["asked", "acknowledged", "info_requested", "granted", "refused"], terminal = { granted = "done", refused = "cancelled" }, waiting = { asked = "seller", acknowledged = "seller", info_requested = "seller" } }
+roles  = { seller = "org", case = "document", order = "order", item = "product" }
+rules  = [ { event = "refund_requested", from = ["@new"], to = "asked", binds = ["seller", "order"] }, { event = "acknowledged", from = ["asked", "info_requested"], to = "acknowledged", actor = "other" },
+           { event = "request_to_owner", from = ["asked", "acknowledged"], to = "info_requested", actor = "other" },
+           { event = "refund_granted", from = ["asked", "acknowledged", "info_requested"], to = "granted", money = true }, { event = "refund_refused", from = ["asked", "acknowledged", "info_requested"], to = "refused" } ]
+expect = [ { in = "asked", event = "acknowledged", by = "seller", window = "P0D/P3D", senses = ["mail"], cues = ["order.order_number", "seller.name"], on_miss = "ask", after_no = { window = "P1D/P3D", on_miss = "remind" } },
+           { in = "granted", event = "payment_booked", by = "seller", window = "P1D/P7D", senses = ["api.bank", "mail", "chat"], cues = ["order.amount", "seller.name"], on_miss = "ignore", moves_state = false },
+           { in = "asked", event = "request_to_owner", by = "seller", window = "P0D/P4D", senses = ["mail"], cues = ["order.order_number", "seller.name"], on_miss = "ignore" },
+           { in = "asked", event = "refund_granted", by = "seller", window = "P1D/P10D", senses = ["mail", "document"], cues = ["order.order_number", "seller.name"], on_miss = "ignore" },
+           { in = "asked", event = "refund_refused", by = "seller", window = "P1D/P10D", senses = ["mail"], cues = ["order.order_number", "seller.name"], on_miss = "ignore" },
+           { in = "acknowledged", event = "request_to_owner|refund_granted|refund_refused", by = "seller", window = "P0D/P10D", senses = ["mail", "document"], cues = ["order.order_number", "seller.name"], on_miss = "ignore" },
+           { in = "info_requested", event = "owner_replied", by = "owner", window = "P0D/P2D", senses = ["mail", "chat", "voice"], cues = ["seller.name"], on_miss = "ignore" },
+           { in = "info_requested", event = "acknowledged|refund_granted|refund_refused", by = "seller", window = "P0D/P10D", senses = ["mail", "document"], cues = ["order.order_number", "seller.name"], on_miss = "ignore" } ]
+passive = ["user_reports_refund", "owner_replied", "payment_booked", "waiting_note", "schedule_question"]

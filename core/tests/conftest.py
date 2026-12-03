@@ -225,9 +225,28 @@ def _template_name() -> str:
 TEMPLATE_STALE_DAYS = 7  # another branch's template on the same server is left alone until then
 
 
+DROP_ATTEMPTS = 5  # `DROP DATABASE ... WITH (FORCE)` tries this often while another session lingers
+DROP_BACKOFF_S = 0.5  # the first pause between two tries; it doubles each time (0.5 + 1 + 2 + 4 s at most)
+
+
+def drop_database(conn: psycopg.Connection, name: str) -> None:
+    """`DROP DATABASE IF EXISTS name WITH (FORCE)`, tried again on `ObjectInUse` only. FORCE terminates the
+    other sessions, but gives up when a terminated backend has not exited within about 5 s, which happens on
+    a slow runner; a later try finds it gone. Any other error, or the last try's, is raised."""
+    stmt = sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
+    for attempt in range(DROP_ATTEMPTS):
+        try:
+            conn.execute(stmt)
+            return
+        except psycopg.errors.ObjectInUse:
+            if attempt == DROP_ATTEMPTS - 1:
+                raise
+            time.sleep(DROP_BACKOFF_S * 2**attempt)
+
+
 def _drop(conn: psycopg.Connection, name: str) -> None:
     conn.execute(sql.SQL("ALTER DATABASE {} IS_TEMPLATE false").format(sql.Identifier(name)))
-    conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
+    drop_database(conn, name)
 
 
 def _template(admin: str) -> str:
@@ -250,9 +269,7 @@ def _template(admin: str) -> str:
                 state = None
             if state is None:
                 building = name + "_build"
-                conn.execute(
-                    sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(building))
-                )
+                drop_database(conn, building)
                 conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(building)))
                 url = urlunparse(urlparse(admin)._replace(path=f"/{building}"))
                 with psycopg.connect(url, autocommit=True) as tpl:
@@ -335,19 +352,6 @@ def uvicorn_logging_kept() -> Iterator[None]:
             logger.propagate, logger.disabled = propagate, disabled
 
 
-def _drop_database(conn: psycopg.Connection, name: str) -> None:
-    """Drop `name`, retrying while a session the forced drop ended reconnects in the meantime (an earlier
-    test's server shutting down): for that instant the drop is refused with ObjectInUse."""
-    for attempt in range(20):
-        try:
-            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
-            return
-        except psycopg.errors.ObjectInUse:
-            if attempt == 19:
-                raise
-            time.sleep(0.25)
-
-
 @contextlib.contextmanager
 def cloned_database(name: str) -> Iterator[str]:
     """A migrated database of its own named `name` (a clone of the template), dropped afterwards. A test that
@@ -358,7 +362,7 @@ def cloned_database(name: str) -> Iterator[str]:
         pytest.skip("PISA_TEST_ADMIN_URL not set: skipping database tests")
     template = _template(admin)
     with psycopg.connect(admin, autocommit=True) as conn:
-        _drop_database(conn, name)
+        drop_database(conn, name)
         conn.execute("SELECT pg_advisory_lock(hashtext('pisa_test_template'))")  # one clone of it at a time
         try:
             conn.execute(
@@ -377,7 +381,7 @@ def cloned_database(name: str) -> Iterator[str]:
         choose_test_models(conn)
     yield url
     with psycopg.connect(admin, autocommit=True) as conn:
-        _drop_database(conn, name)
+        drop_database(conn, name)
 
 
 @pytest.fixture
@@ -449,6 +453,7 @@ TEST_MODELS: dict[str, str | None] = {
     "understand.confirm": "openai:gpt-6-luna",
     "attend.decide": "openai:gpt-6-luna",
     "learn.answer": None,
+    "perception.extract": None,  # the second reading of mail: no default model, the user picks one
 }
 
 
@@ -939,9 +944,19 @@ def pause_outbox(client: Any) -> None:
     client.portal.call(stop)
 
 
+# the fixtures that render the frozen packs by running the private simulator (`uv run python -m pisa_sim pack`
+# in ../sim): a test that uses one is marked `sim_pack`. A fixture that renders packs is added here.
+_SIM_PACK_FIXTURES = frozenset({"rendered_packs", "rendered"})
+
+
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Every test that reaches the test database (through any fixture) is marked `db`, so CI
-    runs the rest on their own, without Postgres (`-m "not db"`), and the database tests after them."""
+    runs the rest on their own, without Postgres (`-m "not db"`), and the database tests after them.
+    Every test that renders the frozen packs is marked `sim_pack` (they shell out to `sim/`: minutes of
+    `uv run`), so `-m "not sim_pack"` leaves them out; by default they run."""
     for item in items:
-        if "test_database_url" in getattr(item, "fixturenames", ()):
+        names = set(getattr(item, "fixturenames", ()))
+        if "test_database_url" in names:
             item.add_marker(pytest.mark.db)
+        if names & _SIM_PACK_FIXTURES:
+            item.add_marker(pytest.mark.sim_pack)

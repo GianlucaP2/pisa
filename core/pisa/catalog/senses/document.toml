@@ -1,0 +1,6 @@
+# Document: a file the owner added (a PDF with a text layer, or a scan).
+source = { sense = "document", records = ["file"], proof = "device_signature", describe = "code", channels = ["app_capture"] }
+policy = { retention = "text_30d", cloud = "allowed", people = "none_possible" }
+ids    = { subject = "/file_id", valid = "/added" }
+text   = { segments = "pdf.pages", free_text = [] }
+map    = []

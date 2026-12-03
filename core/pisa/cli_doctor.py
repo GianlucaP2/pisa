@@ -93,6 +93,27 @@ async def phone_without_app_id(conn: Any, settings: Settings) -> bool:
     return row is not None
 
 
+PERCEPTION_TABLES_SQL = """
+SELECT to_regnamespace('perception') IS NOT NULL
+   AND has_schema_privilege('perception', 'USAGE')
+   AND EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname = 'perception' AND c.relkind = 'r')
+   AND NOT EXISTS (
+       SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'perception' AND c.relkind = 'r'
+         AND NOT (has_table_privilege(c.oid, 'SELECT') AND has_table_privilege(c.oid, 'INSERT')
+                  AND has_table_privilege(c.oid, 'DELETE')
+                  AND (c.relname = 'change_log' OR has_table_privilege(c.oid, 'UPDATE'))))
+"""  # change_log is append-only: the application role is never granted UPDATE on it
+
+
+def perception_store_unavailable(conn: Any) -> bool:
+    """The perception store cannot be read and written by the role `conn` is: the schema is not there (its
+    migration has not run), or a table lacks a privilege the application role has (a missing GRANT)."""
+    row = conn.execute(PERCEPTION_TABLES_SQL).fetchone()
+    return not (row is not None and row[0])
+
+
 async def live_lines(
     settings: Settings, lang: str, talkers: Mapping[str, Talker] | None = None
 ) -> tuple[bool, str, str | None]:

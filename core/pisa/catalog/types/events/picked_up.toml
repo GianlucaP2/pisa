@@ -1,0 +1,17 @@
+# The event kind `picked_up`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "The courier took the parcel from the sender. A planned collection is not this kind."
+
+[[examples]]
+lang = "pt"
+text = "A encomenda foi recolhida pelo estafeta esta tarde."
+
+[[examples]]
+lang = "fr"
+text = "Le transporteur a pris en charge votre colis."
+
+[[examples]]
+lang = "it"
+text = "Il ritiro è previsto per domani mattina."
+not = true

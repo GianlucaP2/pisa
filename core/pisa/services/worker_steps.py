@@ -23,6 +23,7 @@ asked for, the floors, approvals lapsing and expiring (their own requests), quie
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import time, timedelta
 
 from pisa.domain import experimental, schedule
 from pisa.domain.schedule import Period
@@ -59,6 +60,10 @@ STEP_FEATURES: dict[str, str] = {
     "calendar": "google",
     "gmail_reconcile": "google",
     "google_approvals": "google",
+    "perception": "perception",
+    "perception_hour": "perception",
+    "perception_night": "perception",
+    # `perception_retention` has none: it expires what the store holds whether or not perception is on
 }
 
 
@@ -202,6 +207,24 @@ STEPS: tuple[Step, ...] = (
     Step("connectors", INITIATIVE, _connectors, initiative=True, timeout_s=240.0),
     # 3 days before a trip abroad, once (Pisa speaking first)
     Step("trip_leaving", INITIATIVE, lambda r: r.trips.leaving, initiative=True),
+    # perception's live loop (design 1.3): the full hour's pass (every minute, it does nothing until a full
+    # hour has passed), the night at 00:10 user time, and the retention at 00:40 whether or not it is on
+    Step("perception_hour", INITIATIVE, lambda r: r.perception.hour, initiative=True),
+    Step(
+        "perception_night",
+        INITIATIVE,
+        lambda r: r.perception.night,
+        initiative=True,
+        timeout_s=600.0,
+        period=schedule.daily(time(0, 10), open_for=timedelta(hours=8), retry=True),
+    ),
+    Step(
+        "perception_retention",
+        INITIATIVE,
+        lambda r: r.perception.retention,
+        timeout_s=600.0,
+        period=schedule.daily(time(0, 40), open_for=timedelta(hours=12), retry=True),
+    ),
     # what they did becomes evidence, then claims; 03:30 in their zone, once a day, paused by a stop (Pisa's
     # initiative). Last of the initiative group, with its own long limit: a slow night holds no other group.
     Step(
@@ -215,6 +238,8 @@ STEPS: tuple[Step, ...] = (
     # the Google syncs, each on its own schedule (not the minute's), on the process's runtime
     Step("gmail", SYNC, lambda r: r.sync_gmail_and_intake, timeout_s=110.0),
     Step("calendar", SYNC, lambda r: r.sync_calendar, timeout_s=280.0),
+    # the live loop's per-item step, on its own schedule `perception-items`: it reads the synced mail
+    Step("perception", SYNC, lambda r: r.perception.tick, initiative=True, timeout_s=110.0),
     # once a day, only over Google's MCP server (`PISA_GOOGLE_TRANSPORT=mcp`, which has no change feed): the
     # mail deleted or relabelled in Gmail. Not scheduled over REST (`workers.main.schedules`).
     Step("gmail_reconcile", SYNC, lambda r: r.reconcile_gmail, timeout_s=280.0),

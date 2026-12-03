@@ -100,8 +100,12 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 # field only. 2.8: the signing policy, the draft link, the feature ids, core:4, one yes, then act (end_state,
 # failure_code, latched, retry_available), the signing floor of an unsigned yes and of an outward undo, and a
 # documented 403 on every route that takes a signature; 0.1.12: POST /v1/phone/keys describes the one
-# replacement of a migrated Face ID key (no shape changes).
-PUBLISHED_CONTRACT_SHA256 = "ec55877bf0b5ebad2057e4911e9748524e102832ca776162b00ba26c35ae51cb"
+# replacement of a migrated Face ID key (no shape changes); perc-live: the erase family enum
+# gains `perception` (an additive enum value only, no shape or route changes); 2.9 (additive): perception's
+# six routes (GET and POST /v1/perception, GET /v1/perception/maybe_late, GET /v1/questions, POST
+# /v1/questions/{id}/answer and /undo), their bodies, and the error codes `question_decided`,
+# `question_expired`, `perception_off`, `perception_blob_root_missing` and `try_again`.
+PUBLISHED_CONTRACT_SHA256 = "e2b7340ac2756b7892d7721134292b80a7f467fd8bbf6dfbf143a173a71e1c15"
 
 
 def _contract(doc: dict[str, object]) -> str:

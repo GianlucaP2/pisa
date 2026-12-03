@@ -15,7 +15,9 @@ The signals, in the order they are read:
   own date, by the caller's `dated`), and everything below it, is history: `quoted` when the mail names a
   parent, `forwarded` when it names none. A rule line (runs of dashes or underscores at both ends) directly
   above the block goes with it. With no `dated` (a mail with no date), no header block is looked for;
-- a line that is only `--` starts the signature (RFC 3676);
+- a line that is only `--` starts the signature (RFC 3676); it ends at the first `>` block (with the
+  client's attribution line directly above it) or at an unmarked header block, whichever comes first, and
+  what follows is cut by the rules above: the signature is only its own lines;
 - text outside all of these that PISA already holds (8-word shingles) is `quoted`, with the held chunk's
   author and reference (alignment);
 - everything else is `new`, written by the sender.
@@ -31,7 +33,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 
-CUT_VERSION = 6
+CUT_VERSION = 7
 # What is read at most, so a huge mail costs no more than this to cut (E1 QC-1): four times what is kept of a
 # body as text (`pisa.domain.mail.BODY_MAX_CHARS`, 8 000), and eight times that for markup, (mostly tags)
 TEXT_MAX_CHARS = 32_000
@@ -191,6 +193,11 @@ def _history_start(lines: list[str], is_q: list[bool], dated: Callable[[str], bo
     return n, n
 
 
+def _starts_quote(lines: list[str], is_q: list[bool], k: int) -> bool:
+    """Line `k` is in a `>` block, or is the client's attribution line directly above one."""
+    return is_q[k] or (k + 1 < len(lines) and is_q[k + 1] and lines[k].rstrip().endswith(_COLONS))
+
+
 def _paragraphs(
     text: str,
     origin: str,
@@ -232,9 +239,12 @@ def _paragraphs(
     for i, line in enumerate(lines[:end]):
         if not force and not is_q[i] and line.rstrip() == "--":
             flush()
-            rest = "\n".join(lines[i + 1 : end]).strip()
+            stop = next((k for k in range(i + 1, end) if _starts_quote(lines, is_q, k)), end)
+            rest = "\n".join(lines[i + 1 : stop]).strip()
             if rest:
                 out.append((rest, SIGNATURE))
+            if stop < end:  # a `>` block under the signature: the same rules, outside any signature
+                out += _paragraphs("\n".join(lines[stop:end]), origin, history=None)
             return out + below
         where = origin
         if force:

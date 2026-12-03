@@ -1,0 +1,17 @@
+# The event kind `owner_offer`: what the reader looks for, and who must have written it (`author`).
+act = "offer"
+author = "owner"
+guideline = "The user proposes something the other may take or leave."
+
+[[examples]]
+lang = "en"
+text = "Happy to cover your shift on the 12th if you need."
+
+[[examples]]
+lang = "es"
+text = "Si os viene bien, llevo yo las sillas."
+
+[[examples]]
+lang = "it"
+text = "Ti porto le chiavi stasera."
+not = true

@@ -459,7 +459,15 @@ def test_the_models_reading_is_named_only_where_it_is_stored_or_shown() -> None:
     from pathlib import Path
 
     root = Path(storylines.__file__).parent.parent
-    named = {str(p.relative_to(root)) for p in root.rglob("*.py") if re.search(r"\bbasis\b", p.read_text())}
+    # The guard is the old engine's. Perception (`pisa/perception/`) uses the word for other things: an edge
+    # grade's support kinds (spec 3.5, `create_edge`'s output) and an observation clock's basis (spec 2's
+    # `times.clock.basis`); perception's own guards are its tests.
+    perception = root / "perception"
+    named = {
+        str(p.relative_to(root))
+        for p in root.rglob("*.py")
+        if not p.is_relative_to(perception) and re.search(r"\bbasis\b", p.read_text())
+    }
     assert named == BASIS_FILES
     for name, lines in BASIS_LINES.items():
         got = [ln.strip() for ln in (root / name).read_text().splitlines() if re.search(r"\bbasis\b", ln)]

@@ -1,0 +1,6 @@
+# Chat: a turn the owner typed in the signed app.
+source = { sense = "chat", records = ["turn"], proof = "device_signature", describe = "model", channels = ["chat"] }
+policy = { retention = "owner_statement", cloud = "allowed", people = "owner_only" }
+ids    = { subject = "/turn_id", thread = "/conversation", valid = "/said_at" }
+text   = { segments = "text.sentences", free_text = [] }
+map    = []

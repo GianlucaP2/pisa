@@ -456,6 +456,12 @@ echo '30 3 * * * root /usr/local/bin/pisa-backup' | sudo tee /etc/cron.d/pisa-ba
 
 The worker's own maintenance runs in the small hours as well; any time works for the backup.
 
+**Backups and erasure.** Pisa erases a file it stored (an attachment, a photo) by destroying the file's own key:
+the file, and any copy of it, can no longer be decrypted. A backup taken before the erasure still holds that
+key, encrypted under `PISA_SECRETS_KEY`, which opens it. So an erasure is complete only once every backup older
+than it has expired: with the `restic forget` policy above (7 daily, 5 weekly and 12 monthly snapshots), about a
+year. Shorten the policy if that is longer than you want.
+
 ### Restoring
 
 On a fresh install (section 1, with the same `PISA_SECRETS_KEY`; the roles exist once the database has started),

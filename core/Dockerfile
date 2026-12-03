@@ -34,6 +34,11 @@ RUN /app/.venv/bin/python -m pisa.connectors.voice_models /app/models/voice
 
 # a home directory: `pisa client` keeps its key in ~/.config/pisa
 RUN useradd --system --uid 10001 --create-home pisa
+# the perception store's encrypted copies (PISA_PERCEPTION_BLOBS): docker fills a new named volume from this
+# folder, so the volume starts as the runtime user's alone
+RUN mkdir -p /var/lib/pisa/perception \
+    && chown pisa:pisa /var/lib/pisa/perception \
+    && chmod 700 /var/lib/pisa/perception
 USER pisa
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000

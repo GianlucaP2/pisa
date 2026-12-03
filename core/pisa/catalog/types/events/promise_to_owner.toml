@@ -1,0 +1,17 @@
+# The event kind `promise_to_owner`: what the reader looks for, and who must have written it (`author`).
+act = "promise"
+author = "counterpart"
+guideline = "Someone other than the user commits to do something specific for the user later."
+
+[[examples]]
+lang = "es"
+text = "Te devuelvo el taladro el domingo."
+
+[[examples]]
+lang = "pt"
+text = "Mando-lhe o orçamento até sexta."
+
+[[examples]]
+lang = "en"
+text = "We'll be in touch."
+not = true

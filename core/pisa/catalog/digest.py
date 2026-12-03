@@ -15,6 +15,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from pisa.catalog.graph import GraphTypes
+
 # Field names whose lists are sets: their order is the author's, not the catalog's.
 _UNORDERED = frozenset(
     {
@@ -36,6 +38,12 @@ _UNORDERED = frozenset(
         "asserted",
         "origin",
         "joins",
+        "to",
+        "senses",
+        "cues",
+        "binds",
+        "required_roles",
+        "follows",
     }
 )
 _VERSION = "catalog-digest-1"
@@ -53,6 +61,10 @@ class Digest:
     tiers: str
     vocabulary: str
     locales: str
+    senses: str
+    retention: str
+    types: str  # node and edge types and event kinds
+    matters: str
     packages: Mapping[str, Mapping[str, str]]  # type -> package name -> digest
 
 
@@ -91,15 +103,43 @@ def compute_digest(
     tiers: BaseModel,
     vocabulary: BaseModel,
     locales: Mapping[str, BaseModel],
+    senses: Mapping[str, BaseModel],
+    retention: BaseModel,
+    graph: GraphTypes,
 ) -> Digest:
     packages: dict[str, dict[str, str]] = {}
     types: dict[str, str] = {}
-    for kind, group in (("playbooks", playbooks), ("sources", sources), ("skills", skills), ("tools", tools)):
+    for kind, group in (
+        ("playbooks", playbooks),
+        ("sources", sources),
+        ("skills", skills),
+        ("tools", tools),
+        ("senses", senses),
+        ("matters", graph.matters),
+    ):
         packages[kind] = {name: _hash(_dump(m)) for name, m in sorted(group.items())}
         types[kind] = _hash({"type": kind, "packages": packages[kind]})
     types["tiers"] = _hash({"type": "tiers", "value": _dump(tiers)})
     types["vocabulary"] = _hash({"type": "vocabulary", "value": _dump(vocabulary)})
     types["locales"] = _hash({"type": "locales", "value": {k: _dump(m) for k, m in locales.items()}})
+    types["retention"] = _hash({"type": "retention", "value": _dump(retention)})
+    types["types"] = _hash(
+        {
+            "type": "types",
+            "value": {
+                kind: {k: _dump(m) for k, m in group.items()}
+                for kind, group in (("nodes", graph.nodes), ("edges", graph.edges), ("events", graph.events))
+            },
+        }
+    )
+    types["parties"] = _hash(
+        {
+            "type": "parties",
+            "carrier_domains": sorted(graph.carrier_domains),
+            "carrier_roles": sorted(graph.carrier_roles),
+            "shared_providers": sorted(graph.shared_providers),
+        }
+    )
     return Digest(
         catalog=_hash({"version": _VERSION, "types": types}),
         playbooks=types["playbooks"],
@@ -109,5 +149,9 @@ def compute_digest(
         tiers=types["tiers"],
         vocabulary=types["vocabulary"],
         locales=types["locales"],
+        senses=types["senses"],
+        retention=types["retention"],
+        types=types["types"],
+        matters=types["matters"],
         packages={k: dict(v) for k, v in packages.items()},
     )

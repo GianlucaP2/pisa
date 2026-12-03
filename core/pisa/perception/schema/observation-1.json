@@ -1,0 +1,755 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:pisa:schema:observation:1",
+ "title": "Observation",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "specversion",
+  "id",
+  "source",
+  "type",
+  "subject",
+  "time",
+  "datacontenttype",
+  "dataschema",
+  "data"
+ ],
+ "properties": {
+  "specversion": {
+   "const": "1.0"
+  },
+  "id": {
+   "$ref": "#/$defs/digest"
+  },
+  "source": {
+   "type": "string",
+   "format": "uri-reference"
+  },
+  "type": {
+   "type": "string",
+   "pattern": "^pisa\\.obs\\.[a-z0-9_]+(\\.[a-z0-9_]+)+$"
+  },
+  "subject": {
+   "type": "string",
+   "minLength": 1
+  },
+  "time": {
+   "type": "string",
+   "format": "date-time"
+  },
+  "datacontenttype": {
+   "const": "application/json"
+  },
+  "dataschema": {
+   "const": "urn:pisa:schema:observation:1"
+  },
+  "data": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "sense",
+    "channel",
+    "account_class",
+    "ref",
+    "times",
+    "actor",
+    "trust",
+    "parts",
+    "segments",
+    "privacy",
+    "retention",
+    "adapter"
+   ],
+   "properties": {
+    "sense": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$"
+    },
+    "channel": {
+     "enum": [
+      "google_api",
+      "imap_owned",
+      "jmap_owned",
+      "apple_mail_local",
+      "takeout_import",
+      "ms_graph",
+      "ms_imap",
+      "chat",
+      "app_capture",
+      "calendar_eventkit",
+      "api"
+     ]
+    },
+    "account_class": {
+     "enum": [
+      "personal",
+      "work"
+     ]
+    },
+    "ref": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "revision"
+     ],
+     "properties": {
+      "revision": {
+       "type": "string"
+      },
+      "thread": {
+       "type": "string"
+      },
+      "parent": {
+       "type": "string"
+      },
+      "supersedes": {
+       "$ref": "#/$defs/digest"
+      },
+      "deleted": {
+       "type": "boolean"
+      }
+     }
+    },
+    "times": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "valid",
+      "captured"
+     ],
+     "properties": {
+      "valid": {
+       "$ref": "#/$defs/interval"
+      },
+      "captured": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "ingested": {
+       "type": "string",
+       "format": "date-time"
+      },
+      "clock": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "basis"
+       ],
+       "properties": {
+        "basis": {
+         "enum": [
+          "header",
+          "exif",
+          "device",
+          "handshake",
+          "source_api",
+          "server"
+         ]
+        },
+        "offset_ms": {
+         "type": "integer"
+        },
+        "uncertainty_ms": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      }
+     }
+    },
+    "actor": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "role"
+     ],
+     "properties": {
+      "role": {
+       "enum": [
+        "owner",
+        "counterpart",
+        "third_party",
+        "system",
+        "unknown"
+       ]
+      },
+      "ids": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "scheme",
+         "value"
+        ],
+        "properties": {
+         "scheme": {
+          "enum": [
+           "mailto",
+           "tel",
+           "domain",
+           "account",
+           "device",
+           "handle"
+          ]
+         },
+         "value": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "name": {
+       "type": "string"
+      }
+     }
+    },
+    "trust": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "proof"
+     ],
+     "properties": {
+      "proof": {
+       "enum": [
+        "device_signature",
+        "account_sent",
+        "wearer_gate",
+        "source_auth",
+        "none"
+       ]
+      },
+      "proof_ref": {
+       "type": "string"
+      },
+      "level": {
+       "enum": [
+        "owner_proven",
+        "owner_likely",
+        "known",
+        "outside",
+        "lookalike"
+       ]
+      }
+     }
+    },
+    "parts": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/part"
+     }
+    },
+    "segments": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/segment"
+     }
+    },
+    "descriptions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/description"
+     }
+    },
+    "privacy": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "people",
+      "cloud"
+     ],
+     "properties": {
+      "people": {
+       "enum": [
+        "none_possible",
+        "owner_only",
+        "others_removed"
+       ]
+      },
+      "filter": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "name",
+        "version",
+        "result"
+       ],
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "version": {
+         "type": "string"
+        },
+        "result": {
+         "enum": [
+          "clean",
+          "redacted"
+         ]
+        },
+        "regions": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      "origin_tags": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "cloud": {
+       "enum": [
+        "never",
+        "consent",
+        "codes_only",
+        "allowed"
+       ]
+      },
+      "consent_ref": {
+       "type": "string"
+      }
+     }
+    },
+    "retention": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "class"
+     ],
+     "properties": {
+      "class": {
+       "type": "string"
+      },
+      "until": {
+       "type": "string",
+       "format": "date-time"
+      }
+     }
+    },
+    "adapter": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "name",
+      "version"
+     ],
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "version": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    }
+   },
+   "allOf": [
+    {
+     "if": {
+      "properties": {
+       "sense": {
+        "pattern": "^(photo|video|audio)"
+       }
+      }
+     },
+     "then": {
+      "properties": {
+       "privacy": {
+        "required": [
+         "filter"
+        ],
+        "properties": {
+         "people": {
+          "enum": [
+           "owner_only",
+           "others_removed"
+          ]
+         }
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ "$defs": {
+  "digest": {
+   "type": "string",
+   "pattern": "^sha256:[a-f0-9]{64}$"
+  },
+  "interval": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "start"
+   ],
+   "properties": {
+    "start": {
+     "type": "string",
+     "format": "date-time"
+    },
+    "end": {
+     "type": "string",
+     "format": "date-time"
+    }
+   }
+  },
+  "blob": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "mediaType",
+    "digest",
+    "size"
+   ],
+   "properties": {
+    "mediaType": {
+     "type": "string"
+    },
+    "digest": {
+     "$ref": "#/$defs/digest"
+    },
+    "size": {
+     "type": "integer",
+     "minimum": 0
+    }
+   }
+  },
+  "generator": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "agent",
+    "name",
+    "version"
+   ],
+   "properties": {
+    "agent": {
+     "enum": [
+      "code",
+      "model",
+      "device",
+      "owner"
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "version": {
+     "type": "string"
+    },
+    "input": {
+     "$ref": "#/$defs/digest"
+    }
+   }
+  },
+  "part": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "role",
+    "fidelity"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^p[0-9]+$"
+    },
+    "role": {
+     "enum": [
+      "subject",
+      "header",
+      "body",
+      "attachment",
+      "inline",
+      "media",
+      "record",
+      "rendition"
+     ]
+    },
+    "blob": {
+     "$ref": "#/$defs/blob"
+    },
+    "text": {
+     "type": "string"
+    },
+    "json": {},
+    "media_type": {
+     "type": "string"
+    },
+    "fidelity": {
+     "enum": [
+      "source",
+      "rendition",
+      "decoded",
+      "reading"
+     ]
+    },
+    "derived_from": {
+     "type": "string"
+    },
+    "generated_by": {
+     "$ref": "#/$defs/generator"
+    },
+    "parent": {
+     "type": "string"
+    },
+    "source_part": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "lang": {
+     "type": "string"
+    }
+   },
+   "oneOf": [
+    {
+     "required": [
+      "blob"
+     ]
+    },
+    {
+     "required": [
+      "text"
+     ]
+    },
+    {
+     "required": [
+      "json"
+     ]
+    }
+   ]
+  },
+  "selector": {
+   "oneOf": [
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type",
+      "start",
+      "end"
+     ],
+     "properties": {
+      "type": {
+       "enum": [
+        "TextPositionSelector",
+        "DataPositionSelector"
+       ]
+      },
+      "start": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "end": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type",
+      "exact"
+     ],
+     "properties": {
+      "type": {
+       "const": "TextQuoteSelector"
+      },
+      "exact": {
+       "type": "string"
+      },
+      "prefix": {
+       "type": "string"
+      },
+      "suffix": {
+       "type": "string"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "type",
+      "conformsTo",
+      "value"
+     ],
+     "properties": {
+      "type": {
+       "const": "FragmentSelector"
+      },
+      "conformsTo": {
+       "enum": [
+        "http://www.w3.org/TR/media-frags/",
+        "http://tools.ietf.org/rfc/rfc3778",
+        "https://www.rfc-editor.org/rfc/rfc6901"
+       ]
+      },
+      "value": {
+       "type": "string"
+      },
+      "refinedBy": {
+       "$ref": "#/$defs/selector"
+      }
+     }
+    }
+   ]
+  },
+  "segment": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "part",
+    "kind",
+    "selector",
+    "author",
+    "origin",
+    "outside"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^s[0-9]+$"
+    },
+    "part": {
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "whole",
+      "block",
+      "sentence",
+      "turn",
+      "field",
+      "row",
+      "page",
+      "time_span",
+      "region",
+      "frame"
+     ]
+    },
+    "selector": {
+     "oneOf": [
+      {
+       "$ref": "#/$defs/selector"
+      },
+      {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "$ref": "#/$defs/selector"
+       }
+      }
+     ]
+    },
+    "author": {
+     "enum": [
+      "owner",
+      "counterpart",
+      "third_party",
+      "system",
+      "unknown"
+     ]
+    },
+    "origin": {
+     "enum": [
+      "new",
+      "quoted",
+      "forwarded",
+      "signature",
+      "boilerplate",
+      "scene",
+      "structured"
+     ]
+    },
+    "outside": {
+     "type": "boolean"
+    },
+    "lang": {
+     "type": "string"
+    }
+   }
+  },
+  "description": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "id",
+    "segment",
+    "kind",
+    "fidelity",
+    "generated_by"
+   ],
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^d[0-9]+$"
+    },
+    "segment": {
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "transcript",
+      "scene_text",
+      "decoded_code",
+      "caption",
+      "fields",
+      "label",
+      "c2pa"
+     ]
+    },
+    "text": {
+     "type": "string"
+    },
+    "json": {},
+    "lang": {
+     "type": "string"
+    },
+    "fidelity": {
+     "enum": [
+      "rendition",
+      "decoded",
+      "reading"
+     ]
+    },
+    "generated_by": {
+     "$ref": "#/$defs/generator"
+    },
+    "partial": {
+     "type": "boolean"
+    },
+    "score": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "align": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+       "type": "number"
+      }
+     }
+    }
+   }
+  }
+ }
+}

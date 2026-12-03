@@ -1,0 +1,9 @@
+# Answer: the user's reply to a question, or a correction, tapped in the signed app (spec 4.4's owner tools row,
+# M6). The record holds codes and ids only: the question or the corrected rows, the reply or the correction's
+# kind. It is the user's own statement (`owner_statement`), and the only way a grade becomes `confirmed` by
+# the owner: code writes it first, then the `owner` supports that rest on it.
+source = { sense = "answer", records = ["answer", "correction"], proof = "device_signature", describe = "code", channels = ["app_capture"] }
+policy = { retention = "owner_statement", cloud = "codes_only", people = "owner_only" }
+ids    = { subject = "/answer_id", valid = "/said_at" }
+text   = { segments = "json.fields", free_text = [] }
+map    = []

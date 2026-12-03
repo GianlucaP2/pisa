@@ -1,0 +1,6 @@
+# Video: a glasses clip. Same rules as a photo, with time spans.
+source = { sense = "video", records = ["clip"], proof = "device_signature", describe = "edge", channels = ["app_capture"] }
+policy = { retention = "media_short", cloud = "never", people = "others_removed", filter = "required" }
+ids    = { subject = "/capture_id", valid = "/started" }
+text   = { segments = "media.whole", free_text = [] }
+map    = []

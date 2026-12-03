@@ -38,6 +38,12 @@ SLOT_CATEGORIES: dict[str, tuple[str, ...]] = {
     "attend.decide": ("calendar", "mail", "places", "people"),
     "learn.answer": ("documents",),
 }  # fmt: skip
+# perception's second reading of each new mail (design 4.4): the slot has no default model, and a model on it
+# is a
+# processor the user has not allowed yet, so a fresh consent names it (`covers`). The candidate cards the call
+# carries (facets copied from earlier mail) are people's names, addresses and reference numbers.
+PERCEPTION_SLOT = "perception.extract"
+SLOT_CATEGORIES[PERCEPTION_SLOT] = ("mail", "people")
 # natural mode's talker (Gemini Live, Grok Voice): the user's voice itself, plus whatever the conversation's
 # model may be sent (today's conversation, where they are and the plan's next item in its instructions, and
 # every answer Pisa's brain gives it to say)
@@ -65,9 +71,55 @@ SLOT_FEATURES: dict[str, tuple[str, ...]] = {
     "memory.embed": ("profile",),
     "understand.confirm": ("conversation",),
     "attend.decide": ("guardian",),
+    PERCEPTION_SLOT: ("perception",),
     "conversation.talker": ("conversation",),
     "conversation.voice": ("conversation",),
 }
+
+
+# the slot's name and description as Settings → AI models and the consent list show them (approved verbatim)
+SLOT_TEXT: dict[str, dict[str, dict[str, str]]] = {
+    PERCEPTION_SLOT: {
+        "name": {"en": "Second reading of mail", "it": "Seconda lettura della posta"},
+        "description": {
+            "en": "Reads each new mail a second time to follow what is still open (orders, deliveries, "
+            "refunds, appointments) and to prepare pisa's questions. It never acts and never sends anything.",
+            "it": "Legge ogni nuova mail una seconda volta per seguire ciò che è ancora in sospeso (ordini, "
+            "consegne, rimborsi, appuntamenti) e per preparare le domande di pisa. Non agisce mai e non "
+            "invia mai nulla.",
+        },
+        # how a sentence names the feature ("... needs a model"), inside a sentence in either language
+        "phrase": {"en": "the second reading of your mail", "it": "la seconda lettura della tua posta"},
+    },
+}
+# the one line of the consent sheet and of `pisa consent`, when the slot has a model (approved verbatim)
+SECOND_READING: dict[str, str] = {
+    "en": "New: your mail is read twice. The second reading goes to {provider} ({model}): each new "
+    "mail's text and the names, addresses and reference numbers pisa already holds about the same "
+    "matter.",
+    "it": "Novità: la tua posta viene letta due volte. La seconda lettura va a {provider} ({model}): il "
+    "testo di ogni nuova mail e i nomi, gli indirizzi e i numeri di riferimento che pisa ha già sullo "
+    "stesso argomento.",
+}
+
+
+_AND = {"en": "and", "it": "e"}
+
+
+def second_reading(processors: list[dict[str, Any]], lang: str = "en") -> str | None:
+    """The second reading's line (in `lang`) when the disclosure holds the slot's entry, else None. Every
+    processor on the slot is named, the fallback model included (each is a party that may receive the mail):
+    "A (m1)", "A (m1) and B (m2)", "A (m1), B (m2) and C (m3)"."""
+    named = [
+        f"{(e.get('provider') or {}).get('name', '')} ({e.get('model', '')})"
+        for e in processors
+        if e.get("slot") == PERCEPTION_SLOT
+    ]
+    if not named:
+        return None
+    and_ = locale.pick(_AND, lang)
+    who = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} {and_} {named[-1]}"
+    return locale.pick(SECOND_READING, lang).replace("{provider} ({model})", who)
 
 
 def processor(slot: str, provider_id: str, name: str, kind: str, model: str) -> dict[str, Any]:

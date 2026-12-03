@@ -1,0 +1,4 @@
+# The event kind `reference_replaced`: what the reader looks for, and who must have written it (`author`).
+act = "inform"
+author = "any"
+guideline = "A reference the matter is known by (an order, booking or tracking number) is replaced by a new one."

@@ -1,0 +1,17 @@
+# The event kind `delivered`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "The parcel reached its addressee, a neighbour, a locker or a pickup point. An expected day is not a delivery."
+
+[[examples]]
+lang = "it"
+text = "Il pacco è stato consegnato al punto di ritiro."
+
+[[examples]]
+lang = "pt"
+text = "Entregue hoje às 10h42, assinado na receção."
+
+[[examples]]
+lang = "en"
+text = "Arriving Thursday between 9 and 1."
+not = true

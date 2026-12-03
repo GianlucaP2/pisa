@@ -1,0 +1,28 @@
+# The generic matter: something asked, promised or offered between the user and one counterpart, found through
+# its thread. It never opens beside another matter (`fallback`), and the same author writing again proves
+# nothing new (`corroboration`). Its eleven rules are those of `playbooks/matter.toml`. `waiting_on` is the
+# person or organisation the user waits on once they answered or asked (`who_owes`). Every open state awaits the
+# next step the other side or the user owes; `passive` lists the events the matter takes in that move nothing.
+matter = { kind = "matter", node = "matter.matter", identity = "thread", stakes = "normal", fallback = true, corroboration = "other_author" }
+state  = { all = ["requested", "promised", "answered", "awaiting", "offered", "resolved", "dropped"], terminal = { resolved = "done", dropped = "cancelled" }, waiting = { answered = "waiting_on", awaiting = "waiting_on" } }
+roles  = { counterpart = "org|person", waiting_on = "person|org" }
+rules  = [ { event = "request_to_owner", from = ["@new", "requested", "promised", "answered", "awaiting", "offered"], to = "requested", actor = "other" },
+           { event = "owner_promise", from = ["@new", "requested", "offered"], to = "promised", actor = "owner" },
+           { event = "owner_replied", from = ["requested", "promised"], to = "answered", actor = "owner" },
+           { event = "acknowledged", from = ["answered"], to = "resolved", actor = "other" },
+           { event = "acknowledged", from = ["requested", "promised", "answered", "awaiting", "offered"], to = "resolved", actor = "owner", guard = "owner_report" },
+           { event = "owner_request", from = ["@new", "answered", "awaiting"], to = "awaiting", actor = "owner" },
+           { event = "promise_to_owner", from = ["@new", "answered", "awaiting"], to = "awaiting", actor = "other" },
+           { event = "offer_to_owner", from = ["@new"], to = "offered", actor = "other" },
+           { event = "owner_offer", from = ["@new"], to = "awaiting", actor = "owner" },
+           { event = "done_for_owner", from = ["awaiting"], to = "resolved", actor = "other" },
+           { event = "declined", from = ["requested", "promised", "answered", "awaiting", "offered"], to = "dropped" } ]
+expect = [ { in = "awaiting", event = "done_for_owner", by = "counterpart", window = "stated|P1D/P10D", senses = ["mail", "chat", "voice"], cues = ["counterpart.name"], on_miss = "ask", after_no = { window = "P1D/P3D", on_miss = "remind" } },
+           { in = "requested", event = "owner_replied", by = "owner", window = "stated|P0D/P5D", senses = ["mail", "chat", "voice"], cues = ["counterpart.name"], on_miss = "remind" },
+           { in = "requested", event = "owner_promise", by = "owner", window = "P0D/P2D", senses = ["mail", "chat", "voice"], cues = ["counterpart.name"], on_miss = "ignore" },
+           { in = "promised", event = "owner_replied", by = "owner", window = "stated|P0D/P5D", senses = ["mail", "chat", "voice"], cues = ["counterpart.name"], on_miss = "ignore" },
+           { in = "answered", event = "acknowledged", by = "counterpart", window = "P0D/P3D", senses = ["mail", "chat", "voice"], cues = ["counterpart.name"], on_miss = "ignore" },
+           { in = "answered", event = "owner_request", by = "owner", window = "P0D/P2D", senses = ["mail", "chat", "voice"], cues = ["counterpart.name"], on_miss = "ignore" },
+           { in = "awaiting", event = "promise_to_owner", by = "counterpart", window = "P0D/P3D", senses = ["mail", "chat", "voice"], cues = ["counterpart.name"], on_miss = "ignore" },
+           { in = "offered", event = "declined", by = "owner", window = "P0D/P5D", senses = ["mail", "chat", "voice"], cues = ["counterpart.name"], on_miss = "ignore" } ]
+passive = ["waiting_note", "schedule_question"]

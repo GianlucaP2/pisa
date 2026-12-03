@@ -1,0 +1,9 @@
+# A courier's tracking feed: the field map makes the event with no model call; the free-text note stays tainted.
+source = { sense = "api.courier", records = ["tracking"], proof = "source_auth", describe = "code", channels = ["api"] }
+policy = { retention = "structured_matter", cloud = "allowed", people = "none_possible" }
+ids    = { subject = "/tracking_number", revision = "/revision", valid = "/status_time" }
+text   = { segments = "json.fields", free_text = ["/note"] }
+map = [
+  { when = { "/status" = "delivered" }, event = "delivered", facets = [{ name = "place", pointer = "/place" }] },
+  { when = { "/status" = "in_transit" }, event = "shipped", facets = [] },
+  { pointer = "/tracking_number", facet = "tracking_number", strength = "key" } ]

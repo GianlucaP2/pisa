@@ -72,6 +72,14 @@ RestOnlyErrorCode = Literal[
     # contract 2.8: revoking this device would remove the last key at or above `presence` while the minimum
     # asks more than a device key
     "last_strong_key",
+    # contract 2.9 (perception): a question answered under another answer id, or one that expired; the opt-in
+    # is off; the server has no folder for pisa's copies of attachments; the lock the answer needs was not
+    # free in five seconds (503, nothing was done)
+    "question_decided",
+    "question_expired",
+    "perception_off",
+    "perception_blob_root_missing",
+    "try_again",
 ]
 ErrorCode = ProtocolErrorCode | RestOnlyErrorCode
 
@@ -130,6 +138,11 @@ _HTTP_STATUS: dict[str, int] = {
     "policy_changed": 409,
     "policy_pending": 409,
     "last_strong_key": 409,
+    "question_decided": 409,
+    "question_expired": 410,
+    "perception_off": 404,
+    "perception_blob_root_missing": 409,
+    "try_again": 503,
 }
 
 # Contract 2's approval resume (`POST /v1/approvals/{id}/resume`, protocol/v2/openapi-v2-delta.json) answers a
@@ -139,7 +152,7 @@ RESUME_REFUSAL_STATUS: dict[str, int] = {
     code: _HTTP_STATUS[code] for code in ("not_found", "approval_decided", "approval_changed")
 } | {"approval_expired": 410, "biometric_required": 401}
 
-_RETRYABLE = frozenset({"provider_error", "rate_limited", "internal", "place_provider_error"})
+_RETRYABLE = frozenset({"provider_error", "rate_limited", "internal", "place_provider_error", "try_again"})
 
 
 class PisaError(Exception):

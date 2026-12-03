@@ -1,0 +1,4 @@
+# The event kind `waiting_note`: what the reader looks for, and who must have written it (`author`).
+act = "inform"
+author = "any"
+guideline = "Someone says the matter is still in progress or that they are waiting, and nothing has happened yet. It moves nothing."

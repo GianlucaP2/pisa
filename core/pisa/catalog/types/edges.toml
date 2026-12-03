@@ -1,0 +1,16 @@
+# The edge types of the graph. `from` and `to` name node classes (entity, event, matter), node types, or `*`.
+# `label`: "role" (a role of the matter's playbook, required) or "free" (the maker's words, at most 40 letters,
+# digits and spaces, required); absent, an edge carries no label. `acts`: the replay reads it. `proposal`: only
+# a merge proposal makes it, never a plain create. `same_type` / `same_class`: both ends have one type / class.
+part_of     = { from = ["event"], to = ["matter"], acts = true }                    # the only edge the replay reads
+role        = { from = ["matter"], to = ["entity"], label = "role" }                # seller, item, carrier, venue, ...: a role of the matter's playbook
+involves    = { from = ["event"], to = ["entity"] }
+same_as     = { from = ["entity"], to = ["entity"], proposal = true, symmetric = true, same_type = true }
+instance_of = { from = ["thing"], to = ["product"] }
+contains    = { from = ["order", "parcel"], to = ["product", "thing", "parcel"] }
+documents   = { from = ["document"], to = ["event", "entity", "matter"] }
+located_at  = { from = ["event", "entity"], to = ["place"] }
+restates    = { from = ["event"], to = ["event"] }
+replaces    = { from = ["event", "entity"], to = ["event", "entity"], same_class = true }
+follows     = { from = ["matter"], to = ["matter"] }                                # a refund follows a purchase
+related_to  = { from = ["*"], to = ["*"], label = "free", acts = false }            # the model's open-ended link: never moves a state

@@ -1,0 +1,18 @@
+# Which standard check a key facet's value must pass, by facet name (and issuer, where one matters).
+# The validators are code, by name, in pisa/perception/tools/keys.py; this file only says where each applies.
+# A key facet with no rule here has no standard check: its value is structurally checked only, and the
+# store holds it at most `soft` until another read agrees. Digest: its own (KeyRules.digest), not the
+# catalog's.
+#
+# A rule: `facet` (required), `validator` (required), `issuer` (optional: the rule applies to that issuer
+# only; a rule without one applies to every issuer, and an issuer's own rule wins).
+#
+# There is no rule for a tracking number: the carrier's check digit is not confirmed here (see keys.py).
+
+[[rule]]
+facet = "gtin"
+validator = "gs1"
+
+[[rule]]
+facet = "iban"
+validator = "iban"

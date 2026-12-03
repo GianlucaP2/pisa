@@ -44,6 +44,9 @@ VOICE_RATE = 7_112
 ATTEND = 7_113
 # one trip reader at a time (two would split one journey into two trips).
 TRIPS = 7_164
+# perception's write transactions (an item's store, the hour, the night, an answer, an erase, the retention's
+# expiry) take it with `pg_advisory_xact_lock`, so they never interleave (design 1.6 named 7_104: BRIEFING).
+PERCEPTION = 7_114
 
 # --- two-key classes: (class, hashtext(name)) ---------------------------------------------------------------
 # the worker's jobs: one run of a job at a time, across minutes and processes (name: the job)

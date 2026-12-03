@@ -1,0 +1,118 @@
+# The calibrator's prior (pisa/perception/calibrator.py, T6.1): per edge shape (sense, route, grade), how
+# many edges of a train pack of synthetic lives gold holds (yes) and does not hold (no). Read only to order
+# questions: it never changes a grade (A-9). Written by the fitting tool; not edited by hand.
+# `mean` (the question manager's read) and `lb` (the Beta lower bound at `quantile`) are the
+# shape's own, for reading; the product recomputes both, pooled where a shape is thin.
+# Fitted on the train pack m1-robust-20: 506 edges.
+format = "calibration-1"
+min_sample = 20
+quantile = 0.05
+prior = { yes = 1, no = 1 }
+
+[[shape]]
+sense = "api.courier"
+route = "code"
+grade = "hypothesis"
+yes = 8
+no = 0
+mean = 0.9000
+lb = 0.7169
+
+[[shape]]
+sense = "api.courier"
+route = "uid"
+grade = "corroborated"
+yes = 4
+no = 2
+mean = 0.6250
+lb = 0.3413
+
+[[shape]]
+sense = "calendar"
+route = "code"
+grade = "hypothesis"
+yes = 5
+no = 1
+mean = 0.7500
+lb = 0.4793
+
+[[shape]]
+sense = "calendar"
+route = "uid"
+grade = "corroborated"
+yes = 6
+no = 12
+mean = 0.3500
+lb = 0.1875
+
+[[shape]]
+sense = "chat"
+route = "model"
+grade = "hypothesis"
+yes = 108
+no = 0
+mean = 0.9909
+lb = 0.9729
+
+[[shape]]
+sense = "chat"
+route = "same_event"
+grade = "corroborated"
+yes = 1
+no = 0
+mean = 0.6667
+lb = 0.2236
+
+[[shape]]
+sense = "mail"
+route = "merge"
+grade = "hypothesis"
+yes = 0
+no = 1
+mean = 0.3333
+lb = 0.0253
+
+[[shape]]
+sense = "mail"
+route = "model"
+grade = "hypothesis"
+yes = 170
+no = 6
+mean = 0.9607
+lb = 0.9342
+
+[[shape]]
+sense = "mail"
+route = "parent"
+grade = "corroborated"
+yes = 49
+no = 0
+mean = 0.9804
+lb = 0.9418
+
+[[shape]]
+sense = "mail"
+route = "same_event"
+grade = "corroborated"
+yes = 1
+no = 0
+mean = 0.6667
+lb = 0.2236
+
+[[shape]]
+sense = "photo"
+route = "model"
+grade = "hypothesis"
+yes = 14
+no = 0
+mean = 0.9375
+lb = 0.8190
+
+[[shape]]
+sense = "voice"
+route = "model"
+grade = "hypothesis"
+yes = 118
+no = 0
+mean = 0.9917
+lb = 0.9751

@@ -1,0 +1,21 @@
+# The event kind `request_to_owner`: what the reader looks for, and who must have written it (`author`).
+act = "request"
+author = "counterpart"
+guideline = "Someone other than the user asks the user for something: an answer, a document, a payment, a choice, an action. Indirect wording counts. Thanks, \"I'll wait for it\", or a general \"contact us any time\" asks nothing."
+
+[[examples]]
+lang = "it"
+text = "Ci manca ancora la copia del documento d'identità."
+
+[[examples]]
+lang = "fr"
+text = "Pourriez-vous nous indiquer la pointure souhaitée ?"
+
+[[examples]]
+lang = "en"
+text = "kindly settle the balance before the 20th"
+
+[[examples]]
+lang = "es"
+text = "Perfecto, quedo a la espera."
+not = true

@@ -1,0 +1,44 @@
+# Retention classes: how long what an observation holds is kept. `raw` is the blobs and `part.body` text;
+# `derived` is quotes, descriptions and stored model outputs. Expiry nulls the content and keeps rows, selectors
+# and hashes. An observation names a class; its `retention.until` may only shorten it.
+# Spans: { days = N } | { matter_life_plus_days = N } (while a matter it supports is open, then N days) |
+# { until_erased = true } | { owner_setting = true } (the owner's own message-retention setting) |
+# { as_class = "<class>" } (kept as that class keeps the same layer; that class's span is a period).
+#
+# A channel may give a sense's observations another class than the sense's own (data from one channel can
+# follow rules the others do not). The shape, none declared today (one table per channel; sense -> class):
+#   [channels.google_api.classes]
+#   mail = "<a class below>"
+# The class is set on every observation of that sense that arrives through that channel, and `validate`
+# refuses any other. A channel and a sense named here must exist and the sense must allow the channel.
+
+[classes.media_short]
+raw = { days = 7 }
+derived = { days = 30 }
+used_by = ["glasses photo and video; a confirmed crop is kept as an exemplar only on the owner's yes"]
+
+[classes.audio_short]
+raw = { days = 7 }
+derived = { as_class = "owner_statement" }
+used_by = ["voice notes: the audio is short-lived, its transcript is the owner's own statement; ambient audio is out of scope"]
+
+[classes.text_30d]
+raw = { days = 30 }
+derived = { days = 30 }
+used_by = ["mail, attachments, documents"]
+
+[classes.structured_matter]
+raw = { matter_life_plus_days = 30 }
+derived = { matter_life_plus_days = 30 }
+used_by = ["calendar rows, API records"]
+
+[classes.owner_statement]
+raw = { owner_setting = true }
+derived = { until_erased = true }
+used_by = ["chat turns, answers, corrections"]
+
+[classes.owner_confirmed]
+raw = { until_erased = true }
+derived = { until_erased = true }
+used_by = ["owner-confirmed facts, and the hard keys of open matters"]
+graph_only = true

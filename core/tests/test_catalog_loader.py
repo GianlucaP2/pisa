@@ -535,7 +535,7 @@ def test_the_error_never_carries_the_text_of_a_file(world: Path) -> None:
 
 def test_a_catalog_with_no_playbooks_has_no_fallback_to_require(tmp_path: Path) -> None:
     # the rule "exactly one fallback" applies once there is a playbook to apply it to
-    for name in ("vocabulary.toml", "tiers.toml"):
+    for name in ("vocabulary.toml", "tiers.toml", "retention.toml"):
         shutil.copy(BUILTIN_ROOT / name, tmp_path / name)
     shutil.copytree(BUILTIN_ROOT / "locales", tmp_path / "locales")
     cat = load([tmp_path])

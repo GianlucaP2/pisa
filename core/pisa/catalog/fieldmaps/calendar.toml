@@ -1,0 +1,28 @@
+# Calendar: one JSCalendar event per revision to a plan, by code, with no model call (spec 2.3 c, 4.4).
+# Every pointer names a field segment of the event; nothing here reads words (the title and the place are
+# outside text, cited as where a party is named, never parsed). `revision` reads the observation's own
+# structure: "first" (no earlier revision superseded), "later" (one superseded), "deleted" (a tombstone:
+# the event's status is cancelled). The fields are those of api.courier.toml.
+# The booking is created but bound by no role yet: binding it (the matter's required role) comes with a
+# later version of this map. An appointment's `when` is its `/start` (a wall time in the record's
+# `timeZone`); a cancellation names no time of its own.
+# joins: a row the search places in no matter, inside the window of a purchase that awaits a delivery slot
+#        from this sense, and naming one of that purchase's parties (a role entity's name stands whole in the
+#        title, or the purchase's own mail, the user's or its anchored party's, states most of the title as
+#        one run), is the slot of that purchase, not an appointment (tools/fieldmap.py). A later revision of it
+#        is the slot moved. A row inside the window of an appointment that awaits its calendar row (booked by
+#        mail), naming its venue, is that appointment's row, with this map's own events.
+sense = "calendar"
+matter = { kind = "appointment", evidence = "/start" }
+entities = [
+  { role = "venue", type = "org", evidence = "/title", same = "subject" },
+  { type = "booking", evidence = "/start", same = "subject" } ]
+events = [
+  { revision = "deleted", event = "cancelled", relation = "advances", evidence = "/start" },
+  { revision = "first", event = "appointment", relation = "opens", evidence = "/start", when = "/start" },
+  { revision = "later", event = "appointment", relation = "advances", evidence = "/start", when = "/start" } ]
+joins = [
+  { kind = "purchase", party = "name", events = [
+    { revision = "first", event = "delivery_slot_set", relation = "advances", evidence = "/start" },
+    { revision = "later", event = "delivery_slot_moved", relation = "replaces", evidence = "/start" } ] },
+  { kind = "appointment", party = "name" } ]

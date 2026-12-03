@@ -21,7 +21,9 @@ from zoneinfo import ZoneInfo
 
 from pisa.domain import errands
 
-Family = Literal["messages", "places", "mail", "money", "records", "memory", "health", "voice", "learn"]
+Family = Literal[
+    "messages", "places", "mail", "money", "records", "memory", "health", "voice", "learn", "perception"
+]
 FAMILY_NAMES: tuple[Family, ...] = get_args(Family)
 Kind = Literal["at", "day"]
 AT: Kind = "at"
@@ -54,6 +56,21 @@ class Part:
     # a clause on the rows the part takes, beside "older" (`m` the table): a table several families own by a
     # column (`source_item` by its source, `assertion` by who said it)
     where: LiteralString = ""
+
+
+@dataclass(frozen=True)
+class Provenance:
+    """A part that names a provenance erase instead of a table delete: perception's observations of these
+    senses (None: every sense) captured before the cutoff, and everything that rests on them alone
+    (`perception.store.erase`; the service runs it in batches). `journal`: when the cutoff is "everything up
+    to now", the journal (ids, codes, hashes: never text) goes too; a by-age erase leaves it."""
+
+    senses: tuple[str, ...] | None
+    older: Literal["t_captured"] = "t_captured"
+    journal: bool = False
+    kind: Kind = AT
+    guard: timedelta | None = None
+    month: bool = False
 
 
 FAMILIES: dict[Family, tuple[Part, ...]] = {
@@ -204,6 +221,9 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
         Part("voice_profiles", VOICE_SINCE),
         Part("voice_consents", VOICE_SINCE),
     ),
+    # what perception worked out from their mail (D12 (c)): no table part; its parts are in `PROVENANCE`. The
+    # product's own copy of their mail, `email_messages`, is the mail family's.
+    "perception": (),
     # their sources (their segments and chunks cascade) and the answers Pisa gave from them
     "learn": (
         Part("learn_sources", "m.created_at < %s"),
@@ -213,6 +233,20 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
     ),
 }
 
+
+# the parts that erase through perception's eraser (D12 (c)): the mail family takes perception's copy of their
+# mail and what rests on it alone; the perception family takes everything perception holds
+PROVENANCE: dict[Family, tuple[Provenance, ...]] = {
+    "mail": (Provenance(("mail",)),),
+    "perception": (Provenance(None, journal=True),),
+}
+# the family's name where the app shows one the server adds (the others are the app's own)
+UI_NAMES: dict[Family, dict[str, str]] = {
+    "perception": {
+        "en": "What pisa worked out from your mail",
+        "it": "Ciò che pisa ha ricavato dalla tua posta",
+    },
+}
 
 ASKED = timedelta(microseconds=1)  # "older than" the moment they asked takes a row of that instant too
 
@@ -227,7 +261,7 @@ def month_start(now: datetime, tz: str) -> datetime:
     return datetime.combine(local.date().replace(day=1), time.min, ZoneInfo(tz)).astimezone(UTC)
 
 
-def at(part: Part, before: date, tz: str, now: datetime) -> date | datetime:
+def at(part: Part | Provenance, before: date, tz: str, now: datetime) -> date | datetime:
     """The part's cutoff: the date itself (`DAY`), else its first instant in their zone, never newer than the
     moment they asked (`before` tomorrow: everything up to now, a row of that very instant too) nor than the
     part's guard allows (now - guard; the month's start for the spend caps)."""

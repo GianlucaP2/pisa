@@ -1,0 +1,18 @@
+# The sale matter: the user sold something and ships it. `marketplace` is the platform the sale went through.
+# A sold item is this thing, or the product when no single thing is named.
+# A refused delivery (`delivery_refused`) moves nothing by itself: the parcel stays with the courier until it
+# comes back (`returned`). `passive` lists the events the sale takes in that move nothing.
+matter = { kind = "sale", node = "matter.sale", identity = "key", stakes = "money", required_roles = ["order"] }
+state  = { all = ["sold", "label", "handed_to_courier", "delivered", "cancelled", "returned"], terminal = { delivered = "done", cancelled = "cancelled", returned = "done" }, waiting = { handed_to_courier = "carrier" } }
+roles  = { buyer = "person", order = "order", item = "thing|product", carrier = "org", parcel = "parcel", marketplace = "org" }
+rules  = [ { event = "order_placed", from = ["@new"], to = "sold", debtor = "owner", binds = ["order", "buyer", "item"] }, { event = "label_created", from = ["sold"], to = "label", binds = ["parcel", "carrier"] },
+           { event = "picked_up", from = ["sold", "label"], to = "handed_to_courier" }, { event = "shipped", from = ["sold", "label"], to = "handed_to_courier" },
+           { event = "delivered", from = ["sold", "label", "handed_to_courier"], to = "delivered" }, { event = "cancelled", from = ["sold", "label", "handed_to_courier"], to = "cancelled" },
+           { event = "returned", from = ["handed_to_courier", "delivered"], to = "returned", reopens = true } ]
+expect = [ { in = "sold", event = "label_created", by = "owner", window = "stated|P0D/P1D", senses = ["mail", "document"], cues = ["order.order_number"], on_miss = "remind" },
+           { in = "handed_to_courier", event = "delivered", by = "carrier", window = "P1D/P6D", senses = ["mail", "api.courier"], cues = ["parcel.tracking_number"], on_miss = "ask", after_no = { window = "P1D/P3D", on_miss = "remind" } },
+           { in = "delivered", event = "payout_received", by = "buyer", window = "P0D/P5D", senses = ["mail", "api.bank"], cues = ["order.amount"], on_miss = "ignore", moves_state = false },
+           { in = "sold", event = "cancelled", by = "buyer", window = "P0D/P3D", senses = ["mail", "chat"], cues = ["order.order_number"], on_miss = "ignore" },
+           { in = "label", event = "shipped", by = "owner", window = "stated|P0D/P3D", senses = ["chat", "voice", "mail", "photo", "api.courier"], cues = ["order.order_number", "parcel.tracking_number"], on_miss = "remind" },
+           { in = "handed_to_courier", event = "delivery_refused|returned", by = "buyer", window = "P1D/P14D", senses = ["mail", "api.courier"], cues = ["parcel.tracking_number"], on_miss = "ignore" } ]
+passive = ["user_reports_sale", "ship_request", "delivery_refused", "payout_received", "waiting_note", "schedule_question"]

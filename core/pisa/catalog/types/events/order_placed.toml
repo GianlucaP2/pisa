@@ -1,0 +1,17 @@
+# The event kind `order_placed`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "An order now exists: a buyer bought what the user sells, or a shop confirms what the user ordered. A basket, a quote, an offer or a payment reminder is not an order."
+
+[[examples]]
+lang = "fr"
+text = "Bonne nouvelle : votre annonce a trouvé preneur, la commande est enregistrée."
+
+[[examples]]
+lang = "en"
+text = "Thanks for your purchase, we're getting order K-20418 ready."
+
+[[examples]]
+lang = "es"
+text = "Tienes artículos esperando en tu cesta."
+not = true

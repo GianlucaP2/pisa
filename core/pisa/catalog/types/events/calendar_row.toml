@@ -1,0 +1,4 @@
+# The event kind `calendar_row`: what the reader looks for, and who must have written it (`author`).
+act = "inform"
+author = "any"
+guideline = "The user's calendar holds an entry for the appointment."

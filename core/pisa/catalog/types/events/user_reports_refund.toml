@@ -1,0 +1,4 @@
+# The event kind `user_reports_refund`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "owner"
+guideline = "The user says they asked for a refund, or tells how a refund request stands."

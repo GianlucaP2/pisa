@@ -167,6 +167,7 @@ def test_slots_list_and_compatibility(client, auth, db, secrets_key) -> None:  #
     assert [s["id"] for s in slots] == [
         "chat.conversation", "conversation.reflex", "intake.triage", "intake.extract", "briefing.compose",
         "places.research", "memory.embed", "understand.confirm", "attend.decide", "learn.answer",
+            "perception.extract",
     ]  # fmt: skip
     chat = slots[0]
     assert chat["needs"] == ["tools"] and chat["model"] == "openai:gpt-6-luna" and chat["fallback"] is None

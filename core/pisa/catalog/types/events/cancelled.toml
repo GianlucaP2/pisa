@@ -1,0 +1,17 @@
+# The event kind `cancelled`: what the reader looks for, and who must have written it (`author`).
+act = "refuse_or_cancel"
+author = "any"
+guideline = "The order, sale, booking or appointment is called off, by either side. A right to cancel is not a cancellation."
+
+[[examples]]
+lang = "pt"
+text = "A sua reserva foi cancelada a seu pedido."
+
+[[examples]]
+lang = "en"
+text = "We've had to call off Tuesday's visit."
+
+[[examples]]
+lang = "fr"
+text = "Vous pouvez annuler sans frais jusqu'à la veille."
+not = true

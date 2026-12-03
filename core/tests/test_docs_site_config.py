@@ -1,11 +1,11 @@
-"""docs-site/configuration.md lists exactly the variables the code reads: every `Settings` field in its
-first table, every other PISA_ variable the code reads from the environment in its second. Pure: reads files
-only."""
+"""docs-site/configuration.md lists exactly the variables the code reads: every `Settings` and
+`PerceptionSettings` field in its first table, every other PISA_ variable the code reads from the environment
+in its second. Pure: reads files only."""
 
 import re
 from pathlib import Path
 
-from pisa.settings import Settings
+from pisa.settings import PerceptionSettings, Settings
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "docs-site" / "configuration.md"
@@ -28,7 +28,7 @@ def _tables() -> list[set[str]]:
 
 
 def test_the_settings_table_is_the_settings_class() -> None:
-    fields = {f"PISA_{name.upper()}" for name in Settings.model_fields}
+    fields = {f"PISA_{name.upper()}" for name in (*Settings.model_fields, *PerceptionSettings.model_fields)}
     assert _tables()[0] == fields
 
 

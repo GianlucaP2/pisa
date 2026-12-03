@@ -2283,7 +2283,10 @@
                   "google_saved_approval",
                   "ai_slot",
                   "signing_policy",
-                  "signing_policy_cancel"
+                  "signing_policy_cancel",
+                  "perception_on",
+                  "perception_off",
+                  "perception_answer"
                 ],
                 "type": "string"
               },
@@ -5297,7 +5300,7 @@
             "type": "string"
           },
           "family": {
-            "description": "messages: conversations; places: GPS points, visits, stays, place notes, residency, trips; mail: Pisa's copies of their email and its logs; money: the records; records: Pisa's records about them; memory: Pisa's memory (episodes, hunches, nights); learn: Pisa Learn's sources and its answers from them",
+            "description": "messages: conversations; places: GPS points, visits, stays, place notes, residency, trips; mail: Pisa's copies of their email and its logs; money: the records; records: Pisa's records about them; memory: Pisa's memory (episodes, hunches, nights); learn: Pisa Learn's sources and its answers from them; perception: what pisa worked out from your mail",
             "enum": [
               "messages",
               "places",
@@ -5307,7 +5310,8 @@
               "memory",
               "health",
               "voice",
-              "learn"
+              "learn",
+              "perception"
             ],
             "title": "Family",
             "type": "string"
@@ -5387,7 +5391,8 @@
               "memory",
               "health",
               "voice",
-              "learn"
+              "learn",
+              "perception"
             ],
             "title": "Family",
             "type": "string"
@@ -5488,7 +5493,8 @@
               "memory",
               "health",
               "voice",
-              "learn"
+              "learn",
+              "perception"
             ],
             "title": "Family",
             "type": "string"
@@ -5586,7 +5592,12 @@
                   "signature_kind_required",
                   "policy_changed",
                   "policy_pending",
-                  "last_strong_key"
+                  "last_strong_key",
+                  "question_decided",
+                  "question_expired",
+                  "perception_off",
+                  "perception_blob_root_missing",
+                  "try_again"
                 ],
                 "type": "string"
               }
@@ -9701,6 +9712,73 @@
         "title": "ManualAdjustment",
         "type": "object"
       },
+      "MaybeLate": {
+        "description": "The quiet lines of the day page: an expected step pisa hasn't seen. No push, no badge, never spoken.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Day",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MaybeLateLine"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "day"
+        ],
+        "title": "MaybeLate",
+        "type": "object"
+      },
+      "MaybeLateLine": {
+        "properties": {
+          "due_on": {
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Due On",
+            "type": "string"
+          },
+          "event": {
+            "description": "the awaited step's kind, a code",
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "matter": {
+            "$ref": "#/components/schemas/QuestionMatter"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "matter",
+          "event",
+          "due_on",
+          "sources"
+        ],
+        "title": "MaybeLateLine",
+        "type": "object"
+      },
       "Memoria": {
         "properties": {
           "caps": {
@@ -11652,6 +11730,130 @@
           "orbits"
         ],
         "title": "People",
+        "type": "object"
+      },
+      "PerceptionIn": {
+        "description": "Turn the second reading on or off. Signed (`device` challenge): `perception_on`, target `on`;\n`perception_off`, target `off`; with `delete`, op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow in\ntheir zone (everything up to now), which covers the turning off.",
+        "properties": {
+          "delete": {
+            "default": false,
+            "description": "With `enabled` false: also delete everything pisa worked out from their mail now (\"Turn off and delete\")",
+            "title": "Delete",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "PerceptionIn",
+        "type": "object"
+      },
+      "PerceptionPaused": {
+        "properties": {
+          "code": {
+            "description": "why the second reading waits: `model_not_configured`, `ai_consent_required`, `budget_exceeded`, `provider_error` or `stopped` (a code; the app has the words)",
+            "title": "Code",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "since"
+        ],
+        "title": "PerceptionPaused",
+        "type": "object"
+      },
+      "PerceptionReady": {
+        "properties": {
+          "consent": {
+            "description": "the AI consent covers the second reading as it is now",
+            "title": "Consent",
+            "type": "boolean"
+          },
+          "model": {
+            "description": "the slot `perception.extract` has a model",
+            "title": "Model",
+            "type": "boolean"
+          },
+          "storage": {
+            "description": "the server has a folder for pisa's copies of attachments",
+            "title": "Storage",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model",
+          "consent",
+          "storage"
+        ],
+        "title": "PerceptionReady",
+        "type": "object"
+      },
+      "PerceptionState": {
+        "description": "Whether pisa reads each new mail a second time, and what it needs to. Codes and counts only.",
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/QuestionBudget"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "erase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EraseJob"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only the answer of `POST /v1/perception` with `delete`: the deletion of what pisa worked out (family `perception`), as `POST /v1/data/erase` answers it"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PerceptionPaused"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ready": {
+            "$ref": "#/components/schemas/PerceptionReady"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the instant it was turned on: older mail is not read",
+            "title": "Since"
+          }
+        },
+        "required": [
+          "enabled",
+          "since",
+          "ready",
+          "paused",
+          "budget"
+        ],
+        "title": "PerceptionState",
         "type": "object"
       },
       "Person": {
@@ -15943,6 +16145,365 @@
         "title": "QrPairResponse",
         "type": "object"
       },
+      "QuestionAnswerIn": {
+        "description": "Signed (`device` challenge): op `perception_answer`, target `<id>:<reply>`, or `<id>:yes:<choice>` for\na contradiction's yes; 403 for a signature over another target.",
+        "properties": {
+          "answer_id": {
+            "description": "Made by the app for this tap: the same id again is the same answer",
+            "format": "uuid",
+            "title": "Answer Id",
+            "type": "string"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "a",
+                  "b"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A contradiction's yes only: which side is right",
+            "title": "Choice"
+          },
+          "reply": {
+            "enum": [
+              "yes",
+              "no",
+              "not_now",
+              "never"
+            ],
+            "title": "Reply",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reply",
+          "answer_id"
+        ],
+        "title": "QuestionAnswerIn",
+        "type": "object"
+      },
+      "QuestionAnswered": {
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "answered",
+              "snoozed",
+              "dismissed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "undo_until": {
+            "description": "24 hours after the answer",
+            "format": "date-time",
+            "title": "Undo Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "state",
+          "undo_until"
+        ],
+        "title": "QuestionAnswered",
+        "type": "object"
+      },
+      "QuestionBudget": {
+        "properties": {
+          "per_day": {
+            "description": "the most questions pisa asks in one day (their zone)",
+            "minimum": 0.0,
+            "title": "Per Day",
+            "type": "integer"
+          },
+          "released_today": {
+            "minimum": 0.0,
+            "title": "Released Today",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "per_day",
+          "released_today"
+        ],
+        "title": "QuestionBudget",
+        "type": "object"
+      },
+      "QuestionCard": {
+        "description": "What pisa asks: its own words, days and amounts rendered by code. No subject, quote, name, address, key\nor link of a mail ever; the app shows every string as plain text, no Markdown, no data detectors.",
+        "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/QuestionChoice"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A contradiction's two sides (date or amount): `yes` takes one of them as `choice`",
+            "title": "Choices"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "confirm_step",
+              "confirm_matter",
+              "contradiction",
+              "lookalike"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "matter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionMatter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "set when only the sender says it",
+            "title": "Note"
+          },
+          "released_at": {
+            "format": "date-time",
+            "title": "Released At",
+            "type": "string"
+          },
+          "replies": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionReply"
+            },
+            "title": "Replies",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "note",
+          "replies",
+          "choices",
+          "matter",
+          "sources",
+          "released_at",
+          "expires_at"
+        ],
+        "title": "QuestionCard",
+        "type": "object"
+      },
+      "QuestionChoice": {
+        "properties": {
+          "code": {
+            "enum": [
+              "a",
+              "b"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "description": "a date, time or amount rendered by code",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "QuestionChoice",
+        "type": "object"
+      },
+      "QuestionList": {
+        "description": "What pisa asks now, oldest first. Reading it never releases a question: that is the worker's, so\nopening the app twice changes nothing.",
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/QuestionBudget"
+          },
+          "day": {
+            "description": "their day (their zone)",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Day",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionCard"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions",
+          "budget",
+          "day"
+        ],
+        "title": "QuestionList",
+        "type": "object"
+      },
+      "QuestionMatter": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "purchase",
+              "sale",
+              "refund",
+              "appointment",
+              "matter"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "since": {
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "since"
+        ],
+        "title": "QuestionMatter",
+        "type": "object"
+      },
+      "QuestionReply": {
+        "properties": {
+          "code": {
+            "enum": [
+              "yes",
+              "no",
+              "not_now",
+              "never"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "QuestionReply",
+        "type": "object"
+      },
+      "QuestionSource": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "verified_mail",
+              "unverified_mail",
+              "own_mail",
+              "answer"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "pisa's words: where a claim came from, by kind and day",
+            "title": "Label",
+            "type": "string"
+          },
+          "on": {
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "On",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`email:<id>`: the app opens the mail in its existing view (`GET /v1/emails/{id}`), where outside text is shown under that view's own rules; never part of the mail itself",
+            "title": "Ref"
+          }
+        },
+        "required": [
+          "label",
+          "kind",
+          "on",
+          "ref"
+        ],
+        "title": "QuestionSource",
+        "type": "object"
+      },
+      "QuestionUndone": {
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "state": {
+            "const": "released",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "state"
+        ],
+        "title": "QuestionUndone",
+        "type": "object"
+      },
       "QuietSettings": {
         "properties": {
           "hours": {
@@ -17175,7 +17736,8 @@
                 "2.5",
                 "2.6",
                 "2.7",
-                "2.8"
+                "2.8",
+                "2.9"
               ]
             },
             "features": [
@@ -22395,7 +22957,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.12"
+    "version": "0.1.13"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -30557,7 +31119,8 @@
                 "memory",
                 "health",
                 "voice",
-                "learn"
+                "learn",
+                "perception"
               ],
               "title": "Family",
               "type": "string"
@@ -41590,6 +42153,389 @@
         ]
       }
     },
+    "/v1/perception": {
+      "get": {
+        "description": "Whether the second reading is on and what it still needs (`ready`), why it waits (`paused`: a code),\nand today's question budget. 404 `not_found` while the feature is off on this server.",
+        "operationId": "get_state_v1_perception_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceptionState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Get State",
+        "tags": [
+          "perception"
+        ]
+      },
+      "post": {
+        "description": "Turn the second reading on (signed: op `perception_on`, target `on`, class `egress`) or off (op\n`perception_off`, target `off`). Only the mail that arrives after it is turned on is read. What pisa\nalready worked out stays under its retention. With `delete`, off and everything pisa worked out from their\nmail is deleted now (a job, in `erase`; op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow). 403\n`biometric_required` or `signature_kind_required`; 409 `model_not_configured`, `ai_consent_required` or\n`perception_blob_root_missing` when it cannot start; 404 `not_found` while the feature is off.",
+        "operationId": "set_state_v1_perception_post",
+        "parameters": [
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PerceptionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceptionState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Set State",
+        "tags": [
+          "perception"
+        ]
+      }
+    },
+    "/v1/perception/maybe_late": {
+      "get": {
+        "description": "The quiet lines of the day page: a step pisa expected by now and hasn't seen, of a matter it can stand\nbehind (at most 3, the last 3 days). No push, no badge, never spoken. A pure read; empty while the user's\nopt-in is off or `perception.cards` is not served.",
+        "operationId": "maybe_late_v1_perception_maybe_late_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaybeLate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Maybe Late",
+        "tags": [
+          "perception"
+        ]
+      }
+    },
     "/v1/phone/challenge": {
       "post": {
         "description": "What a device signs: an autonomy level, a new key's vouch (`add_key`), a skill, an owner action\n(`device`), or an approval: with `approval_id` and `interrupt_id`, contract 2.8's `pisa-approval/3` text,\nbound to this device (CONTRACT-2 §6.2). Every text names the signing policy's version and the kind it asks\n(`policy`, `floor`). `attest`: App Attest's client data for a Secure Enclave key and its declared kind (at\nmost 10 an hour per device, 429).",
@@ -47156,6 +48102,480 @@
         "summary": "Set Push Key",
         "tags": [
           "devices"
+        ]
+      }
+    },
+    "/v1/questions": {
+      "get": {
+        "description": "What pisa asks now: the released, unexpired questions, oldest first, with the day's budget. Shown when\nthe app opens, never pushed. A pure read: it releases nothing, so reading twice changes nothing.",
+        "operationId": "list_questions_v1_questions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "List Questions",
+        "tags": [
+          "perception"
+        ]
+      }
+    },
+    "/v1/questions/{question_id}/answer": {
+      "post": {
+        "description": "Answer a question: `yes`, `no`, `not_now` or `never` (a contradiction's yes also says which side).\nSigned (op `perception_answer`, target `<id>:<reply>` or `<id>:yes:<choice>`, class `account`): a\nsignature for another target is 403. The same `answer_id` again answers the first result with 200. 404\n`not_found`; 409 `question_decided` (answered under another `answer_id`); 410 `question_expired`; 400\n`validation_failed`; 503 `try_again` when the loop holds the store for more than five seconds (nothing\nwas done).",
+        "operationId": "answer_v1_questions__question_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionAnswered"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Answer",
+        "tags": [
+          "perception"
+        ]
+      }
+    },
+    "/v1/questions/{question_id}/undo": {
+      "post": {
+        "description": "Take the last answer back within 24 hours: the question is asked again until it expires. Signed (op\n`perception_answer`, target `<id>:undo`). 409 `undo_expired` after 24 hours or with no answer; 410\n`question_expired`; 503 `try_again` as for an answer.",
+        "operationId": "undo_v1_questions__question_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionUndone"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Undo",
+        "tags": [
+          "perception"
         ]
       }
     },

@@ -1,0 +1,229 @@
+# The names the user sees for each playbook's states and events (pisa/perception/store/questions.py `label`):
+# a noun phrase per language, gender-neutral, filled into a question's `{state}` and `{event}` by the app.
+# One table per playbook; a state and an event may share a label. Every state and every event a playbook
+# names (its rules, its expectations and its passive events) has both languages
+# (core/tests/test_perception_questions.py).
+format = "labels-1"
+
+[purchase.state]
+ordered = { en = "Ordered", it = "Ordine effettuato" }
+shipped = { en = "Shipped", it = "Spedizione partita" }
+delivered = { en = "Delivered", it = "Consegna avvenuta" }
+cancelled = { en = "Cancelled", it = "Annullamento" }
+delivery_refused = { en = "Delivery refused", it = "Consegna rifiutata" }
+
+[purchase.event]
+order_placed = { en = "Order placed", it = "Ordine effettuato" }
+shipped = { en = "Shipment", it = "Spedizione partita" }
+delivered = { en = "Delivery", it = "Consegna avvenuta" }
+cancelled = { en = "Cancellation", it = "Annullamento" }
+delivery_slot_set = { en = "Delivery slot set", it = "Fascia di consegna fissata" }
+delivery_refused = { en = "Delivery refused", it = "Consegna rifiutata" }
+delivery_slot_moved = { en = "Delivery slot moved", it = "Fascia di consegna spostata" }
+inquiry_sent = { en = "Your inquiry", it = "Domanda inviata" }
+paid = { en = "Payment", it = "Pagamento" }
+reference_replaced = { en = "Reference replaced", it = "Riferimento sostituito" }
+request_to_owner = { en = "Request to you", it = "Richiesta ricevuta" }
+schedule_question = { en = "Question about the date", it = "Domanda sulla data" }
+waiting_note = { en = "Waiting note", it = "Avviso di attesa" }
+
+[sale.state]
+sold = { en = "Sold", it = "Vendita conclusa" }
+label = { en = "Label created", it = "Etichetta creata" }
+handed_to_courier = { en = "Handed to the courier", it = "Affidamento al corriere" }
+delivered = { en = "Delivered", it = "Consegna avvenuta" }
+cancelled = { en = "Cancelled", it = "Annullamento" }
+returned = { en = "Returned", it = "Reso" }
+
+[sale.event]
+order_placed = { en = "Order received", it = "Ordine ricevuto" }
+label_created = { en = "Label created", it = "Etichetta creata" }
+picked_up = { en = "Pickup by the courier", it = "Ritiro del corriere" }
+shipped = { en = "Shipment", it = "Spedizione partita" }
+delivered = { en = "Delivery", it = "Consegna avvenuta" }
+cancelled = { en = "Cancellation", it = "Annullamento" }
+returned = { en = "Return", it = "Reso" }
+payout_received = { en = "Payout received", it = "Accredito ricevuto" }
+delivery_refused = { en = "Delivery refused", it = "Consegna rifiutata" }
+ship_request = { en = "Request to ship", it = "Richiesta di spedizione" }
+user_reports_sale = { en = "Your sale report", it = "Vendita segnalata" }
+schedule_question = { en = "Question about the date", it = "Domanda sulla data" }
+waiting_note = { en = "Waiting note", it = "Avviso di attesa" }
+
+[refund.state]
+asked = { en = "Refund requested", it = "Rimborso richiesto" }
+acknowledged = { en = "Request acknowledged", it = "Richiesta presa in carico" }
+info_requested = { en = "Information requested", it = "Informazioni richieste" }
+granted = { en = "Refund granted", it = "Rimborso concesso" }
+refused = { en = "Refund refused", it = "Rimborso negato" }
+
+[refund.event]
+refund_requested = { en = "Refund request", it = "Richiesta di rimborso" }
+acknowledged = { en = "Acknowledgement", it = "Presa in carico" }
+request_to_owner = { en = "Request for information", it = "Richiesta di informazioni" }
+refund_granted = { en = "Refund granted", it = "Rimborso concesso" }
+refund_refused = { en = "Refund refused", it = "Rimborso negato" }
+payment_booked = { en = "Payment booked", it = "Accredito registrato" }
+owner_replied = { en = "Your reply", it = "Risposta data" }
+user_reports_refund = { en = "Your refund report", it = "Rimborso segnalato" }
+schedule_question = { en = "Question about the date", it = "Domanda sulla data" }
+waiting_note = { en = "Waiting note", it = "Avviso di attesa" }
+
+[appointment.state]
+booked = { en = "Booked", it = "Prenotazione fissata" }
+rescheduled = { en = "Rescheduled", it = "Nuova data fissata" }
+cancelled = { en = "Cancelled", it = "Annullamento" }
+completed = { en = "Completed", it = "Appuntamento svolto" }
+
+[appointment.event]
+appointment = { en = "Appointment", it = "Appuntamento" }
+calendar_row = { en = "Calendar entry", it = "Voce in calendario" }
+cancelled = { en = "Cancellation", it = "Annullamento" }
+attended = { en = "Attendance", it = "Presenza all'appuntamento" }
+acknowledged = { en = "Acknowledgement", it = "Conferma di ricezione" }
+owner_replied = { en = "Your reply", it = "Risposta data" }
+request_to_owner = { en = "Request to you", it = "Richiesta ricevuta" }
+schedule_question = { en = "Question about the date", it = "Domanda sulla data" }
+waiting_note = { en = "Waiting note", it = "Avviso di attesa" }
+
+[matter.state]
+requested = { en = "Request received", it = "Richiesta ricevuta" }
+promised = { en = "Promise made", it = "Impegno preso" }
+answered = { en = "Answered", it = "Risposta data" }
+awaiting = { en = "Awaiting a reply", it = "In attesa di risposta" }
+offered = { en = "Offer received", it = "Offerta ricevuta" }
+resolved = { en = "Resolved", it = "Questione risolta" }
+dropped = { en = "Dropped", it = "Questione chiusa" }
+
+[matter.event]
+request_to_owner = { en = "Request to you", it = "Richiesta ricevuta" }
+owner_promise = { en = "Your promise", it = "Impegno preso" }
+owner_replied = { en = "Your reply", it = "Risposta data" }
+acknowledged = { en = "Acknowledgement", it = "Conferma di ricezione" }
+owner_request = { en = "Your request", it = "Richiesta inviata" }
+promise_to_owner = { en = "Promise to you", it = "Impegno ricevuto" }
+offer_to_owner = { en = "Offer to you", it = "Offerta ricevuta" }
+owner_offer = { en = "Your offer", it = "Offerta inviata" }
+done_for_owner = { en = "Done for you", it = "Lavoro completato" }
+declined = { en = "Declined", it = "Rifiuto" }
+schedule_question = { en = "Question about the date", it = "Domanda sulla data" }
+waiting_note = { en = "Waiting note", it = "Avviso di attesa" }
+
+# --- contract 2.9: what a card and a line say (design 5.6, approved verbatim). pisa's own words only: the matter's
+# kind, a day rendered by code, the playbook's labels above. `it_this`: "this" before the noun, by gender.
+[matter_label.purchase]
+en = "purchase (since {date})"
+it = "acquisto (dal {date})"
+it_this = "questo acquisto"
+[matter_label.sale]
+en = "sale (since {date})"
+it = "vendita (dal {date})"
+it_this = "questa vendita"
+[matter_label.refund]
+en = "refund (since {date})"
+it = "rimborso (dal {date})"
+it_this = "questo rimborso"
+[matter_label.appointment]
+en = "appointment (since {date})"
+it = "appuntamento (dal {date})"
+it_this = "questo appuntamento"
+[matter_label.matter]
+en = "matter (since {date})"
+it = "questione (dal {date})"
+it_this = "questa questione"
+
+# The day page, the sources, the settings sheets, the paused codes and the errors (`message · action`): each key in
+# both languages. The server renders the ones a response carries (sources, titles); the app shows the rest.
+[text."maybe_late.title"]
+en = "Maybe late"
+it = "Forse in ritardo"
+[text."maybe_late.line"]
+en = "{matter}: “{event}” was expected by {due}. pisa hasn't seen it yet."
+it = "{matter}: era previsto «{event}» entro il {due}. pisa non l'ha ancora visto."
+[text."questions.title"]
+en = "pisa asks"
+it = "pisa chiede"
+[text."source.verified_mail"]
+en = "A mail of {date} from a verified sender"
+it = "Una mail del {date} da un mittente verificato"
+[text."source.unverified_mail"]
+en = "A mail of {date} from an unverified sender"
+it = "Una mail del {date} da un mittente non verificato"
+[text."source.own_mail"]
+en = "Your own mail of {date}"
+it = "Una tua mail del {date}"
+[text."source.answer"]
+en = "Your answer of {date}"
+it = "La tua risposta del {date}"
+[text."source.open"]
+en = "Show the mail"
+it = "Mostra la mail"
+[text."answer.done"]
+en = "Noted."
+it = "Annotato."
+[text."answer.undo"]
+en = "Undo the answer"
+it = "Annulla la risposta"
+[text."perception.title"]
+en = "Follow-ups from your mail"
+it = "Cose in sospeso dalla posta"
+[text."perception.body"]
+en = "pisa reads each new mail a second time with the AI model you choose, to follow what is still open: orders, deliveries, refunds, appointments. It shows a quiet line when something seems late and asks you at most 3 questions a day, when you open the app. It never sends anything and never notifies you."
+it = "pisa legge ogni nuova mail una seconda volta con il modello di IA che scegli, per seguire ciò che è ancora in sospeso: ordini, consegne, rimborsi, appuntamenti. Mostra una riga discreta quando qualcosa sembra in ritardo e ti fa al massimo 3 domande al giorno, quando apri l'app. Non invia mai nulla e non ti manda notifiche."
+[text."perception.start"]
+en = "It starts with the mail that arrives from now on. Older mail is not read."
+it = "Comincia dalla posta che arriva da ora in poi. La posta precedente non viene letta."
+[text."perception.keeps"]
+en = "pisa keeps its copy of a mail's text for 30 days, and what it worked out until you delete it."
+it = "pisa conserva la sua copia del testo di una mail per 30 giorni, e ciò che ne ha ricavato finché non lo elimini."
+[text."perception.on"]
+en = "Turn on"
+it = "Attiva"
+[text."perception.off.title"]
+en = "Turn off follow-ups from your mail?"
+it = "Disattivare le cose in sospeso dalla posta?"
+[text."perception.off.body"]
+en = "pisa stops the second reading and asks nothing more. What it already worked out stays until you delete it."
+it = "pisa interrompe la seconda lettura e non fa altre domande. Ciò che ha già ricavato resta finché non lo elimini."
+[text."perception.off.keep"]
+en = "Turn off"
+it = "Disattiva"
+[text."perception.off.erase"]
+en = "Turn off and delete"
+it = "Disattiva ed elimina"
+[text."perception.off.cancel"]
+en = "Cancel"
+it = "Annulla"
+[text."erase.family.perception"]
+en = "What pisa worked out from your mail"
+it = "Ciò che pisa ha ricavato dalla tua posta"
+[text."paused.model_not_configured"]
+en = "Choose a model for the second reading in Settings → AI models."
+it = "Scegli un modello per la seconda lettura in Impostazioni → Modelli IA."
+[text."paused.ai_consent_required"]
+en = "Allow the second reading in the AI consent first."
+it = "Prima permetti la seconda lettura nel consenso all'IA."
+[text."paused.budget_exceeded"]
+en = "Today's limit for the second reading is reached. pisa goes on tomorrow."
+it = "Il limite di oggi per la seconda lettura è stato raggiunto. pisa riprende domani."
+[text."paused.provider_error"]
+en = "The AI provider did not answer. pisa will try again."
+it = "Il fornitore di IA non ha risposto. pisa riproverà."
+[text."paused.stopped"]
+en = "Everything is stopped. pisa goes on when you let it."
+it = "Tutto è fermo. pisa riprende quando glielo permetti."
+[text."question_decided"]
+en = "This question was answered already. · Refresh the list"
+it = "A questa domanda è già stata data una risposta. · Aggiorna l'elenco"
+[text."question_expired"]
+en = "This question has expired. · Refresh the list"
+it = "Questa domanda è scaduta. · Aggiorna l'elenco"
+[text."perception_off"]
+en = "Follow-ups from your mail are off. · Turn them on in Settings"
+it = "Le cose in sospeso dalla posta sono disattivate. · Attivale nelle Impostazioni"
+[text."perception_blob_root_missing"]
+en = "The server has no folder for pisa's copies of attachments. · Set PISA_PERCEPTION_BLOBS on the server"
+it = "Il server non ha una cartella per le copie degli allegati di pisa. · Imposta PISA_PERCEPTION_BLOBS sul server"
+[text."try_again"]
+en = "Busy right now. · Try again in a moment"
+it = "Occupato in questo momento. · Riprova tra un momento"

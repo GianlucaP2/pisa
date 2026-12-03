@@ -171,6 +171,9 @@ def test_no_conversation_tool_or_night_job_reaches_the_deletion() -> None:
             if where == "api/app.py":  # the API's start resumes a deletion a restart interrupted
                 assert set(re.findall(r"runtime\.erase\.(\w+)", text)) == {"resume"}, path
                 continue
+            if where == "api/perception.py":  # "turn off and delete": the off sheet's second button, signed
+                assert set(re.findall(r"runtime\.erase\.(\w+)", text)) == {"turn_off_and_delete"}, path
+                continue
             assert where == "api/erase.py", path
 
 

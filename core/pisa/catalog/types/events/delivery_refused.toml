@@ -1,0 +1,4 @@
+# The event kind `delivery_refused`: what the reader looks for, and who must have written it (`author`).
+act = "refuse_or_cancel"
+author = "any"
+guideline = "The addressee refused the parcel at the door or the pickup point, so it was not delivered and goes back. A failed attempt with nobody at home is not a refusal."

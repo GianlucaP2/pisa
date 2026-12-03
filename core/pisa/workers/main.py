@@ -184,6 +184,11 @@ def gmail_reconcile_workflow(scheduled_at: datetime, context: Any) -> None:
 
 
 @DBOS.workflow()
+def perception_workflow(scheduled_at: datetime, context: Any) -> None:
+    job_step("perception")
+
+
+@DBOS.workflow()
 def calendar_workflow(scheduled_at: datetime, context: Any) -> None:
     job_step("calendar")
 
@@ -206,6 +211,7 @@ SCHEDULES = (
     Schedule(
         "calendar-sync", calendar_workflow, "30 */5 * * * *", feature="google", mcp_cron="30 */10 * * * *"
     ),
+    Schedule("perception-items", perception_workflow, "15 */2 * * * *", feature="perception"),
     Schedule("prune-history", prune_history_workflow, "0 30 3 * * *"),
     Schedule("purge-mail", purge_mail_workflow, "0 40 3 * * *"),
     Schedule("prune-places", prune_places_workflow, "0 */15 * * * *"),

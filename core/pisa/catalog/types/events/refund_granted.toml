@@ -1,0 +1,17 @@
+# The event kind `refund_granted`: what the reader looks for, and who must have written it (`author`).
+act = "accept"
+author = "counterpart"
+guideline = "The shop says the refund is approved or has been paid. A refund it will examine or process later is `acknowledged`."
+
+[[examples]]
+lang = "es"
+text = "Hemos aprobado el reembolso de 24 €."
+
+[[examples]]
+lang = "fr"
+text = "Le remboursement a été effectué sur votre carte."
+
+[[examples]]
+lang = "en"
+text = "Your request will be reviewed within five working days."
+not = true

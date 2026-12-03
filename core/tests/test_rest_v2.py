@@ -44,7 +44,7 @@ def test_get_server_is_contract_2_s_discovery_without_auth_and_the_same_install_
     doc = first.json()
     assert discovery_problems(doc) == [] and delta_body_errors("get", "/v1/server", "200", doc) == []
     assert doc["product"] == "pisa" and doc["contract"] == {
-        "versions": ["2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8"]
+        "versions": ["2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9"]
     }
     ids = {f["id"] for f in doc["features"]}
     assert {"stop", "approvals.signed"} <= ids and "coder" not in ids
@@ -63,12 +63,17 @@ def test_the_contract_2_discovery_passes_the_kit_and_shares_the_id_and_features(
     ids = [f["id"] for f in doc["features"]]
     assert ids[:3] == ["stop", "approvals.signed", "conversation"]
     # the suite turns every experimental feature on: discovery lists each as `experimental.<id>` last
-    assert len([i for i in ids if not i.startswith("experimental.")]) == len(server_api.FEATURE_NAMES)
+    assert (
+        len([i for i in ids if not i.startswith("experimental.")]) == len(server_api.FEATURE_NAMES) - 1
+    )  # the cards: listed only while their gate is open (D18); `perception` is on with the rest
     device_id, token = device
     with connect(client, token) as ws:
         welcome = opened(ws, live_hello(device_id)).got[0]
-    assert welcome["features"] == server_api.FEATURES and safety_problems(welcome["features"]) == []
-    assert doc["features"][: len(server_api.FEATURES)] == welcome["features"]  # then the experimental ones
+    served = [
+        f for f in server_api.FEATURES if f["id"] != "perception.cards"
+    ]  # `perception` is on in the suite
+    assert welcome["features"] == served and safety_problems(welcome["features"]) == []
+    assert doc["features"][: len(served)] == welcome["features"]  # then the experimental ones
     for host, network in (("192.168.1.20", "lan"), ("pisa.local", "lan"), ("100.101.102.103", "tailnet")):
         assert server_api._network(host) == network
     assert server_api._network("pisa.example.org") == "unknown"

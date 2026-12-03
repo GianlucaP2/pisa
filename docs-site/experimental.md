@@ -28,6 +28,7 @@ hasn't, is in the repository's `docs/pisa/SUPPORT-MATRIX.md`.
 | `bank` | Read-only banking through Enable Banking (PSD2): accounts and transactions, never a payment. | Never run against a bank. |
 | `ade` | Agenzia delle Entrate's tax drawer (cassetto fiscale). | Never run. |
 | `radar` | The admin radar: PEC, the Italian administration's mail, documents and deadlines. | Never run against PEC or the Italian admin sources. |
+| `perception` | A second reading of your mail: pisa reads each new mail again to follow what is still open (orders, deliveries, refunds, appointments), after you turn it on in the app or with `pisa perception on`. It needs a model for the slot "Second reading of mail", your AI consent and a folder for its encrypted copies (`PISA_PERCEPTION_BLOBS`, a volume in the compose file). It shows nothing yet. | Built, but never run on a real mailbox. |
 | `talker_xai` | Natural voice with the xAI talker. | It failed as the default, so natural voice uses Gemini. |
 
 Every id, with what it gates (the connectors, their routes, the tools), is in `core/pisa/domain/experimental.py`;

@@ -209,6 +209,23 @@ def test_when_resolution_year_missing_and_direction() -> None:
     assert local(at("5 pm", "en", sent=datetime(2026, 3, 11, 18, 0, tzinfo=ROME))) == "2026-03-12T17:00"
 
 
+def test_when_resolution_a_word_that_is_a_weekday_and_a_month_beside_another_month_is_the_weekday() -> None:
+    # Italian "mar" is both martedi and marzo: beside a number it reads as the month, unless another word
+    # of the expression can only be a month (or a numeric date gives one)
+    sent = datetime(2026, 11, 5, 9, 0, tzinfo=ROME)
+    assert local(at("mar 17 nov, 15:00", "it", sent=sent)) == "2026-11-17T15:00"
+    assert local(at("mar 17.11.", "it", sent=sent)) == "2026-11-17T00:00"
+    assert local(at("17 mar", "it", sent=sent)) == "2027-03-17T00:00"
+    assert reason("mar 18 nov", "it", sent=sent) == "weekday_mismatch"  # 18 Nov 2026 is a Wednesday
+
+
+def test_when_resolution_a_day_and_month_date_may_end_with_its_dot() -> None:
+    sent = datetime(2026, 11, 16, 10, 0, tzinfo=ROME)
+    assert local(at("Mi 25.11., 08:15", "de", sent=sent)) == "2026-11-25T08:15"
+    assert local(at("25.11.", "de", sent=sent)) == "2026-11-25T00:00"
+    assert local(at("25.11.2026", "de", sent=sent)) == "2026-11-25T00:00"
+
+
 def test_when_resolution_numeric_dates_follow_the_locale() -> None:
     # with no region, the language's regional variants all count: a day over 12 settles it, else unresolved
     assert reason("4/3/2026", "en") == "ambiguous_numeric"
@@ -337,3 +354,15 @@ def test_threads_reading_dates_at_once_get_the_serial_answers() -> None:
     finally:
         sys.setswitchinterval(before)
     assert wrong == []
+
+
+def test_the_lazy_order_tries_the_known_languages_then_every_other_once() -> None:
+    """v0.1.7's lazy order (A1's ruling 7): the languages after the known ones are every other ICU language,
+    a language named with a region counting as its language; `stated_instant` reads the known ones first."""
+    after = when.languages_after(("it-IT", "en", ""))
+    assert "it" not in after and "en" not in after and "de" in after and "ro" in after
+    assert list(after) == sorted(after) and len(after) == len(set(after))
+    assert when.languages_after(()) == tuple(sorted((*after, "en", "it")))
+    sent = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
+    assert when.stated_instant("Mi, 11. Nov 2026 08:16", sent_at=sent, first=("it", "en", "de"))
+    assert not when.stated_instant("Sales team 2026", sent_at=sent, first=("it", "en"))

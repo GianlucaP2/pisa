@@ -1,0 +1,17 @@
+# The event kind `owner_replied`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "owner"
+guideline = "The user answers what was asked, or sends what was asked for. Only in the user's own new text. In a message the user wrote, their \"received\" or \"that works\" is this kind. A promise to answer later is `owner_promise`."
+
+[[examples]]
+lang = "es"
+text = "El jueves a las 10 me viene bien."
+
+[[examples]]
+lang = "it"
+text = "In allegato trova il modulo firmato."
+
+[[examples]]
+lang = "en"
+text = "I'll get back to you on that next week."
+not = true

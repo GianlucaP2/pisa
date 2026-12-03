@@ -465,6 +465,160 @@ class Source(Model):
 ADAPTER_METHODS: tuple[str, ...] = ("changes", "segments", "structured", "purge")
 
 
+# -- senses/<sense>.toml and retention.toml (the observation format's data) --------------------------------
+
+CLOUD_ORDER: tuple[str, ...] = ("never", "codes_only", "consent", "allowed")  # lowest to highest
+Cloud = Literal["never", "codes_only", "consent", "allowed"]
+People = Literal["none_possible", "owner_only", "others_removed"]
+Pointer = Annotated[StrictStr, StringConstraints(pattern=r"^(/([^/~]|~[01])*)*$", max_length=200)]
+SenseName = Annotated[
+    StrictStr, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$", max_length=64)
+]
+# Where a value lives in a raw item: a JSON Pointer, or a named field of a non-JSON item (`header:Date`).
+FieldRef = Annotated[
+    StrictStr,
+    StringConstraints(pattern=r"^(/([^/~]|~[01])*)+$|^[A-Za-z][A-Za-z0-9_.-]*(:[A-Za-z0-9_.-]+)?$"),
+]
+Strength = Literal["key", "name", "structure", "attribute", "appearance"]
+# Where an observation came from (`data.channel`), and whose account it is (`data.account_class`). The same
+# lists are in the observation schema (a test keeps them equal). `work` is off until a sense lists it.
+Channel = Literal[
+    "google_api",
+    "imap_owned",
+    "jmap_owned",
+    "apple_mail_local",
+    "takeout_import",
+    "ms_graph",
+    "ms_imap",
+    "chat",
+    "app_capture",
+    "calendar_eventkit",
+    "api",
+]
+AccountClass = Literal["personal", "work"]
+# A sense with one of these prefixes sees people: the schema demands a filter result for it.
+FILTER_SENSE = r"^(photo|video|audio)"
+
+
+class SenseSource(Model):
+    sense: SenseName
+    records: tuple[Name, ...] = Field(min_length=1)
+    proof: Literal["device_signature", "account_sent", "wearer_gate", "source_auth", "none"]
+    describe: Literal["code", "edge", "model"]
+    channels: tuple[Channel, ...] = Field(min_length=1)  # the channels this sense may arrive through
+    account_classes: tuple[AccountClass, ...] = ("personal",)  # `work` is enabled only by listing it here
+
+
+class SensePolicy(Model):
+    retention: Name  # the default class of the sense's observations
+    cloud: Cloud  # the ceiling: an observation may not state a higher value
+    people: People
+    filter: Literal["required", "none"] = "none"  # "required": an observation needs a filter result
+
+
+class SenseIds(Model):
+    subject: FieldRef
+    revision: FieldRef | None = None
+    valid: FieldRef | None = None
+    thread: FieldRef | None = None
+    parent: FieldRef | None = None
+
+
+class SenseText(Model):
+    segments: Annotated[StrictStr, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")]
+    free_text: tuple[Pointer, ...] = ()
+
+
+class MapFacet(Model):
+    name: Name
+    pointer: Pointer
+
+
+class MapEvent(Model):
+    """When every `when` pointer holds its value, the record makes `event`."""
+
+    when: Mapping[Pointer, StrictStr | StrictInt | StrictBool] = {}
+    event: Name
+    facets: tuple[MapFacet, ...] = ()
+
+
+class MapKey(Model):
+    pointer: Pointer
+    facet: Name
+    strength: Strength
+
+
+MediaType = Annotated[
+    StrictStr, StringConstraints(pattern=r"^[a-z0-9][a-z0-9.+-]*/([a-z0-9][a-z0-9.+-]*|\*)$", max_length=127)
+]
+
+
+class SenseLimits(Model):
+    """The ceilings the ingest gate holds a sense's observations to. A part over one is dropped, or the whole
+    observation refused when `over = "refuse"`."""
+
+    parts: StrictInt = Field(ge=1, le=10_000)  # the most parts an observation keeps, in part order
+    blob_bytes: StrictInt = Field(ge=1)  # the largest blob part (`blob.size`)
+    inline_bytes: StrictInt = Field(ge=1)  # the largest inline part: UTF-8 text, or canonical JSON
+    media_types: tuple[MediaType, ...] = ()  # the media types a part may have (`type/*` allowed); empty: any
+    over: Literal["drop", "refuse"] = "drop"
+
+
+class Sense(Model):
+    source: SenseSource
+    policy: SensePolicy
+    ids: SenseIds
+    text: SenseText
+    map: tuple[MapEvent | MapKey, ...] = ()
+    # Absent: the gate's defaults. Left out of the digest when absent, so that declaring none changes nothing.
+    limits: SenseLimits | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class InDays(Model):
+    days: StrictInt = Field(ge=1, le=3650)
+
+
+class MatterLife(Model):
+    matter_life_plus_days: StrictInt = Field(ge=0, le=3650)
+
+
+class UntilErased(Model):
+    until_erased: Literal[True]
+
+
+class OwnerSetting(Model):
+    owner_setting: Literal[True]
+
+
+class AsClass(Model):
+    """The layer is kept as the same layer of another class: a voice note's audio is short-lived, but its
+    transcript is the owner's own statement (`derived = { as_class = "owner_statement" }`)."""
+
+    as_class: Name
+
+
+Span = InDays | MatterLife | UntilErased | OwnerSetting | AsClass
+
+
+class RetentionClass(Model):
+    raw: Span  # blobs and `part.body`
+    derived: Span  # quotes, descriptions (a transcript, a caption), model outputs
+    used_by: tuple[StrictStr, ...] = Field(min_length=1)  # prose, for the reader of the file
+    graph_only: StrictBool = False  # a class of graph rows, never named by an observation
+
+
+class ChannelRetention(Model):
+    """What differs for the data one channel delivers: the retention class an observation of a sense gets
+    when it arrives through this channel, in place of the sense's own."""
+
+    classes: Mapping[SenseName, Name] = Field(min_length=1)  # sense -> retention class
+
+
+class Retention(Model):
+    classes: Mapping[Name, RetentionClass] = Field(min_length=1)
+    channels: Mapping[Channel, ChannelRetention] = {}  # per-channel overrides; none by default
+
+
 # -- skills/<name>/SKILL.md --------------------------------------------------------------------------------
 
 SkillName = Annotated[StrictStr, StringConstraints(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=64)]

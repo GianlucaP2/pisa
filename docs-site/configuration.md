@@ -16,7 +16,7 @@ Read once at start (`core/pisa/settings.py`). Change one, then `docker compose u
 | `PISA_ENV` | `dev` | `dev`, `test` or `prod`. In `prod`, `PISA_SECRETS_KEY` is required. `.env.example` sets `prod`. |
 | `PISA_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error`. The commands you run and read (`pisa setup`, `pair`, `secrets`, `doctor`, `models`, `catalog`, `consent`) log to stderr, warnings and up only (everything at `debug`). No level logs user data, `debug` included: never your words, Pisa's replies, titles, notes, names, places or addresses; only ids, counts, lengths, kinds and error codes. At `debug`, failures are logged with their traceback (frames and the error's class, never its message), and other libraries stay at `info`. |
 | `PISA_TRUSTED_PROXIES` | empty | Comma-separated addresses or CIDRs whose `X-Forwarded-For` Pisa believes. Empty: the client is the TCP peer. See [HTTPS](self-hosting.md#3-https). |
-| `PISA_CATALOG_DIRS` | empty | Comma-separated directories, each laid out like Pisa's own catalog (`playbooks/`, `sources/`, `skills/`, `locales/`), loaded after the built-in one in the order given. Empty: the built-in catalog alone. A bad package stops Pisa at start-up with every problem listed. |
+| `PISA_CATALOG_DIRS` | empty | Comma-separated directories, each laid out like Pisa's own catalog (`playbooks/`, `sources/`, `skills/`, `locales/`, `parties.toml`), loaded after the built-in one in the order given. Empty: the built-in catalog alone. A bad package stops Pisa at start-up with every problem listed. Your carriers' mail domains go in `parties.toml` ([below](#your-carriers-partiestoml)). |
 | `PISA_DATABASE_URL` | `postgresql://pisa_app@localhost:5432/pisa` | The app role's connection (read/write, no DDL). Docker compose builds it from `PISA_APP_PASSWORD`. |
 | `PISA_MIGRATE_DATABASE_URL` | empty | The migration role's connection (DDL), used by `pisa migrate` only. |
 | `PISA_DBOS_DATABASE_URL` | empty | The worker's scheduling database (`pisa_dbos`), used by `pisa worker` only. |
@@ -51,6 +51,9 @@ Read once at start (`core/pisa/settings.py`). Change one, then `docker compose u
 | `PISA_VOICE_GATE` | `true` | On: once your voice is enrolled, a voice talk answers only your voice. Off: it answers anyone. |
 | `PISA_VOICE_MODELS_DIR` | `/app/models/voice` | Where the voice gate's speaker models are (the image fetches them at build time). |
 | `PISA_VOICE_EMBEDDER` | `resnet34` | The voice gate's speaker model: `resnet34` (the only one shipped). |
+| `PISA_PERCEPTION_BLOBS` | `/var/lib/pisa/perception` in the compose file; empty elsewhere | The folder where pisa keeps its encrypted copies of mail for the second reading (the experimental feature `perception`, see [Experimental features](experimental.md)). With the compose file it is the volume `perception-blobs`, and an `.env` from before this variable works as it is. Empty: the second reading cannot be turned on. The copies are in that volume, **not** in the `pg_dump` backup: back the volume up too, if you want them kept. They are erased with the mail, with "Turn off and delete" and by erasing everything, and pisa's copy expires 30 days after the mail. |
+| `PISA_PERCEPTION_PROFILE` | `full` | The retention profile of the second reading's store: `full`, `knowledge` or `google-addendum`. Leave it at `full`. |
+| `PISA_PERCEPTION_CORROBORATION` | `strict` | How the second reading grades what it worked out: `strict` or `two_reads`. Leave it at `strict`: with any other value the second reading does not run. |
 | `PISA_LEARN_CONTACT_EMAIL` | empty | The contact address Unpaywall asks callers for (finding open copies of papers). Empty: Unpaywall is skipped. |
 | `PISA_MODEL_CATALOG` | empty | A JSON file laid over the shipped model catalog (`core/pisa/domain/model_catalog.json`): per-model reasoning effort and the voice connectors' default models, per provider; an empty string removes a shipped value. Empty: the shipped catalog. |
 | `PISA_TALKER_MODEL_GEMINI` | empty | The Gemini Live model natural voice talks open (as Google names it). Empty: the model catalog's (`defaults.talker.gemini`). `pisa setup` offers the Live models the catalog knows; `pisa doctor --live` opens it once to check. |
@@ -67,6 +70,23 @@ Read once at start (`core/pisa/settings.py`). Change one, then `docker compose u
 | `PISA_OSM_OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | The Overpass API endpoint that finds places of a kind nearby (a pharmacy, fuel, a cash machine): the public instance, or your own. |
 | `PISA_OPENROUTESERVICE_URL` | `https://api.openrouteservice.org` | OpenRouteService's root, for travel times with your own key: the public service, or your own instance. |
 | `PISA_OSM_PROJECT_URL` | empty | A URL about your install or the project, written into the User-Agent the OpenStreetMap services see (`PISA/<version> (+<url>)`), as their usage policies ask. Never a person's name or email address (one with `@` is refused). Empty: `PISA/<version> (self-hosted personal assistant)`. |
+
+## Your carriers (`parties.toml`)
+
+The couriers that bring your parcels write to you from their own mail domains. List those domains in a
+`parties.toml` file in one of your catalog directories (`PISA_CATALOG_DIRS`), and pisa's perception store
+takes a mail from one of them (or from another name of the same organization, such as `tracking.` before the
+domain) as coming from the carrier of each purchase or sale it follows, without waiting to see that sender
+twice. The built-in list is empty: only you know which couriers you use.
+
+```toml
+# parties.toml in your catalog directory
+carrier_domains = ["parcels.example", "courier.example"]
+```
+
+Write each domain in lower case; a domain with letters outside ASCII is written in its `xn--` form. Your
+list is added to the built-in one. A sender whose domain only looks like one of yours (one letter changed,
+a digit for a letter, a letter from another alphabet) is never taken for that carrier.
 
 ## Read where they are used
 

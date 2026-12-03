@@ -1,0 +1,86 @@
+# The question manager (pisa/perception/store/questions.py; stage 0's A10, spec 7's M6 row). Targets, as data.
+# `budget`: questions released per day in the user's time zone (0 allowed: nothing is ever asked).
+# `expire_after`: a released question unanswered this long expires; its doubts stay "still proposed".
+# `snooze`: after "not now", the question is asked again no sooner than this.
+# `cost`: what one question costs the user's attention, in the units of `weight`; a question is released only
+# when the value it settles is at least `cost` times `release_at`.
+# `weight`: the value of settling one doubt of each kind; `stakes`: its multiplier by the matter's stakes.
+# A held step and a proposed merge are worth their weight times the precision of their shape (the
+# calibrator's estimate, the posterior mean: the chance the answer lets a true step act); every other doubt its
+# weight.
+format = "questions-1"
+budget = 3
+expire_after = "P2D"
+snooze = "P1D"
+cost = 1.0
+release_at = 0.25
+# `kinds`: the question kinds released to the user (design D15): no `identity` (unanswerable without names, which are
+# outside text), no `overdue` until its precision is met (an overdue question is the alarm in question form). `slots`:
+# the facets whose disagreement may be asked about (a contradiction), shown by code from the stored values: a date or an
+# amount, never a name or a free attribute.
+kinds = ["confirm_step", "confirm_matter", "contradiction", "lookalike"]
+slots = ["when", "amount"]
+
+[weight]
+held_step = 1.0
+standing = 0.5
+merge = 0.6
+contradiction = 0.8
+overdue = 0.4
+lookalike = 1.0
+
+[stakes]
+normal = 1.0
+money = 1.5
+health = 1.5
+legal = 1.5
+
+# The wording of each question, by kind, per language (design 5.6, approved verbatim): pisa's own words, filled
+# by code with typed fields only, never from outside text. {matter}: the matter's label (`labels.toml`
+# `matter_label`) with its first day, "Purchase (since 9 Dec)"; {state}, {event}: the playbook's labels; {slot}: the
+# slot's name below; {due}: a day, by code. `confirm_matter` in Italian reads {this_matter} ("questo acquisto"), the
+# gender of the noun (`it_this`), and the day. `identity` has no template: it is never shown.
+[template.confirm_step]
+en = "{matter}: is it really “{state}”?"
+it = "{matter}: risulta davvero «{state}»?"
+
+[template.confirm_matter]
+en = "You told pisa about this {matter}. Shall pisa keep track of it?"
+it = "Hai parlato a pisa di {this_matter} (dal {date}). Vuoi che pisa ne tenga traccia?"
+
+[template.contradiction]
+en = "{matter}: two sources disagree on {slot}. Which is right?"
+it = "{matter}: due fonti non concordano su {slot}. Qual è giusto?"
+
+[template.overdue]
+en = "{matter}: “{event}” was expected by {due}, and pisa hasn't seen it. Has it happened?"
+it = "{matter}: era previsto «{event}» entro il {due}, ma pisa non l'ha visto. È successo?"
+
+[template.lookalike]
+en = "A sender looks like someone you know, but its address is different. Is it who it seems?"
+it = "Un mittente somiglia a qualcuno che conosci, ma il suo indirizzo è diverso. È chi sembra?"
+
+# What a contradiction is about: the slot's name in a question (only the slots of `slots` above).
+[slot.when]
+en = "the date"
+it = "la data"
+
+[slot.amount]
+en = "the amount"
+it = "l'importo"
+
+# The notes a card may carry beside its template (typed: the app shows a note when the card's field of the
+# same name is true). `only_sender`: a step only the sender's own mail states (outside text, from a verified
+# sender), so a yes makes it the user's own statement and confirms nothing the sender wrote.
+[note.only_sender]
+en = "Only the sender says this: pisa has seen nothing else that confirms it."
+it = "Lo dice solo il mittente: pisa non ha visto nient'altro che lo confermi."
+
+# The replies every question offers (the Forse surface's four), per language. "Don't ask again" (`never`)
+# silences that question kind for that matter only. `neither`: a contradiction's "no".
+[reply]
+yes = { en = "Yes", it = "Sì" }
+no = { en = "No", it = "No" }
+not_now = { en = "Not now", it = "Non ora" }
+never = { en = "Don't ask again", it = "Non chiedermelo più" }
+neither = { en = "Neither", it = "Nessuna delle due" }

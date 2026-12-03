@@ -19,21 +19,30 @@ import asyncio
 import contextlib
 import json
 import uuid
-from collections.abc import Awaitable, Callable, Coroutine
-from datetime import UTC, date, datetime
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, LiteralString
+from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg import AsyncConnection, sql
+from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from pisa.catalog.graph import GraphTypes
 from pisa.domain import erase as rules
 from pisa.domain import retention as retention_rules
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
+from pisa.infra import locks as lock_ids
 from pisa.logging import get_logger
+from pisa.perception.store import erase as perception_erase
+from pisa.perception.store.blobs import BlobStore
+from pisa.perception.store.grade import Corroboration
 from pisa.services import retention
 
 # app_meta: the off-site copy's last upload (written by the backup recipe, docs-site/self-hosting.md)
@@ -52,6 +61,18 @@ _MAIL_INTENTIONS: LiteralString = (
     "AND NOT coalesce(({mail}), false))"
 )
 _log = get_logger("pisa.erase")
+
+
+@dataclass(frozen=True)
+class Perception:
+    """What the erase reaches perception's store with: the graph's types and the corroboration rule (the
+    regrade and the replay after an erase), and the blob store (a blob no part names loses its key). Built
+    once by the runtime; without it, a family whose parts include perception's refuses while the store holds
+    rows (`PerceptionNotWired`) rather than skip them."""
+
+    types: GraphTypes
+    rule: Corroboration
+    blobs: BlobStore
 
 
 def _older(part: rules.Part) -> LiteralString:
@@ -158,11 +179,150 @@ def _selected(part: rules.Part) -> sql.Composable:
     return sql.SQL("SELECT m.* FROM {} m WHERE {}").format(sql.Identifier(part.table), sql.SQL(_older(part)))
 
 
+# --- perception: the provenance parts -------------------------------------------------------------------
+
+
+def _sync_url(conn: AsyncConnection) -> str:
+    """A connection string for a synchronous connection to the same database (perception's store is sync)."""
+    return make_conninfo(conn.info.dsn, password=conn.info.password or None)
+
+
+@contextmanager
+def _perception_locked(sync: psycopg.Connection) -> Iterator[None]:
+    """The PERCEPTION advisory lock for the run: the live loop's writes (an item's store, the hour, the night,
+    an answer) and this erase never interleave: a mail being erased is not read into the store meanwhile."""
+    sync.execute("SELECT pg_advisory_lock(%s)", (lock_ids.PERCEPTION,))
+    try:
+        yield
+    finally:
+        sync.execute("SELECT pg_advisory_unlock(%s)", (lock_ids.PERCEPTION,))
+
+
+async def _perception_present(conn: AsyncConnection) -> bool:
+    row = await (await conn.execute("SELECT to_regclass('perception.observation') IS NOT NULL")).fetchone()
+    return bool(row and row[0])
+
+
+def _cut(part: rules.Provenance, before: date, tz: str, now: datetime) -> datetime:
+    cut = rules.at(part, before, tz, now)
+    assert isinstance(cut, datetime)  # a provenance part counts in instants, never in days
+    return cut
+
+
+def _everything(cut: datetime, now: datetime) -> bool:
+    """The cutoff is "all of it, up to now" (tomorrow in their zone), not a day: the part's `at` is never
+    later than the moment they asked, so only this is equal to it."""
+    return cut >= now + rules.ASKED
+
+
+async def _perception_count(
+    conn: AsyncConnection,
+    part: rules.Provenance,
+    before: date,
+    tz: str,
+    now: datetime,
+    kit: Perception | None,
+) -> dict[str, int]:
+    """Per perception table, the rows the erase would remove (the erase itself, rolled back)."""
+    if not await _perception_present(conn):
+        return {}
+    cut = _cut(part, before, tz, now)
+    since = None if _everything(cut, now) else cut
+    if kit is None:  # not wired: the observations alone (the derived rows are known only by erasing)
+        row = await (
+            await conn.execute(
+                "SELECT count(*) FROM perception.observation WHERE (%s::text[] IS NULL OR sense = ANY(%s)) "
+                "AND (%s::timestamptz IS NULL OR t_captured < %s)",
+                (part.senses and list(part.senses), part.senses and list(part.senses), since, since),
+            )
+        ).fetchone()
+        return {"observation": int(row[0])} if row and row[0] else {}
+    url = _sync_url(conn)
+
+    def work() -> dict[str, int]:
+        with psycopg.connect(url, autocommit=True) as sync, _perception_locked(sync):
+            return perception_erase.count(
+                sync,
+                senses=part.senses,
+                channel=None,
+                before=since,
+                types=kit.types,
+                rule=kit.rule,
+                blobs=kit.blobs,
+            )
+
+    return await asyncio.to_thread(work)
+
+
+async def _perception_delete(
+    conn: AsyncConnection,
+    part: rules.Provenance,
+    before: date,
+    tz: str,
+    now: datetime,
+    tables: dict[str, int],
+    children: dict[str, int],
+    erase_id: uuid.UUID | None,
+    kit: Perception | None,
+) -> tuple[dict[str, int], dict[str, int]]:
+    """Erase perception's observations of the part's senses before the cutoff, and what rests on them
+    alone, in batches (`retention_rules.BATCH`, at most the eraser's), each in its own transaction on a
+    synchronous connection, and the job's counts written in that same transaction: a batch is counted if
+    and only if it went. "All of it, up to now" with `journal` also empties the journal."""
+    if not await _perception_present(conn):
+        return tables, children
+    cut = _cut(part, before, tz, now)
+    everything = _everything(cut, now)
+    if kit is None:
+        left = await _perception_count(conn, part, before, tz, now, None)
+        if left:
+            raise PerceptionNotWired("perception")
+        return tables, children
+    url = _sync_url(conn)
+
+    def work() -> tuple[dict[str, int], dict[str, int]]:
+        gone_tables, gone_children = dict(tables), dict(children)
+
+        def inside(done: perception_erase.Erased) -> None:
+            for table, n in done.rows.items():
+                if table == "observation":
+                    gone_tables["perception.observation"] = gone_tables.get("perception.observation", 0) + n
+                else:
+                    key = f"perception.{table}"
+                    gone_children[key] = gone_children.get(key, 0) + n
+            if erase_id is not None:
+                sync.execute(
+                    "UPDATE erase_jobs SET tables = %s, children = %s WHERE id = %s",
+                    (Jsonb(gone_tables), Jsonb(gone_children), erase_id),
+                )
+
+        with psycopg.connect(url, autocommit=True) as sync, _perception_locked(sync):
+            batch = min(retention_rules.BATCH, perception_erase.BATCH)
+            if everything and part.journal:
+                perception_erase.erase_all(
+                    sync, types=kit.types, rule=kit.rule, blobs=kit.blobs, batch=batch, inside=inside
+                )
+            else:
+                perception_erase.sweep(
+                    sync, senses=part.senses, channel=None, before=None if everything else cut,
+                    types=kit.types, rule=kit.rule, blobs=kit.blobs, batch=batch, inside=inside,
+                )  # fmt: skip
+        return gone_tables, gone_children
+
+    return await asyncio.to_thread(work)
+
+
 # --- preview and delete -------------------------------------------------------------------------------------
 
 
 async def count(
-    conn: AsyncConnection, family: str, before: date, tz: str, now: datetime | None = None
+    conn: AsyncConnection,
+    family: str,
+    before: date,
+    tz: str,
+    now: datetime | None = None,
+    *,
+    perception: Perception | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
     """Per table, how many rows `delete` would remove now; and the rows that go with them (cascading
     children, an email-sourced gift idea), per table."""
@@ -191,6 +351,13 @@ async def count(
             await conn.execute(sql.SQL("SELECT count(*) {}").format(mine), (rules.at(mail, before, tz, now),))
         ).fetchone()
         children["intentions"] = int(row[0]) if row else 0
+    for provenance in rules.PROVENANCE.get(family, ()):  # type: ignore[call-overload]
+        counted = await _perception_count(conn, provenance, before, tz, now, perception)
+        if counted.get("observation"):
+            tables["perception.observation"] = counted.pop("observation")
+        counted.pop("observation", None)
+        for table, n in counted.items():
+            children[f"perception.{table}"] = n
     return tables, children
 
 
@@ -200,6 +367,11 @@ PASSES = 20  # sweeps of one table before the job gives up (rows that keep quali
 
 class EraseIncomplete(Exception):
     """A table whose rows kept qualifying after every sweep (the job fails with this class)."""
+
+
+class PerceptionNotWired(EraseIncomplete):
+    """Perception's store holds rows this erase reaches and this process has no eraser for them: the job is
+    left for a process that has one (like a connection that went), never failed and never skipped."""
 
 
 def _batch(part: rules.Part, columns: list[str], after: bool) -> sql.Composed:
@@ -245,6 +417,8 @@ async def delete(
     *,
     tables: dict[str, int] | None = None,
     children: dict[str, int] | None = None,
+    erase_id: uuid.UUID | None = None,
+    perception: Perception | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
     """Delete the family's rows older than `before`, in keyset batches (`retention_rules.BATCH`), until what
     still qualifies counts 0. `tables`/`children`: what a resumed job already took; each
@@ -252,6 +426,13 @@ async def delete(
     in all; and the rows that went with them."""
     now = now or datetime.now(UTC)
     tables, children = dict(tables or {}), dict(children or {})
+    # derived copies first: if perception's step fails for good, the mail is kept and the job fails, never the
+    # reverse (a family's own rows gone while pisa's copies of them stand). A resume repeats the step, which
+    # finds nothing left to take once it went through.
+    for provenance in rules.PROVENANCE.get(family, ()):  # type: ignore[call-overload]
+        tables, children = await _perception_delete(
+            conn, provenance, before, tz, now, tables, children, erase_id, perception
+        )
     for part in _family(family):
         params = (rules.at(part, before, tz, now),)
         columns = await _key(conn, part.table) or ["ctid"]
@@ -328,7 +509,21 @@ async def kept(conn: AsyncConnection) -> dict[str, int]:
         )
     ).fetchall()
     estimate = {str(name): max(int(n), 0) for name, n in rows}
-    return {family: sum(estimate.get(p.table, 0) for p in parts) for family, parts in rules.FAMILIES.items()}
+    kept_here = {
+        family: sum(estimate.get(p.table, 0) for p in parts) for family, parts in rules.FAMILIES.items()
+    }
+    row = await (  # perception's observations (its store is its own schema)
+        await conn.execute(
+            "SELECT CASE WHEN c.reltuples >= 0 THEN c.reltuples::bigint ELSE coalesce(s.n_live_tup, 0) END "
+            "FROM pg_class c LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid "
+            "WHERE c.relkind = 'r' AND c.relname = 'observation' AND c.relnamespace = "
+            "to_regnamespace('perception')"
+        )
+    ).fetchone()
+    for family in rules.PROVENANCE:
+        if not rules.FAMILIES[family]:  # a family with no table of its own: perception's observations
+            kept_here[family] = max(int(row[0]), 0) if row else 0
+    return kept_here
 
 
 async def store_size(conn: AsyncConnection) -> int:
@@ -390,7 +585,12 @@ def _progress(conn: AsyncConnection, erase_id: uuid.UUID) -> Progress:
     return write
 
 
-async def _work(conn: AsyncConnection, erase_id: uuid.UUID, clock: Callable[[], datetime]) -> None:
+async def _work(
+    conn: AsyncConnection,
+    erase_id: uuid.UUID,
+    clock: Callable[[], datetime],
+    perception: Perception | None = None,
+) -> None:
     """One job, the lock held: counted (the first time), deleted from where it stopped, done."""
     job = await (
         await conn.cursor(row_factory=dict_row).execute(
@@ -402,9 +602,15 @@ async def _work(conn: AsyncConnection, erase_id: uuid.UUID, clock: Callable[[], 
     if job is None:
         return  # done (or failed) meanwhile
     now = job["created_at"]  # the guards and month cutoffs of the moment they asked
+    if perception is None:  # before any table of the family goes: a family never goes in part
+        for part in rules.PROVENANCE.get(job["family"], ()):  # type: ignore[call-overload]
+            if await _perception_count(conn, part, job["before"], job["tz"], now, None):
+                raise PerceptionNotWired("perception")  # stays queued/running for the worker's resume
     total = job["count"]
     if total is None:  # the count runs inside the job, not before the 202
-        total = _total(*await count(conn, job["family"], job["before"], job["tz"], now))
+        total = _total(
+            *await count(conn, job["family"], job["before"], job["tz"], now, perception=perception)
+        )
     await conn.execute("UPDATE erase_jobs SET state = 'running', count = %s WHERE id = %s", (total, erase_id))
     tables, children = await delete(
         conn,
@@ -415,6 +621,8 @@ async def _work(conn: AsyncConnection, erase_id: uuid.UUID, clock: Callable[[], 
         _progress(conn, erase_id),
         tables=job["tables"],
         children=job["children"],
+        erase_id=erase_id,
+        perception=perception,
     )
     await conn.execute(
         "UPDATE erase_jobs SET state = 'done', tables = %s, children = %s, finished_at = %s WHERE id = %s",
@@ -436,6 +644,8 @@ _TRANSIENT = ("08", "40", "57P01", "57P02", "57P03")
 
 
 def _transient(exc: BaseException) -> bool:
+    if isinstance(exc, PerceptionNotWired):
+        return True  # a process with the eraser finishes it
     if state := getattr(exc, "sqlstate", None):
         return str(state).startswith(_TRANSIENT)
     return isinstance(exc, (psycopg.OperationalError, ConnectionError))
@@ -461,14 +671,20 @@ async def _failed(
         _log.error("erase_failed_unrecorded", erase_id=str(erase_id), reason=type(again).__name__)
 
 
-async def run(conninfo: str, erase_id: uuid.UUID, clock: Callable[[], datetime]) -> None:
+async def run(
+    conninfo: str,
+    erase_id: uuid.UUID,
+    clock: Callable[[], datetime],
+    *,
+    perception: Perception | None = None,
+) -> None:
     """The API's job: waits its turn on the lock (a connection of its own; the lock given back), runs.
     Cancelled (shutdown), it stays `queued`/`running` for `run_pending`."""
     try:
         async with await AsyncConnection.connect(conninfo, autocommit=True) as conn:
             try:
                 await conn.execute(LOCK)
-                await _work(conn, erase_id, clock)
+                await _work(conn, erase_id, clock, perception)
             finally:
                 await _unlock(conn)
     except asyncio.CancelledError:
@@ -477,7 +693,12 @@ async def run(conninfo: str, erase_id: uuid.UUID, clock: Callable[[], datetime])
         await _failed(conninfo, erase_id, exc, clock)
 
 
-async def run_pending(conninfo: str, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> int:
+async def run_pending(
+    conninfo: str,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    *,
+    perception: Perception | None = None,
+) -> int:
     """Every queued or interrupted job, oldest first, unless another process holds the lock (it runs them).
     The API's start and the 15-minute maintenance call it. Returns how many it ran."""
     ran = 0
@@ -493,7 +714,7 @@ async def run_pending(conninfo: str, clock: Callable[[], datetime] = lambda: dat
             ).fetchall()
             for (erase_id,) in rows:
                 try:
-                    await _work(conn, erase_id, clock)
+                    await _work(conn, erase_id, clock, perception)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
@@ -536,7 +757,9 @@ class EraseService:
         *,
         owner: Owner,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        perception: Perception | None = None,
     ) -> None:
+        self._perception = perception
         self._pool = pool
         self._owner = owner  # the zone Pisa follows (owner_context), not the start-up default
         self._clock = clock
@@ -551,7 +774,7 @@ class EraseService:
         tz, now = self._owner.tz, self._clock()
         check(before, tz, now)
         async with self._pool.connection() as conn:
-            tables, children = await count(conn, family, before, tz, now)
+            tables, children = await count(conn, family, before, tz, now, perception=self._perception)
         return {
             "family": family,
             "before": before.isoformat(),
@@ -579,7 +802,7 @@ class EraseService:
                     )
                 ).fetchone()
                 if row is not None:
-                    self._spawn(run(self._conninfo, row[0], self._clock))
+                    self._spawn(run(self._conninfo, row[0], self._clock, perception=self._perception))
                     return await self.job(row[0])
                 live = await (
                     await conn.execute(
@@ -592,6 +815,18 @@ class EraseService:
                     return await self.job(live[0])
         raise PisaError("internal", "That deletion is changing right now.", "Try again in a moment")
 
+    async def turn_off_and_delete(
+        self, off: Callable[[], Awaitable[Any]], *, device_id: uuid.UUID | None = None
+    ) -> dict[str, Any]:
+        """The second button of the off sheet (design 2, 4.1; D7): `off` is the state change (the live loop's
+        own, in one transaction: perception stops reading, nothing it holds is touched), then the signed erase
+        of the family `perception`, everything up to now (tomorrow in their zone), as a job like any erase.
+        The route signs both (`perception_off`, and `erase` with the target `perception:<day>`). If `off`
+        raises, nothing is erased and no job is recorded. Called again, it is the same job while one runs."""
+        await off()
+        today = self._clock().astimezone(ZoneInfo(self._owner.tz)).date()
+        return await self.start("perception", today + timedelta(days=1), device_id=device_id)
+
     def _spawn(self, work: Coroutine[Any, Any, Any]) -> None:
         task = asyncio.create_task(work)
         self._running.add(task)
@@ -600,7 +835,7 @@ class EraseService:
     async def resume(self) -> None:
         """At start (and every 15 minutes in the maintenance): a queued or interrupted job runs again, from
         where it stopped."""
-        self._spawn(run_pending(self._conninfo, self._clock))
+        self._spawn(run_pending(self._conninfo, self._clock, perception=self._perception))
 
     async def settled(self) -> None:
         """Waits for the jobs this process runs (tests; the shutdown cancels them instead)."""

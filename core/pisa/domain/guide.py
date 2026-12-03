@@ -669,6 +669,10 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "app_id_unset_phone": "An iPhone is paired and no App ID is set: its key can't be proven, so it "
         "can't sign what the signing policy asks a present person for. Set PISA_APNS_TEAM_ID and "
         "PISA_APNS_TOPIC and restart pisa.",
+        "perception_store_unavailable": "pisa's second reading of your mail is on, but pisa cannot read or "
+        "write its store (the perception schema) as the role this server runs as: a GRANT is missing, or "
+        "`pisa migrate` has not run. Reading stays paused until it can. Run `pisa migrate` with the "
+        "migration role (it grants the app role) and restart pisa.",
     },
     "it": {
         "ok": "Niente da sistemare.",
@@ -712,6 +716,11 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "app_id_unset_phone": "Un iPhone è abbinato e nessun App ID è impostato: la sua chiave non si può "
         "provare, quindi non può firmare ciò per cui le regole di firma chiedono una persona presente. "
         "Imposta PISA_APNS_TEAM_ID e PISA_APNS_TOPIC e riavvia pisa.",
+        "perception_store_unavailable": "La seconda lettura della tua posta è attiva, ma pisa non riesce a "
+        "leggere o scrivere il suo archivio (lo schema perception) con il ruolo con cui gira questo server: "
+        "manca un GRANT, oppure `pisa migrate` non è stato eseguito. La lettura resta in pausa finché non "
+        "funziona. Esegui `pisa migrate` con il ruolo di migrazione (dà l'accesso al ruolo dell'app) e "
+        "riavvia pisa.",
     },
 }
 

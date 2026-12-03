@@ -1,0 +1,17 @@
+# The event kind `declined`: what the reader looks for, and who must have written it (`author`).
+act = "refuse_or_cancel"
+author = "any"
+guideline = "Either side says no to a request or an offer, or withdraws one."
+
+[[examples]]
+lang = "it"
+text = "Purtroppo questa volta devo rinunciare."
+
+[[examples]]
+lang = "en"
+text = "Thanks, but we'll pass on the extended cover."
+
+[[examples]]
+lang = "es"
+text = "Déjame pensarlo unos días."
+not = true

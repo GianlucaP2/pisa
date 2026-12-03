@@ -1,0 +1,17 @@
+# The event kind `done_for_owner`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "counterpart"
+guideline = "The other side says it did what it owed the user."
+
+[[examples]]
+lang = "pt"
+text = "Já lhe enviei o contrato assinado."
+
+[[examples]]
+lang = "fr"
+text = "C'est fait, le devis est dans votre boîte."
+
+[[examples]]
+lang = "en"
+text = "Working on it now."
+not = true

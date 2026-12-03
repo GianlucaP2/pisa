@@ -1,0 +1,38 @@
+# What one model turn may do with the graph tools (the perception spec, 4.2 V2). The numbers are targets.
+# A turn is one extraction call (one observation), one chat turn, or the nightly pass on one matter.
+# nodes: graph.create_node calls; edges: graph.create_edge and graph.retract; merges: graph.propose_merge;
+# reads: graph.search, graph.neighbors and graph.timeline. A call is counted when it passes V1, accepted or
+# refused, so a turn that keeps failing still stops.
+# `night.writes` caps the write calls of every nightly turn together in one day.
+
+[turn.extraction]
+nodes = 12
+edges = 24
+merges = 2
+reads = 0
+
+[turn.chat]
+nodes = 6
+edges = 12
+merges = 1
+reads = 6
+
+[turn.nightly]
+nodes = 4
+edges = 8
+merges = 2
+reads = 20
+
+[night]
+writes = 200
+
+# Live extraction (design 3.3): the second reading of each new mail. `item_eur`: a call whose reserved estimate is
+# above it is not made (skipped `over_item_cap`); `day_eur`: the ledger budget `perception`, one user day, under
+# the user's own caps; `message_chars`: a longer message is skipped (`too_large`); `items_per_tick`: the items one
+# step takes; `attempts`: tries before an item is failed. Amounts are strings: exact, never a float.
+[live.extraction]
+item_eur = "0.01"
+day_eur = "0.30"
+message_chars = 48000
+items_per_tick = 20
+attempts = 3

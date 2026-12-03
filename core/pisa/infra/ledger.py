@@ -51,7 +51,7 @@ class Caps:
 
 DEFAULT_CAPS = Caps(daily_eur=Decimal("1.00"), monthly_eur=Decimal("20.00"))
 DEFAULT_EVAL_CAP = Decimal("0.50")  # FACT: the operator's daily eval budget
-Budget = str  # "owner", "eval", "night" or "free"
+Budget = str  # "owner", "eval", "night", "perception" or "free"
 _budget: ContextVar[Budget] = ContextVar("ledger_budget", default="owner")
 
 
@@ -71,6 +71,19 @@ def night_budget() -> Iterator[None]:
     night: never spent from the user's caps, so a heavy night never refuses their morning turns; but a night
     stops once their AI caps are reached (their spend and the night's together). The hard limit counts it."""
     token = _budget.set("night")
+    try:
+        yield
+    finally:
+        _budget.reset(token)
+
+
+@contextmanager
+def perception_budget() -> Iterator[None]:
+    """Every call made inside goes on perception's budget (the second reading of mail, design 3.3), capped at
+    `[live.extraction] day_eur` a user day: never spent from the user's caps, so it never refuses their own
+    turns; but it stops once their AI caps are reached (their spend and perception's together). The hard
+    limit counts it."""
+    token = _budget.set("perception")
     try:
         yield
     finally:
@@ -233,6 +246,7 @@ class BudgetCap:
     log_event: str | None  # the warning logged when hit; None: the once-a-day cap notification instead
     # the budgets whose rows it counts; empty: its own budget's only
     counts: tuple[Budget, ...] = ()
+    log_amounts: bool = True  # False: the warning carries the event only, no amount
 
 
 @dataclass(frozen=True)
@@ -247,6 +261,14 @@ class BudgetRules:
 
 async def _night_cap(conn: AsyncConnection, now: datetime, tz: str, hard: hard_limit.HardLimits) -> Decimal:
     return night_rules.NIGHT_CAP_EUR
+
+
+async def _perception_cap(
+    conn: AsyncConnection, now: datetime, tz: str, hard: hard_limit.HardLimits
+) -> Decimal:
+    from pisa.perception.tools.turn import budgets  # the catalog's data; imported late (infra stays light)
+
+    return budgets().live.extraction.day_eur
 
 
 async def _eval_day_cap(
@@ -290,6 +312,25 @@ def _night_owner_refused(spent: Decimal, extra: Decimal, cap: Decimal, slot: str
     )
 
 
+def _perception_refused(spent: Decimal, extra: Decimal, cap: Decimal, slot: str) -> PisaError:
+    """An internal text, mapped to a pause code by the loop; no amount and no user text in it."""
+    return PisaError(
+        "budget_exceeded",
+        f"The second reading's day cap is reached (slot {slot}). The user's budget is untouched.",
+        "perception reads again tomorrow",
+    )
+
+
+def _perception_owner_refused(spent: Decimal, extra: Decimal, cap: Decimal, slot: str) -> PisaError:
+    """An internal text, mapped to a pause code by the loop; no amount and no user text in it."""
+    return PisaError(
+        "budget_exceeded",
+        f"The user's AI cap is reached by their spend and the background readings together (slot {slot}). "
+        "Their turns are untouched.",
+        "perception reads again once their cap allows",
+    )
+
+
 def _eval_day_refused(spent: Decimal, extra: Decimal, cap: Decimal, slot: str) -> PisaError:
     return PisaError(
         "budget_exceeded",
@@ -328,9 +369,9 @@ def _owner_month_refused(spent: Decimal, extra: Decimal, cap: Decimal, slot: str
     return _cap_error("Monthly", spent, "this month", extra, cap, slot)
 
 
-# The budgets, by the ledger's `budget` column. The evals' and the night's never spend the user's caps (the
-# night stops once they are reached); Pisa Learn's month sits inside the user's caps; the hard limit counts
-# them all.
+# The budgets, by the ledger's `budget` column. The evals', the night's and perception's never spend the
+# user's caps (the night stops once they are reached); Pisa Learn's month sits inside the user's caps;
+# the hard limit counts them all.
 BUDGETS: dict[Budget, BudgetRules] = {
     # the night: its own cap, then the user's AI caps counted over their spend and the night's together, so
     # a night stops once their caps are reached (its spend never refuses their turns: those count theirs)
@@ -344,7 +385,7 @@ BUDGETS: dict[Budget, BudgetRules] = {
                 _owner_day_cap,
                 _night_owner_refused,
                 "night_owner_cap_hit",
-                counts=("owner", "night"),
+                counts=("owner", "night", "perception"),
             ),
             BudgetCap(
                 "night owner month",
@@ -353,7 +394,43 @@ BUDGETS: dict[Budget, BudgetRules] = {
                 _owner_month_cap,
                 _night_owner_refused,
                 "night_owner_cap_hit",
-                counts=("owner", "night"),
+                counts=("owner", "night", "perception"),
+            ),
+        ),
+        notify=False,
+    ),
+    # perception's second reading of mail: as the night's, its own day cap, then the user's AI caps
+    # counted over their spend and perception's together
+    "perception": BudgetRules(
+        (
+            BudgetCap(
+                "perception",
+                "",
+                "day",
+                _perception_cap,
+                _perception_refused,
+                "perception_cap_hit",
+                log_amounts=False,
+            ),
+            BudgetCap(
+                "perception owner day",
+                "",
+                "day_from_reset",
+                _owner_day_cap,
+                _perception_owner_refused,
+                "perception_owner_cap_hit",
+                log_amounts=False,
+                counts=("owner", "night", "perception"),
+            ),
+            BudgetCap(
+                "perception owner month",
+                "",
+                "month",
+                _owner_month_cap,
+                _perception_owner_refused,
+                "perception_owner_cap_hit",
+                log_amounts=False,
+                counts=("owner", "night", "perception"),
             ),
         ),
         notify=False,
@@ -413,7 +490,10 @@ async def _refusal(
         amount = await cap.cap(conn, now, tz, hard)
         if spent + extra > amount:
             if cap.log_event is not None:
-                _log.warning(cap.log_event, spent_eur=str(spent), cap_eur=str(amount))
+                if cap.log_amounts:
+                    _log.warning(cap.log_event, spent_eur=str(spent), cap_eur=str(amount))
+                else:
+                    _log.warning(cap.log_event)
                 return cap.refused(spent, extra, amount, slot)
             refusal = cap.refused(spent, extra, amount, slot)
             break

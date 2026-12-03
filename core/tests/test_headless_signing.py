@@ -47,7 +47,9 @@ from tests.phone_signing import challenge, device_headers, new_key, register, sh
 from tests.test_pair_cli import free_port, on_db, test_database_url  # noqa: F401 (a database per test)
 
 PAYLOAD = {"calendar": "primary", "title": "Lunch", "start": "2026-10-21T12:30:00+02:00", "lang": "en-US"}
-FAMILIES = ("messages", "places", "mail", "money", "records", "memory", "health", "voice", "learn")
+FAMILIES = (
+    "messages", "places", "mail", "money", "records", "memory", "health", "voice", "learn", "perception",
+)  # fmt: skip
 
 
 def auth(token: str) -> dict[str, str]:

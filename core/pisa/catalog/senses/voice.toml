@@ -1,0 +1,6 @@
+# Voice: a push-to-talk note recorded in the signed app. The words are a reading; no voice template is kept.
+source = { sense = "voice", records = ["note"], proof = "device_signature", describe = "edge", channels = ["app_capture"] }
+policy = { retention = "audio_short", cloud = "allowed", people = "owner_only" }
+ids    = { subject = "/capture_id", thread = "/conversation", valid = "/started" }
+text   = { segments = "media.whole", free_text = [] }
+map    = []

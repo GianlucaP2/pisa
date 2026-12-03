@@ -1,0 +1,17 @@
+# The event kind `owner_request`: what the reader looks for, and who must have written it (`author`).
+act = "request"
+author = "owner"
+guideline = "The user asks someone for something; the other side now owes. Only in the user's own new text."
+
+[[examples]]
+lang = "en"
+text = "Any chance you could forward the revised estimate?"
+
+[[examples]]
+lang = "it"
+text = "Mi fa sapere quando passa l'idraulico?"
+
+[[examples]]
+lang = "fr"
+text = "Je me demande si c'est encore ouvert."
+not = true

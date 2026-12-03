@@ -1,0 +1,4 @@
+# The event kind `inquiry_sent`: what the reader looks for, and who must have written it (`author`).
+act = "question"
+author = "owner"
+guideline = "The user asks a seller about something before buying it: whether it is available, how it ships, what it costs. An order is not this kind."

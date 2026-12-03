@@ -1,6 +1,6 @@
 [project]
 name = "pisa-assistant"
-version = "0.1.12"
+version = "0.1.13"
 description = "Pisa Core: the always-on personal assistant hub"
 
 requires-python = ">=3.12"
@@ -60,6 +60,7 @@ packages = ["pisa"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "pisa/db/migrations" = "pisa/db/migrations"
+"pisa/perception/migrations" = "pisa/perception/migrations"
 
 [tool.ruff]
 line-length = 110
@@ -81,7 +82,7 @@ pythonVersion = "3.12"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
-markers = ["db: needs the throwaway test Postgres (PISA_TEST_ADMIN_URL)"]
+markers = ["db: needs the throwaway test Postgres (PISA_TEST_ADMIN_URL)", "sim_pack: renders the frozen packs with the private simulator in ../sim (about a minute of `uv run`); leave out with -m 'not sim_pack'"]
 
 # Layer rules. Inner layers never import outer ones.
 [tool.importlinter]

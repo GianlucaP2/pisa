@@ -1,0 +1,4 @@
+# The event kind `payment_booked`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "A payment shows as booked: a transfer, a refund or a charge on the user's account."

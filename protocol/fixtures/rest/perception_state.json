@@ -1,0 +1,17 @@
+{
+  "enabled": true,
+  "since": "2026-12-14T09:00:00Z",
+  "ready": {
+    "model": true,
+    "consent": true,
+    "storage": true
+  },
+  "paused": {
+    "code": "budget_exceeded",
+    "since": "2026-12-14T09:02:00Z"
+  },
+  "budget": {
+    "per_day": 3,
+    "released_today": 1
+  }
+}

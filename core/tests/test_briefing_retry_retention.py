@@ -338,6 +338,15 @@ def test_every_minute_runs_each_step_even_when_one_fails(monkeypatch, app_settin
     async def running() -> bool:  # Not stopped
         return False
 
+    async def perception_hour() -> None:
+        ran.append("perception_hour")
+
+    async def perception_night() -> None:
+        ran.append("perception_night")
+
+    async def perception_retention() -> None:
+        ran.append("perception_retention")
+
     async def release(pool: Any, *, now: Any, owner: Any) -> int:
         ran.append("quiet_release")
         return 0
@@ -366,6 +375,15 @@ def test_every_minute_runs_each_step_even_when_one_fails(monkeypatch, app_settin
             "guardian": type("G", (), {"tick": staticmethod(guardian)})(),
             "public": type("Q", (), {"tick": staticmethod(public_data)})(),
             "rituals": type("X", (), {"tick": staticmethod(rituals)})(),
+            "perception": type(
+                "Y",
+                (),
+                {
+                    "hour": staticmethod(perception_hour),
+                    "night": staticmethod(perception_night),
+                    "retention": staticmethod(perception_retention),
+                },
+            )(),
             "autopilot": type(
                 "X",
                 (),
@@ -411,5 +429,6 @@ def test_every_minute_runs_each_step_even_when_one_fails(monkeypatch, app_settin
         "quiet_release", "guardian", "weekly_check", "owner_loop", "sunday_card",
         "done", "plan", "check_ins", "aging", "attend", "live_activity",
         "handoffs", "money_back", "vault_reminders", "vault_starters", "skills", "personal_evals",
-        "rituals", "people", "errands", "public_data", "trip_leaving", "learn",
+        "rituals", "people", "errands", "public_data", "trip_leaving", "perception_hour",
+        "perception_night", "perception_retention", "learn",
     ]  # fmt: skip

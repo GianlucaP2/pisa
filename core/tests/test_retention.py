@@ -334,6 +334,71 @@ def migration_tables() -> set[str]:
 
 RULES = (PRUNED, CASCADE, KEPT, UNDECIDED)
 
+PERCEPTION_MIGRATIONS = PISA_ROOT / "perception" / "migrations"
+
+# The perception store's tables (schema `perception`, its own migration track). Its erasure is by provenance
+# (the perception spec, 3.3: an observation, a tag, a sense or an account, then the regrade), not by age, and
+# is not wired into their deletion families yet (`domain/erase.py`): each table says how its rows go.
+# table -> ("provenance", how) | ("cascade", parent) | ("journal", why)
+PERCEPTION: dict[str, tuple[str, str]] = {
+    "observation": ("provenance", "erase(O) by observation, tag, sense or account; raw text at expiry"),
+    "part": ("cascade", "observation"),
+    "segment": ("cascade", "part"),
+    "description": ("cascade", "segment"),
+    "support": ("cascade", "observation"),  # every state (resolved, expired, held) and verdict alike
+    "supersedes_pending": ("cascade", "observation"),
+    "model_output": ("cascade", "observation"),
+    "blob": ("provenance", "destroyed once no part names it (3.3 step 3); at its class's expiry"),
+    "blob_key": ("provenance", "deleted with its blob, in the same transaction"),
+    "blob_unlink": ("provenance", "a destroyed blob's address, until the drain after commit removes it"),
+    "node": ("provenance", "deleted by the regrade when no support and no live edge is left (3.3 step 4)"),
+    "facet": ("cascade", "node"),
+    "edge": ("cascade", "node"),
+    "matter_state": ("cascade", "node"),
+    "matter_head": ("cascade", "node"),
+    "expectation": ("cascade", "node"),
+    "question": ("provenance", "deleted when what its `about` names is gone (3.3 step 5)"),
+    "change_log": ("journal", "append-only ids, codes and counts, never text nor an id derived from content"),
+    "turn": (
+        "provenance",
+        "a tool turn's counters: deleted when the turn ends; erasure nulls its observation",
+    ),
+    "turn_segment": ("cascade", "turn"),
+    "turn_ref": ("cascade", "turn"),
+    "binding": ("cascade", "observation"),  # every outcome, `joined` included
+    "mention": ("cascade", "observation"),  # also with its node and its segment
+    # every kind (contradiction, overdue, lookalike, key_claim); also with either support and either node
+    "surprise": ("cascade", "observation"),
+    "priming": ("cascade", "observation"),  # also with its matter
+    "absence": ("cascade", "observation"),  # the user's answer; also with its matter and its event
+    # the live loop's queue (design 1.4, 4.1): one row per mail, the Gmail id and a state, no text. It goes
+    # with its mail in the `mail` erase (by sense and age: `store.erase._intake_clear`) and in the full erase
+    "intake": (
+        "provenance",
+        "deleted with its mail by sense and age, and by the full erase; ids and codes only",
+    ),
+    # the opt-in row (one row: flags, instants, a pause code; no user data): the user's choice, kept as they
+    # left it (turning off keeps it, off); the full erase (`erase_all`, "turn off and delete") deletes it
+    "live": (
+        "provenance",
+        "the user's opt-in: kept as they left it; deleted by the full erase, which leaves reading off",
+    ),
+}
+
+
+def perception_tables() -> dict[str, str]:
+    """Every table the perception track creates -> its CREATE TABLE statement (comments stripped)."""
+    out: dict[str, str] = {}
+    for path in sorted(PERCEPTION_MIGRATIONS.glob("*.sql")):
+        text = re.sub(r"--[^\n]*", "", path.read_text())
+        for statement in text.split(";"):
+            found = re.search(CREATE, statement)
+            if found:
+                out[found.group(1).lower()] = statement
+        assert not re.search(r"(?i)\bdrop\s+table\b", text), f"{path.name}: teach me drops"
+        assert not re.search(RENAME, text), f"{path.name}: teach me renames"
+    return out
+
 
 def test_every_table_has_a_rule() -> None:
     tables = migration_tables()
@@ -343,6 +408,24 @@ def test_every_table_has_a_rule() -> None:
     missing = sorted(tables - set(ruled))
     assert not missing, f"no retention rule (PRUNED, CASCADE, KEPT or UNDECIDED in this file): {missing}"
     assert not sorted(set(ruled) - tables), "a listed table no longer exists"
+    # the perception schema too
+    perception = perception_tables()
+    assert "observation" in perception and "blob_unlink" in perception  # the parse found it
+    missing = sorted(set(perception) - set(PERCEPTION))
+    assert not missing, f"perception: no rule (PERCEPTION in this file): {missing}"
+    assert not sorted(set(PERCEPTION) - set(perception)), "perception: a listed table no longer exists"
+
+
+def test_perception_rules_are_given_and_cascades_are_declared() -> None:
+    perception = perception_tables()
+    for table, (kind, detail) in PERCEPTION.items():
+        assert kind in ("provenance", "cascade", "journal") and detail.strip(), table
+        if kind == "cascade":
+            assert PERCEPTION[detail][0] != "journal", table
+            assert re.search(
+                rf"(?is)\breferences\s+{detail}\b[^,]*?on\s+delete\s+cascade", perception[table]
+            ), f"perception.{table} does not cascade from {detail}"
+    assert not set(PERCEPTION) & {p.table for parts in erase_rules.FAMILIES.values() for p in parts}
 
 
 def test_reasons_are_given() -> None:

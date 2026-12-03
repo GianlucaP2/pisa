@@ -1,0 +1,4 @@
+# The event kind `delivery_slot_set`: what the reader looks for, and who must have written it (`author`).
+act = "inform"
+author = "any"
+guideline = "A day or a time window for the delivery is set or announced. A guess at when it may arrive is not this kind."

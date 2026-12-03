@@ -175,7 +175,9 @@ def test_a_future_before_is_refused(client, db, auth, clock) -> None:  # type: i
 # --- The preview counts exactly what the delete removes, children too, family by family ----------------
 
 
-@pytest.mark.parametrize("family", sorted(erase_rules.FAMILIES))
+@pytest.mark.parametrize(
+    "family", sorted(f for f, parts in erase_rules.FAMILIES.items() if parts)
+)  # perception: its own tests
 def test_the_preview_equals_the_delete(
     db: psycopg.Connection, app_settings, family: erase_rules.Family
 ) -> None:  # type: ignore[no-untyped-def]

@@ -69,6 +69,9 @@ x-pisa: &pisa
     # tailscale: the certificate `tailscale serve` presents, exported by the sidecar (never its key), whose pin
     # the pairing QR carries (PISA_TLS_CERT=/etc/pisa/ts-cert/cert.pem). Empty under the other profiles.
     - ts-cert:/etc/pisa/ts-cert:ro
+    # the perception store's encrypted copies of mail (PISA_PERCEPTION_BLOBS below): not in the database, so
+    # not in a pg_dump backup. The image makes the folder its user's alone (mode 700), and a new volume takes that.
+    - perception-blobs:/var/lib/pisa/perception
 
 # Pisa's processes get the app role's URLs, and none of the other secrets in .env.
 x-pisa-env: &pisa-env
@@ -78,6 +81,8 @@ x-pisa-env: &pisa-env
   PISA_MIGRATE_PASSWORD: ""
   PISA_READONLY_PASSWORD: ""
   TS_AUTHKEY: ""
+  # an .env from before this variable has none: the default makes the upgrade work without editing it
+  PISA_PERCEPTION_BLOBS: ${PISA_PERCEPTION_BLOBS:-/var/lib/pisa/perception}
 
 x-api: &api
   <<: *pisa
@@ -297,6 +302,7 @@ volumes:
   pgdata:
   tailscale-state:
   ts-cert:
+  perception-blobs:
   caddy-data:
   caddy-config:
 

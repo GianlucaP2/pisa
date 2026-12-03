@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 
 from pisa.connectors.google.gmail import header_date_reader, parse_message
-from pisa.connectors.google.text import html_to_text
 from pisa.domain import mail_segments, visible
+from pisa.domain.html_text import html_to_text
 from pisa.domain.mail import BODY_MAX_CHARS
 from pisa.domain.mail_segments import (
     CUT_VERSION,
@@ -623,3 +623,81 @@ def test_a_text_asks_the_date_reader_about_few_values_and_only_ones_with_digits(
     segments(MailInput(sender=SHOP, text=blocks + "Please ship order 123 today."), dated=counting)
     assert len(asked) == mail_segments.HEADER_DATE_TRIES == 4
     assert all(any(ch.isdigit() for ch in v) for v in asked)
+
+
+# --- a signature above the history it sits over: it ends where the history starts -----
+
+_SIGNED_QUOTE = {
+    "en": (
+        "I will post the parcel on Monday.\n\n-- \nDavide Test\nShop Ltd, 1 Example Road\n\n"
+        "On Tue, 4 Nov 2025 at 10:00, Dana Test <dana@example.com> wrote:\n"
+        "> Can you refund order AB-1042?\n>\n> The shoes are too small.\n",
+        "Davide Test\nShop Ltd, 1 Example Road",
+        ["On Tue, 4 Nov 2025 at 10:00, Dana Test <dana@example.com> wrote:\nCan you refund order AB-1042?",
+         "The shoes are too small."],
+    ),
+    "it": (
+        "Spedisco il pacco lunedì.\n\n-- \nDavide Prova\nNegozio Srl, via Esempio 1\n\n"
+        "Il giorno mar 4 nov 2025 alle ore 10:00 Dana Prova <dana@example.com> ha scritto:\n"
+        "> Può rimborsare l'ordine AB-1042?\n>\n> Le scarpe sono troppo piccole.\n",
+        "Davide Prova\nNegozio Srl, via Esempio 1",
+        ["Il giorno mar 4 nov 2025 alle ore 10:00 Dana Prova <dana@example.com> ha scritto:\n"
+         "Può rimborsare l'ordine AB-1042?", "Le scarpe sono troppo piccole."],
+    ),
+    "de": (
+        "Ich schicke das Paket am Montag.\n\n-- \nDavid Probe\nLaden GmbH, Beispielweg 1\n\n"
+        "Am 04.11.2025 um 10:00 schrieb Dana Probe <dana@example.com>:\n"
+        "> Können Sie die Bestellung AB-1042 erstatten?\n>\n> Die Schuhe sind zu klein.\n",
+        "David Probe\nLaden GmbH, Beispielweg 1",
+        ["Am 04.11.2025 um 10:00 schrieb Dana Probe <dana@example.com>:\n"
+         "Können Sie die Bestellung AB-1042 erstatten?", "Die Schuhe sind zu klein."],
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("lang", ["en", "it", "de"])
+def test_a_signature_above_a_quote_block_ends_at_the_quote(lang: str) -> None:
+    """The quote under a signature is `quoted` (with its attribution line), the signature only its own lines;
+    the cut's new text is the sender's words alone."""
+    text, signature, quoted = _SIGNED_QUOTE[lang]
+    chunks = segments(MailInput(sender=SHOP, owner_addresses=frozenset({OWNER}), replying=True, text=text))
+    assert _by(chunks, "signature") == [signature]
+    assert _by(chunks, "quoted") == quoted
+    assert len(_by(chunks, "new")) == 1
+    assert all(c.author == "unknown" for c in chunks if c.origin == "quoted")
+    found = cut(chunks)
+    assert signature not in found.new_text and signature not in found.quoted
+    assert quoted[1] in found.quoted and quoted[1] not in found.new_text
+
+
+_SIGNED_HEADER = {
+    "en": (EN_FORWARD.replace("Regards,\nDavide Test", "-- \nDavide Test"), "Davide Test",
+           "Thursday works for me."),
+    "it": (IT_OUTLOOK_REPLY.replace("Saluti,\nGiulia Prova", "-- \nGiulia Prova"), "Giulia Prova",
+           "Giovedì va bene per me."),
+    "de": (DE_FORWARD.replace("Viele Grüße", "-- \nDavid Probe"), "David Probe", "Donnerstag passt mir gut."),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(("lang", "history"), [("en", "forwarded"), ("it", "quoted"), ("de", "forwarded")])
+def test_a_signature_above_an_unmarked_header_block_ends_at_the_header(lang: str, history: str) -> None:
+    """The header block and all under it is history (`quoted` in a reply, `forwarded` when no parent is
+    named); the signature keeps only the lines between its mark and the block."""
+    text, signature, old = _SIGNED_HEADER[lang]
+    assert "-- \n" in text
+    chunks = segments(
+        MailInput(sender=SHOP, owner_addresses=frozenset({OWNER}), replying=history == "quoted", text=text),
+        dated=DATED,
+    )
+    assert _by(chunks, "signature")[0] == signature  # (a mail's own history may carry a signature of its own)
+    assert old in _by(chunks, history)
+    assert old not in cut(chunks).new_text
+
+
+def test_a_signature_with_no_history_under_it_is_all_signature() -> None:
+    """The ruling changes nothing for a mail whose signature ends the text."""
+    chunks = segments(MailInput(text="Thanks.\n\n-- \nJan\nhttps://example.com\n"))
+    assert [(c.text, c.origin) for c in chunks] == [
+        ("Thanks.", "new"),
+        ("Jan\nhttps://example.com", "signature"),
+    ]

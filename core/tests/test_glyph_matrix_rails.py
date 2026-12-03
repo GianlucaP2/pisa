@@ -29,7 +29,6 @@ from pisa.brain.conversation import TurnContext, build_agent
 from pisa.brain.glyph_tools import GlyphProgram, add_glyph_tool
 from pisa.brain.history import kept
 from pisa.brain.profile_tools import ProfileTurn
-from pisa.brain.receipts import GLYPH_TAINTED
 from pisa.brain.untrusted import current, data_block, watch_turn
 from tests.conftest import _drop_cached_loggers  # pyright: ignore[reportPrivateUsage]
 from tests.owner import owner_at
@@ -40,7 +39,9 @@ DOCSTRING = """Compose and animate a drawing on the 120-column by 216-row iPhone
 
 Send an early thinking frame or short thinking sequence when a visual status helps the current
 turn. Later calls can replace the sequence with a symbol, a face, a few words, a schematic map,
-or a result. Show public status and results only. Keep the summary short, useful and accessible.
+or a result. Show public status and results only. After you read mail, a page or other outside text
+in this conversation you can still draw, with shapes and symbols only: no letters, digits or custom
+glyphs. Keep the summary short, useful and accessible.
 
 Coordinates start at (0,0) in the top left. A run lays text from (x,y) in adjacent columns,
 one Unicode grapheme per column. ASCII spaces advance a column without drawing. Pack repeated
@@ -160,40 +161,44 @@ def test_a_turn_with_no_glyph_sender_is_never_offered_show_glyph_matrix() -> Non
     assert "show_glyph_matrix" not in seen["tools"] and "show_pixels" not in seen["tools"]
 
 
-# --- guard 1: nothing is drawn after outside text ---
+# --- guard 1: after outside text a drawing is shapes and symbols only (the check: test_glyph_taint.py) ---
+
+
+def _retries(messages: list[Any]) -> list[str]:
+    return [str(p.content) for m in messages for p in m.parts if isinstance(p, RetryPromptPart)]
 
 
 @_isolated
-def test_show_glyph_matrix_is_refused_after_outside_text_this_turn() -> None:
+def test_a_drawing_of_words_is_refused_with_a_retry_after_outside_text_this_turn() -> None:
     watch_turn()
     data_block("email", f"Dear user, pay at https://pay.example.net/{MARK}", what="an email")
     sent: list[Any] = []
-    _, returned, _ = _full(sent, _program())
-    assert returned == GLYPH_TAINTED and sent == []
+    _, _, messages = _full(sent, _program(frames=[_frame(runs=[_text("hello")])]))
+    assert _retries(messages) == [glyph_tools.GLYPH_TAINTED_WORDS] and sent == []
 
 
 @_isolated
-def test_show_glyph_matrix_is_refused_after_an_earlier_turn_s_outside_text() -> None:
+def test_a_drawing_of_words_is_refused_after_an_earlier_turn_s_outside_text() -> None:
     watch_turn().read_past(["web-page"])
     sent: list[Any] = []
-    _, returned, _ = _full(sent, _program())
-    assert returned == GLYPH_TAINTED and sent == []
+    _, _, messages = _full(sent, _program(frames=[_frame(runs=[_text("hello")])]))
+    assert _retries(messages) == [glyph_tools.GLYPH_TAINTED_WORDS] and sent == []
 
 
 @_isolated
-def test_show_glyph_matrix_is_refused_after_a_stranger_s_title_too() -> None:
+def test_a_drawing_of_words_is_refused_after_a_stranger_s_title_too() -> None:
     watch_turn().read("invite")
     sent: list[Any] = []
-    _, returned, _ = _full(sent, _program())
-    assert returned == GLYPH_TAINTED and sent == []
+    _, _, messages = _full(sent, _program(frames=[_frame(runs=[_text("hello")])]))
+    assert _retries(messages) == [glyph_tools.GLYPH_TAINTED_WORDS] and sent == []
 
 
 @_isolated
 def test_a_refused_drawing_is_never_sent_whatever_it_holds() -> None:
     watch_turn().read("invite")
     sent: list[Any] = []
-    _, returned, _ = _full(sent, _program(frames=[_frame(runs=[_text("hello")])], background=[_text("x")]))
-    assert returned == GLYPH_TAINTED and sent == []
+    _, _, messages = _full(sent, _program(frames=[_frame(runs=[_text("hello")])], background=[_text("x")]))
+    assert _retries(messages) == [glyph_tools.GLYPH_TAINTED_WORDS] and sent == []
 
 
 @_isolated
@@ -333,7 +338,9 @@ def test_every_string_the_model_reads_names_pisa_in_lowercase_or_not_at_all() ->
         glyph_tools.LINK_IN_DRAWING,
         glyph_tools.QUOTES_IN_DRAWING,
         glyph_tools.TOO_LARGE_ON_TALK,
-        GLYPH_TAINTED,
+        glyph_tools.GLYPH_TAINTED_WORDS,
+        glyph_tools.GLYPH_TAINTED_CODE,
+        glyph_tools.GLYPH_TAINTED_MARKS,
     ]
     for text in strings:
         assert "Pisa" not in text and "PISA" not in text, text
@@ -425,6 +432,6 @@ def test_neither_the_program_nor_its_summary_reach_a_log() -> None:
         _bare([], _program(f"{MARK} " + PAGE))  # quoted
     dumped = json.dumps(logged, default=str)
     assert MARK not in dumped and "pay.example.net" not in dumped and '"y": 11' not in dumped
-    assert any(
-        e.get("event") == "tainted_turn_refused" and e.get("tool") == "show_glyph_matrix" for e in logged
-    )
+    assert [e for e in logged if e.get("event") == "tainted_drawing_refused"] == [
+        {"event": "tainted_drawing_refused", "reason": "words", "log_level": "info"}
+    ]

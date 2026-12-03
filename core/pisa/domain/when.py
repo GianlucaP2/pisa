@@ -43,7 +43,7 @@ unresolved, which is why the extraction asks for the date words alone.
 
 import threading
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from functools import cache, lru_cache
@@ -553,7 +553,7 @@ def _group(data: _Data, toks: list[_Tok], i: int) -> tuple[_Item, int] | None:
     end = j
     if seps and seps[0].text in data.date_syms and seps[0].text != ":":
         if (
-            len(nums) == 3
+            len(nums) in (2, 3)
             and seps[0].text == "."
             and end < len(toks)
             and toks[end].text == "."
@@ -656,8 +656,16 @@ def _settle(data: _Data, items: list[_Item]) -> list[_Item]:
             kinds = {m[0] for m in item.options}
             pick = item.options[0]
             if kinds == {"month", "wd"}:
+                # another item that can only be a month (or a numeric date, which holds one) makes this word
+                # the weekday: an expression names one month, so a word that is both a weekday's and a
+                # month's abbreviation, beside a day and another month, is the weekday
+                month_elsewhere = any(
+                    k != idx and (other.kind == "date" or {m[0] for m in other.options} == {"month"})
+                    for k, other in enumerate(items)
+                )
                 near = [items[k] for k in (idx - 1, idx + 1) if 0 <= k < len(items)]
-                wanted = "month" if any(n.kind in ("num", "ord") for n in near) else "wd"
+                numbered = any(n.kind in ("num", "ord") for n in near)
+                wanted = "month" if numbered and not month_elsewhere else "wd"
                 pick = next(m for m in item.options if m[0] == wanted)
             item = _Item(pick[0], pick, item.options, item.space)
         out.append(item)
@@ -987,6 +995,18 @@ def _languages() -> tuple[str, ...]:
     return tuple(sorted({str(v.getLanguage()) for v in icu.Locale.getAvailableLocales().values()} - {""}))
 
 
+def _subtag(tag: str) -> str:
+    return tag.replace("_", "-").split("-", 1)[0].casefold()
+
+
+def languages_after(first: Iterable[str]) -> tuple[str, ...]:
+    """Every language ICU has data for (BCP 47 language subtags, sorted) whose subtag no tag of `first`
+    names: what a reader tries only after the languages it knows missed (v0.1.7's lazy order). No table is
+    built here; each is built the first time it is read."""
+    known = {_subtag(t) for t in first if t}
+    return tuple(t for t in _languages() if t not in known)
+
+
 def build_tables() -> int:
     """Build every ICU language's table now (about 5 s and 33 MB, once per process) and return how many this
     process holds. A caller on an event loop runs it in a thread, so the loop keeps serving."""
@@ -1002,7 +1022,7 @@ def stated_instant(expr: str, *, sent_at: datetime, first: tuple[str, ...] = ())
     every other ICU has, and the first match ends the search. A language's table is built the first time it is
     tried: every language costs about 5 s and 33 MB, once per process, so only mail intake calls this."""
     later = sent_at + timedelta(days=366)
-    for lang in dict.fromkeys((*first, *_languages())):
+    for lang in (*dict.fromkeys(t for t in first if t), *languages_after(first)):
         got = resolve(expr, lang=lang, sent_at=sent_at, tz=UTC, direction="back")
         if got is not None and got.precision == "instant":
             again = resolve(expr, lang=lang, sent_at=later, tz=UTC, direction="back")

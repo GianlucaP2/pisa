@@ -1,13 +1,17 @@
 """Model tool for the phone's native, read-only glyph surface (core:4's GlyphMatrix).
 
-What the rails keep, here and around it: nothing is drawn in a turn that read outside text
-(`receipts.TaintedTurn`); the summary and every word on the canvas are checked like any model-written words a
-stranger could be shown (a link that is not the user's own, words quoted from outside text); the program is
-cut from the saved turn (`history.kept`) and never logged; the frame stays on the phone."""
+What the rails keep, here and around it: in a turn that read outside text a drawing may hold shapes and
+symbols only, no letters, digits, custom glyphs, sub-cell blocks or scannable pattern (`tainted_refusal`,
+run by `receipts.TaintedTurn`); the summary and every word on the canvas are checked like any
+model-written words a stranger could be shown (a link that is not the user's own, words quoted from outside
+text); the program is cut from the saved turn (`history.kept`) and never logged; the frame stays on the
+phone."""
 
 import json
+import math
 import unicodedata
 from collections.abc import Awaitable, Callable
+from itertools import pairwise
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -179,6 +183,18 @@ LINK_IN_DRAWING = (
 QUOTES_IN_DRAWING = (
     "Not shown: the drawing repeats words from an email or a page. Draw it with your own words."
 )
+GLYPH_TAINTED_WORDS = (
+    "Not shown: this turn read outside text, so a drawing may hold no letters, digits or custom glyphs. "
+    "Draw with shapes and symbols only, then try again."
+)
+GLYPH_TAINTED_CODE = (
+    "Not shown: this drawing has a pattern a camera could read as a code. "
+    "Use fewer, larger shapes, then try again."
+)
+GLYPH_TAINTED_MARKS = (
+    "Not shown: this turn read outside text, so a drawing may hold at most 12 marks. "
+    "Draw a simpler picture, then try again."
+)
 TOO_LARGE_ON_TALK = (
     "Not shown: this drawing is too large to send while talking. Simplify it: use fewer frames, runs or "
     "cells, then try again."
@@ -234,6 +250,200 @@ def _refused(program: GlyphProgram, held: ProfileTurn) -> str | None:
     return None
 
 
+# --- a drawing in a turn that read outside text: shapes and symbols only, nothing a camera reads as a code
+
+Reason = Literal["words", "custom_glyph", "subcell", "code", "marks"]
+_ENCLOSED_ALPHANUMERIC = range(0x1F100, 0x1F200)  # squared letters, regional indicators
+_KEYCAP = 0x20E3  # combining enclosing keycap
+_SUBCELL = (range(0x2580, 0x25A0), range(0x2800, 0x2900), range(0x1FB00, 0x1FC00))  # blocks, braille, legacy
+_MAX_TRANSITIONS = 8
+_MAX_MARKS = 12
+# a mark at brightness 0 is invisible: the code check runs at each of these cuts (cells at least this bright)
+_CUTS = (0.001, 0.25, 0.5, 0.75)
+_UNLIT = -1.0
+
+Marks = list[tuple[int, int, str, float, float]]  # (x, y, grapheme, scale, brightness)
+
+
+def _is_word_char(char: str) -> bool:
+    """A letter or a digit of any script, or a code point that becomes one under NFKC (a circled, superscript
+    or fullwidth one, a trademark sign), or one of the enclosed alphanumerics and the keycap."""
+    code = ord(char)
+    if code in _ENCLOSED_ALPHANUMERIC or code == _KEYCAP:
+        return True
+    return any(unicodedata.category(c)[0] in "LN" for c in (char, *unicodedata.normalize("NFKC", char)))
+
+
+def _blank(grapheme: str) -> bool:
+    """A grapheme that draws nothing: spaces, controls and format characters only."""
+    return all(unicodedata.category(c) in ("Zs", "Zl", "Zp", "Cc", "Cf") or c.isspace() for c in grapheme)
+
+
+def _marks_of(runs: list[GlyphRun], cells: list[GlyphCell]) -> Marks:
+    marks: Marks = [
+        (run.x + i, run.y, grapheme, run.scale, run.brightness)
+        for run in runs
+        for i, grapheme in enumerate(graphemes(run.text))
+    ]
+    marks.extend((cell.x, cell.y, cell.symbol, cell.scale, cell.brightness) for cell in cells)
+    return marks
+
+
+def _paint(grid: list[list[float]], marks: Marks) -> None:
+    """Lay the marks over the grid, each cell keeping the brightness of the last mark drawn on it."""
+    for x, y, grapheme, scale, brightness in marks:
+        if _blank(grapheme):
+            continue
+        side = math.ceil(scale)
+        for row in grid[y : y + side]:
+            for column in range(x, min(x + side, COLUMNS)):
+                row[column] = brightness
+
+
+def _runs(line: list[bool]) -> list[tuple[bool, int, int]]:
+    """The maximal runs of a line as (lit, start, length)."""
+    found: list[tuple[bool, int, int]] = []
+    for index, lit in enumerate(line):
+        if found and found[-1][0] == lit:
+            found[-1] = (lit, found[-1][1], found[-1][2] + 1)
+        else:
+            found.append((lit, index, 1))
+    return found
+
+
+def _ratio(lengths: list[int], parts: list[int]) -> bool:
+    """Whether `lengths` are `parts` of one unit (the total over the parts' sum), each within half of its
+    expected length. Integers only."""
+    total, whole = sum(lengths), sum(parts)
+    return all(
+        2 * abs(whole * length - part * total) <= part * total
+        for length, part in zip(lengths, parts, strict=True)
+    )
+
+
+def _sequences(line: list[bool], parts: list[int]) -> list[tuple[int, int]]:
+    """Where in `line` consecutive runs, the first one lit, are in the ratio of `parts`: the (start, end) of
+    each one's middle run, end exclusive."""
+    runs = _runs(line)
+    count = len(parts)
+    found: list[tuple[int, int]] = []
+    for i in range(len(runs) - count + 1):
+        window = runs[i : i + count]
+        if window[0][0] and _ratio([w[2] for w in window], parts):
+            middle = window[count // 2]
+            found.append((middle[1], middle[1] + middle[2]))
+    return found
+
+
+def _confirmed(rows: list[list[bool]], columns: list[list[bool]], parts: list[int]) -> bool:
+    """A row sequence in the ratio of `parts`, confirmed on the column through the centre of its middle run
+    by a sequence of the same ratio whose middle run holds that row."""
+    for y, line in enumerate(rows):
+        for start, end in _sequences(line, parts):
+            if any(a <= y < b for a, b in _sequences(columns[(start + end - 1) // 2], parts)):
+                return True
+    return False
+
+
+def _finder_or_bullseye(grid: list[list[bool]]) -> bool:
+    """A QR-style finder (1:1:3:1:1) or a bullseye (seven equal runs) in the lit cells or in their complement,
+    read within the lit cells' bounding box padded by one cell."""
+    ys = [y for y, row in enumerate(grid) if any(row)]
+    xs = [x for x in range(COLUMNS) if any(row[x] for row in grid)]
+    top, bottom = max(ys[0] - 1, 0), min(ys[-1] + 1, ROWS - 1)
+    left, right = max(xs[0] - 1, 0), min(xs[-1] + 1, COLUMNS - 1)
+    for flip in (False, True):
+        rows = [[cell != flip for cell in row[left : right + 1]] for row in grid[top : bottom + 1]]
+        columns = [list(column) for column in zip(*rows, strict=True)]
+        if _confirmed(rows, columns, [1, 1, 3, 1, 1]) or _confirmed(rows, columns, [1] * 7):
+            return True
+    return False
+
+
+def _transitions(line: list[bool]) -> int:
+    return sum(a != b for a, b in pairwise(line))
+
+
+def _scannable(grid: list[list[bool]]) -> bool:
+    """Whether a camera could read the lit cells as a code: a line that flips too often (a barcode's bars, a
+    matrix code's modules), or a finder or bullseye pattern."""
+    if not any(any(row) for row in grid):
+        return False
+    if any(_transitions(row) > _MAX_TRANSITIONS for row in grid):
+        return True
+    if any(_transitions(list(column)) > _MAX_TRANSITIONS for column in zip(*grid, strict=True)):
+        return True
+    return _finder_or_bullseye(grid)
+
+
+def tainted_reason(program: GlyphProgram) -> Reason | None:
+    """Why a drawing may not be shown in a turn that read outside text (pure; the reasons in this order):
+    None when it may."""
+    background = _marks_of(program.background, [])
+    layers = [background, *(_marks_of(frame.runs, frame.cells) for frame in program.frames)]
+    if any(_is_word_char(c) for layer in layers for _, _, g, _, _ in layer for c in g):
+        return "words"
+    if program.glyphs:
+        return "custom_glyph"
+    if any(ord(c) in block for layer in layers for _, _, g, _, _ in layer for c in g for block in _SUBCELL):
+        return "subcell"
+    base = [[_UNLIT] * COLUMNS for _ in range(ROWS)]
+    _paint(base, background)
+    for layer in layers[1:]:
+        grid = [row[:] for row in base]
+        _paint(grid, layer)
+        if any(_scannable([[b >= cut for b in row] for row in grid]) for cut in _CUTS):
+            return "code"
+    if _mark_count(program) > _MAX_MARKS or not _rigid(program):
+        return "marks"
+    return None
+
+
+def _rigid(program: GlyphProgram) -> bool:
+    """Whether the tracked cells move as one group: between any two frames, every id they both hold is shifted
+    by the same (dx, dy). Glyphs and brightness may change, and an id may appear or go; a set of ids that
+    reshapes itself (a letter in each frame) is not a group that moves."""
+    placed = [
+        {unicodedata.normalize("NFC", c.id): (c.x, c.y) for c in frame.cells if not _blank(c.symbol)}
+        for frame in program.frames
+    ]
+    for i, before in enumerate(placed):
+        for after in placed[i + 1 :]:
+            shifts = {
+                (after[k][0] - before[k][0], after[k][1] - before[k][1]) for k in before.keys() & after.keys()
+            }
+            if len(shifts) > 1:
+                return False
+    return True
+
+
+def _mark_count(program: GlyphProgram) -> int:
+    """The marks of a whole program, at any brightness: each place a non-blank grapheme is written in the
+    background or any frame counts once, and each tracked cell id counts once however far it moves. A
+    mark's scale never changes the count."""
+    places = {
+        (x, y)
+        for layer in (_marks_of(program.background, []), *(_marks_of(f.runs, []) for f in program.frames))
+        for x, y, grapheme, _, _ in layer
+        if not _blank(grapheme)
+    }
+    tracked = {
+        unicodedata.normalize("NFC", cell.id)
+        for frame in program.frames
+        for cell in frame.cells
+        if not _blank(cell.symbol)
+    }
+    return len(places) + len(tracked)
+
+
+def tainted_refusal(program: GlyphProgram) -> str | None:
+    """The refusal (the model's words) a drawing earns in a turn that read outside text, else None."""
+    reason = tainted_reason(program)
+    if reason is None:
+        return None
+    return {"code": GLYPH_TAINTED_CODE, "marks": GLYPH_TAINTED_MARKS}.get(reason, GLYPH_TAINTED_WORDS)
+
+
 def add_glyph_tool(
     agent: Agent[Any, Any], send: SendGlyphMatrix, loop: Round | None, held: ProfileTurn
 ) -> None:
@@ -255,7 +465,9 @@ def add_glyph_tool(
 
         Send an early thinking frame or short thinking sequence when a visual status helps the current
         turn. Later calls can replace the sequence with a symbol, a face, a few words, a schematic map,
-        or a result. Show public status and results only. Keep the summary short, useful and accessible.
+        or a result. Show public status and results only. After you read mail, a page or other outside text
+        in this conversation you can still draw, with shapes and symbols only: no letters, digits or custom
+        glyphs. Keep the summary short, useful and accessible.
 
         Coordinates start at (0,0) in the top left. A run lays text from (x,y) in adjacent columns,
         one Unicode grapheme per column. ASCII spaces advance a column without drawing. Pack repeated

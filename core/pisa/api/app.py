@@ -52,6 +52,7 @@ from pisa.api import notices as notices_api
 from pisa.api import owner as owner_api
 from pisa.api import pairing as pairing_api
 from pisa.api import people as people_api
+from pisa.api import perception as perception_api
 from pisa.api import public as public_api
 from pisa.api import rituals as rituals_api
 from pisa.api import server as server_api
@@ -250,6 +251,7 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
     app.include_router(dossier_api.router)
     app.include_router(settings_api.router)
     app.include_router(erase_api.router)
+    app.include_router(perception_api.router)  # contract 2.9: the second reading, pisa's questions
     app.include_router(conversations_api.router)  # a device's conversation, deleted at their word
     app.include_router(briefings.router)
     app.include_router(

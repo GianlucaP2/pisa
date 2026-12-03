@@ -73,6 +73,13 @@ DEVICE_OP_CLASSES: dict[str, ActionClass] = {
     "ai_slot": "egress",
     "signing_policy": "policy",
     "signing_policy_cancel": "account",  # a cancel only keeps the stricter policy: the minimum signs it
+    # contract 2.9: reading the second copy of their mail turns a new flow of it to a model on (`egress`);
+    # turning it off only stops one; an answer to one of pisa's questions writes only to perception's own
+    # store, is undone by erasing it, and is signed because only a device signature is the user's word
+    # (design D8, D9; E1 ruled)
+    "perception_on": "egress",
+    "perception_off": "account",
+    "perception_answer": "account",
 }
 
 

@@ -1,0 +1,17 @@
+# The event kind `acknowledged`: what the reader looks for, and who must have written it (`author`).
+act = "accept"
+author = "any"
+guideline = "The other side confirms the matter is received or settled. Thanks for writing, or a greeting, is not this kind. In a mail the user wrote, their own \"received, thanks\" is `owner_replied`."
+
+[[examples]]
+lang = "it"
+text = "Ricevuto, per noi è tutto a posto."
+
+[[examples]]
+lang = "en"
+text = "That's everything we needed, thank you."
+
+[[examples]]
+lang = "pt"
+text = "Agradecemos o seu contacto."
+not = true

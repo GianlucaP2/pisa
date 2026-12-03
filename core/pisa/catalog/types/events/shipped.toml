@@ -1,0 +1,17 @@
+# The event kind `shipped`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "The goods left the sender: handed over, dispatched, on their way. A promise to ship is a promise, not this kind."
+
+[[examples]]
+lang = "es"
+text = "Tu pedido ya va de camino."
+
+[[examples]]
+lang = "en"
+text = "dropped the box at the post office this morning"
+
+[[examples]]
+lang = "fr"
+text = "Nous expédierons dès réception du paiement."
+not = true

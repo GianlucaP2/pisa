@@ -323,6 +323,7 @@ ALWAYS_STEPS = frozenset(
         "personal_evals",
         "owner_loop",  # the weekly talk report and the scenario candidates: numbers and rows, no push
         "vault_redact",
+        "perception_retention",  # expiry and the purge: reads the store only
     }
 )
 

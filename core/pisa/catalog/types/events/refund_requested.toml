@@ -1,0 +1,17 @@
+# The event kind `refund_requested`: what the reader looks for, and who must have written it (`author`).
+act = "request"
+author = "any"
+guideline = "A refund or a return is asked for, or the shop records that it was."
+
+[[examples]]
+lang = "fr"
+text = "Je demande le remboursement de cet achat."
+
+[[examples]]
+lang = "es"
+text = "Hemos registrado tu solicitud de devolución."
+
+[[examples]]
+lang = "en"
+text = "How do refunds work with you?"
+not = true

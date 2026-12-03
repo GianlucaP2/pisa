@@ -1,0 +1,4 @@
+# The event kind `delivery_slot_moved`: what the reader looks for, and who must have written it (`author`).
+act = "inform"
+author = "any"
+guideline = "A delivery day or time window that was already set is moved to another one."

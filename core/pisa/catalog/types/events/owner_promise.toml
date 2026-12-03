@@ -1,0 +1,17 @@
+# The event kind `owner_promise`: what the reader looks for, and who must have written it (`author`).
+act = "promise"
+author = "owner"
+guideline = "The user commits to do something specific later. Only in the user's own new text. A plan addressed to nobody, or a maybe, is not a promise."
+
+[[examples]]
+lang = "pt"
+text = "Envio-lhe o comprovativo amanhã de manhã."
+
+[[examples]]
+lang = "en"
+text = "I'll drop the forms off on Wednesday."
+
+[[examples]]
+lang = "it"
+text = "Dovrei riuscire a passare, vediamo."
+not = true

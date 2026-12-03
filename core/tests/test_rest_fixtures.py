@@ -73,3 +73,23 @@ def test_the_core13_rest_fixtures_match_the_api_models() -> None:
     assert all((t.priority_reason is None) == (t.priority_source == "owner") for t in low.tasks)
     events = schemas.EventsResponse.model_validate_json(load("events.json"))
     assert [e.attended_at is not None for e in events.events] == [True, False]
+
+
+def test_the_perception_fixtures_match_the_api_models() -> None:
+    """Contract 2.9: the state, pisa's questions, the quiet lines and an answer."""
+    from pisa.api import schemas
+
+    def load(name: str) -> str:
+        return (PROTOCOL_DIR / "fixtures" / "rest" / name).read_text()
+
+    state = schemas.PerceptionState.model_validate_json(load("perception_state.json"))
+    assert state.enabled and state.paused is not None and state.paused.code == "budget_exceeded"
+    listed = schemas.QuestionList.model_validate_json(load("questions.json"))
+    assert [q.kind for q in listed.questions] == ["confirm_step", "contradiction"]
+    choices = listed.questions[1].choices
+    assert choices is not None and [c.code for c in choices] == ["a", "b"]
+    assert all(s.ref is None or s.ref.startswith("email:") for q in listed.questions for s in q.sources)
+    late = schemas.MaybeLate.model_validate_json(load("maybe_late.json"))
+    assert len(late.items) <= 3 and late.items[0].event == "shipped"
+    answered = schemas.QuestionAnswered.model_validate_json(load("question_answered.json"))
+    assert answered.state == "answered" and answered.question == listed.questions[0].id

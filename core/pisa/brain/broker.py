@@ -14,6 +14,12 @@ this response, its round) takes it from `call.view`, which only the chat door ha
 
 The MCP server (`Broker.server`) is in process, built when something asks for it and off by default: its list
 and annotations come from the declarations, and chat never crosses it.
+
+**Data tools** (off by default): a tool whose MCP definition is data rather than a declared body (the graph
+tools of `pisa.perception.tools`). A broker serves them only when it is built with `data_tools=True`, which
+no turn of the running server does; on any other broker `register` refuses, and the list, the calls and the
+digest are exactly as before. A data tool runs through the same rail chain as every other call, and in a
+turn whose context holds outside text an outward data tool is not offered at all.
 """
 
 import hashlib
@@ -131,6 +137,31 @@ class ToolSpec:
         return self.tool.tool_def
 
 
+@dataclass(frozen=True)
+class DataResult:
+    """A data tool's result: its MCP `structuredContent`, and whether it is a refusal the model can fix.
+    `error_code`: the call never reached the tool (a JSON-RPC error, such as -32602 for invalid params)."""
+
+    structured: Mapping[str, Any]
+    is_error: bool = False
+    error_code: int | None = None
+
+
+@dataclass(frozen=True)
+class DataTool:
+    """A tool served from its MCP definition (`name`, `title`, `description`, `inputSchema`, `outputSchema`,
+    `annotations`) and a body that takes the arguments. `outward`: it reaches someone else (never offered in a
+    turn whose context holds outside text)."""
+
+    definition: Mapping[str, Any]
+    body: Callable[[Mapping[str, Any]], Awaitable[DataResult]]
+    outward: bool = False
+
+    @property
+    def name(self) -> str:
+        return str(self.definition["name"])
+
+
 def annotations_for(row: Declaration) -> dict[str, bool]:
     """The MCP hints of a declaration (the only place they are written):
     - `readOnlyHint`: a read;
@@ -228,13 +259,18 @@ def _problems(error: ValidationError) -> str:
 class Broker:
     """The rails of one turn and the door for a call that did not come from the chat model."""
 
-    def __init__(self, rails: Sequence[Rail], *, held_back: Collection[str] = ()) -> None:
+    def __init__(
+        self, rails: Sequence[Rail], *, held_back: Collection[str] = (), data_tools: bool = False
+    ) -> None:
         self.rails: tuple[Rail, ...] = tuple(rails)
         # the tools whose `when` does not hold this turn: registered, but not offered to anyone (the set is
         # the turn's own and is filled as it is built)
         self.held_back = held_back
         self._agent: Agent[Any, Any] | None = None
         self._server: Server[Any] | None = None
+        # tools served from data (see the module docstring): off unless the broker is built with them
+        self.data_tools_on = data_tools
+        self._data: dict[str, DataTool] = {}
 
     def attach(self, agent: Agent[Any, Any]) -> None:
         """The agent whose tools this broker calls (read when asked: a tool the turn withholds is gone)."""
@@ -268,6 +304,38 @@ class Broker:
             for name, spec in self.specs().items()
             if door in spec.row.origins and (door == "chat" or not spec.tool.function_schema.takes_ctx)
         }
+
+    # --- the data tools (off by default)
+
+    def register(self, tool: DataTool) -> None:
+        """Serve a data tool. Refused on a broker built without `data_tools=True`, and for a name the agent's
+        tools or another data tool already use."""
+        if not self.data_tools_on:
+            raise RuntimeError("data tools are off on this broker")
+        if tool.name in self._data or tool.name in self.specs():
+            raise ValueError(f"tool {tool.name!r} is registered already")
+        self._data[tool.name] = tool
+
+    def data_offered(self, *, outside_text: bool) -> list[DataTool]:
+        """The data tools offered now, in the order they were registered: none when the switch is off, and no
+        outward one in a turn whose context holds outside text."""
+        if not self.data_tools_on:
+            return []
+        return [t for t in self._data.values() if not (outside_text and t.outward)]
+
+    async def call_data(
+        self, name: str, args: Mapping[str, Any], origin: CallOrigin = "code", *, outside_text: bool = True
+    ) -> DataResult:
+        """A data tool's call, through the same rail chain as every other call. A tool not offered (the switch
+        off, an unknown name, an outward tool after outside text) is refused before any rail or body.
+        `outside_text` defaults to True: a context is taken to hold outside text unless the caller knows."""
+        tool = next((t for t in self.data_offered(outside_text=outside_text) if t.name == name), None)
+        if tool is None:
+            return DataResult({"code": "no_such_tool"}, is_error=True)
+        result = await self.dispatch(Call(name, dict(args), origin), tool.body)
+        if isinstance(result, DataResult):
+            return result
+        return DataResult({"code": "refused", "text": str(result)}, is_error=True)  # a rail answered instead
 
     # --- the chain
 
@@ -344,6 +412,8 @@ class Broker:
                     }
                 )
             )
+        for data in self.data_offered(outside_text=True) if origin != "chat" else []:
+            tools.append(Tool.model_validate(dict(data.definition)))
         return tools
 
     def digest(self, origin: CallOrigin = "mcp") -> str:
@@ -364,6 +434,18 @@ class Broker:
                 return ListToolsResult(tools=self.list_tools("mcp"))
 
             async def on_call_tool(_: Any, params: Any) -> CallToolResult:
+                if any(t.name == params.name for t in self.data_offered(outside_text=True)):
+                    done = await self.call_data(params.name, params.arguments or {}, "mcp")
+                    if done.error_code is not None:
+                        from mcp.shared.exceptions import MCPError
+
+                        raise MCPError(done.error_code, "invalid params")
+                    body = json.dumps(done.structured, ensure_ascii=False, sort_keys=True)
+                    return CallToolResult(
+                        content=[TextContent(text=body)],
+                        structured_content=dict(done.structured),
+                        is_error=done.is_error,
+                    )
                 text = await self.call(params.name, params.arguments or {}, "mcp")
                 failed = results.status_of(text) == results.ERROR
                 return CallToolResult(content=[TextContent(text=text)], is_error=failed)

@@ -82,6 +82,7 @@ def test_the_minute_s_steps_split_into_three_groups_each_once(client) -> None:  
         "gmail",
         "calendar",
         "gmail_reconcile",
+        "perception",
     }  # their own schedules
     assert all(worker_steps.job_named(rt(client), s.name) is not None for s in worker_steps.STEPS)
     assert set(worker_steps.MINUTE_GROUPS) == {"on_time", "plan", "initiative"}

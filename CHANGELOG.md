@@ -7,6 +7,39 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.13
+
+Contract 2.9 (additive: a 2.8 app is served as before and never sees the new routes).
+
+- **A second reading of your mail, off until you turn it on.** With the experimental feature `perception` on, and
+  once you sign "turn on" in the pisa app (or run `pisa perception on` where the signing policy lets this server
+  act for it), pisa reads each new mail a second time to follow what is still open (orders, deliveries, refunds,
+  appointments) and prepares its own questions. It reads only mail that arrives after you turn it on, never the
+  past, never acts and never sends anything. `pisa perception status` and `pisa perception off` are there too.
+- **A folder for the copies.** The compose file mounts a volume `perception-blobs` at `/var/lib/pisa/perception` in the api and the worker and sets `PISA_PERCEPTION_BLOBS` to it, so a server installed from the bundle can turn the second reading on; the copies are not in the `pg_dump` backup.
+- **Nothing is shown yet.** In this release the questions and the "maybe late" lines are not shown anywhere: for a
+  user who turned the second reading on, pisa reads and keeps its notes, and `GET /v1/questions` and the maybe-late
+  route answer empty lists. They are shown in a later release.
+- **Compliance: a model sees your mail.** The second reading sends each new mail's text, and the names,
+  addresses and reference numbers pisa already holds about the same matter, to the model you chose for the slot
+  "Second reading of mail". There is no default model: with none chosen, nothing is sent. Choosing one asks for
+  your AI consent afresh, and the consent sheet and `pisa consent` say so. It costs at most 1 cent per mail and 30
+  cents per day, inside your AI caps.
+- **Compliance: what is kept and for how long.** pisa's copy of a mail's text and attachments expires 30 days after
+  the mail (attachments are encrypted on disk); what pisa worked out from them stays until you erase it. Turning
+  the reading off stops it and keeps that data under the same retention; "Turn off and delete" also erases it.
+  There is a new erase family, "What pisa worked out from your mail", signed like every erase, and the `mail`
+  erase takes pisa's copy of a mail with it. Disconnecting Google removes what pisa read through it. There is no
+  export of this data yet.
+- **Compliance: your answers.** An answer to one of pisa's questions is signed by your phone, is recorded only in
+  pisa's own store, never produces a send or a payment, and is undone by erasing it.
+- `pisa doctor --live` says when pisa cannot read or write the store of this reading as the role the server runs
+  as (a missing GRANT, or `pisa migrate` not run).
+- **The home canvas draws after mail too.** In a conversation that read mail or another outside text, pisa can still
+  draw, with shapes and symbols only.
+- Compliance: the drawing stays on your own phone, carries the AI mark, and after outside text can hold no text,
+  link or scannable code (anti-injection; App Store 2.5.2; AI Act Art. 50).
+
 ### 0.1.12
 
 - **A phone that held a Face ID key before 0.1.10 could not register its new key.** The 0.1.10 update labelled

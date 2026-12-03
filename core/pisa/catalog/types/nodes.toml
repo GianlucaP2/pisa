@@ -1,0 +1,20 @@
+# The node types of the graph. `class` is entity, event or matter; `maps` is the schema.org name (for export and
+# for reading mail markup, never a call to any service); `facets` name each facet a type may hold and its
+# strength (a `key` is a hard key only when the value stands whole and was not read by a reader). `single`
+# names the facets a node holds one value of: two different values of one in a cluster are a contradiction
+# (a key that names a thing, an attribute that describes it; a person may have several addresses, and a
+# booking's time may move, so neither is single).
+# `event.*` and `matter.*` are templates: an event type is `event.<kind>` for each file in `types/events/`, a
+# matter type is `matter.<kind>` for each folder in `matters/`. `attrs` lists the codes an event may carry.
+org      = { class = "entity", maps = "Organization", facets = { domain = "structure", name = "name", vat_id = "key" }, single = ["vat_id"] }
+person   = { class = "entity", maps = "Person", facets = { email = "key", phone = "key", name = "name" } }                  # text and structure only: no face, no voice
+product  = { class = "entity", maps = "Product", facets = { gtin = "key", name = "name", type = "attribute", colour = "attribute", material = "attribute", appearance = "appearance" }, single = ["gtin", "colour", "material"] }
+thing    = { class = "entity", maps = "IndividualProduct", facets = { serial = "key", appearance = "appearance" }, single = ["serial"] }        # this lamp, an instance_of a product
+place    = { class = "entity", maps = "Place", facets = { provider_id = "key", name = "name", address = "attribute" }, single = ["provider_id", "address"] }
+order    = { class = "entity", maps = "Order", facets = { order_number = "key", amount = "attribute" }, single = ["order_number", "amount"] }                   # the key's issuer is the seller's org
+parcel   = { class = "entity", maps = "ParcelDelivery", facets = { tracking_number = "key" }, single = ["tracking_number"] }                             # any issuer
+booking  = { class = "entity", maps = "Reservation", facets = { confirmation_number = "key", cal_uid = "structure", when = "attribute" }, single = ["confirmation_number"] }
+document = { class = "entity", maps = "DigitalDocument", facets = { invoice_number = "key", blob = "structure", amount = "attribute" }, single = ["invoice_number", "amount"] }
+account  = { class = "entity", maps = "BankAccount", facets = { iban = "key", payment_ref = "key" }, single = ["iban"] }
+"event.*"  = { class = "event", attrs = { status = ["promised", "done", "refused", "tentative"], relation = ["opens", "advances", "restates", "replaces", "answers", "settles", "withdraws"] } }
+"matter.*" = { class = "matter" }                                                                                          # one per matter kind: matter.purchase, matter.sale, ...

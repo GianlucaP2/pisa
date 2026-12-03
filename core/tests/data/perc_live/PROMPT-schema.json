@@ -1,0 +1,381 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "plan"
+ ],
+ "properties": {
+  "plan": {
+   "type": "array",
+   "items": {
+    "oneOf": [
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "ref",
+       "tool",
+       "arguments"
+      ],
+      "properties": {
+       "ref": {
+        "type": "string",
+        "pattern": "^n[1-9][0-9]*$"
+       },
+       "tool": {
+        "const": "graph.create_node"
+       },
+       "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "type",
+         "evidence",
+         "reason"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "description": "A node type of the catalog, e.g. org, product, parcel, event.shipped, matter.purchase."
+         },
+         "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+           "$ref": "#/$defs/pointer"
+          }
+         },
+         "facets": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "name",
+            "value"
+           ],
+           "properties": {
+            "name": {
+             "type": "string"
+            },
+            "value": {
+             "$ref": "#/$defs/pointer"
+            }
+           }
+          }
+         },
+         "attrs": {
+          "type": "object",
+          "description": "Codes the type allows: an event's status and its relation (opens, advances, restates, replaces, answers, settles, withdraws)."
+         },
+         "when": {
+          "$ref": "#/$defs/pointer"
+         },
+         "reason": {
+          "type": "string",
+          "maxLength": 200
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "ref",
+       "tool",
+       "arguments"
+      ],
+      "properties": {
+       "ref": {
+        "type": "string",
+        "pattern": "^n[1-9][0-9]*$"
+       },
+       "tool": {
+        "const": "graph.create_edge"
+       },
+       "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "from",
+         "to",
+         "type",
+         "evidence",
+         "reason"
+        ],
+        "properties": {
+         "from": {
+          "type": "string"
+         },
+         "to": {
+          "type": "string"
+         },
+         "type": {
+          "type": "string"
+         },
+         "label": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Required for related_to (your words) and for role (a role of the matter's playbook); otherwise absent."
+         },
+         "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+           "$ref": "#/$defs/pointer"
+          }
+         },
+         "when": {
+          "$ref": "#/$defs/pointer"
+         },
+         "reason": {
+          "type": "string",
+          "maxLength": 200
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "ref",
+       "tool",
+       "arguments"
+      ],
+      "properties": {
+       "ref": {
+        "type": "string",
+        "pattern": "^n[1-9][0-9]*$"
+       },
+       "tool": {
+        "const": "graph.propose_merge"
+       },
+       "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "a",
+         "b",
+         "evidence",
+         "reason"
+        ],
+        "properties": {
+         "a": {
+          "type": "string"
+         },
+         "b": {
+          "type": "string"
+         },
+         "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+           "$ref": "#/$defs/pointer"
+          }
+         },
+         "reason": {
+          "type": "string",
+          "maxLength": 200
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "ref",
+       "tool",
+       "arguments"
+      ],
+      "properties": {
+       "ref": {
+        "type": "string",
+        "pattern": "^n[1-9][0-9]*$"
+       },
+       "tool": {
+        "const": "graph.retract"
+       },
+       "arguments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "edge",
+         "reason"
+        ],
+        "properties": {
+         "edge": {
+          "type": "string"
+         },
+         "reason": {
+          "type": "string",
+          "maxLength": 200
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ "$defs": {
+  "pointer": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "segment"
+   ],
+   "properties": {
+    "segment": {
+     "type": "string",
+     "pattern": "^(s[0-9]+|[a-f0-9]{64})$",
+     "description": "A segment id shown in this call's data block or returned by a read tool."
+    },
+    "from": {
+     "$ref": "#/$defs/word",
+     "description": "Optional: the first word pointed at. Alone: from it to the segment's end."
+    },
+    "to": {
+     "$ref": "#/$defs/word",
+     "description": "Optional: the last word pointed at, included. Alone: from the segment's start. Neither: the whole segment."
+    },
+    "description": {
+     "type": "string",
+     "pattern": "^d[0-9]+$",
+     "description": "Optional: which reading of the segment the words are in, when it shows more than one."
+    },
+    "slot": {
+     "enum": [
+      "kind",
+      "when",
+      "key",
+      "amount",
+      "name",
+      "attribute",
+      "relation"
+     ]
+    }
+   }
+  },
+  "word": {
+   "type": "string",
+   "pattern": "^(s[0-9]+|[a-f0-9]{64})\\.[1-9][0-9]*\\.[1-9][0-9]*$"
+  },
+  "rejected": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "field",
+     "code"
+    ],
+    "properties": {
+     "field": {
+      "type": "string"
+     },
+     "code": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "budget": {
+   "type": "object",
+   "required": [
+    "nodes",
+    "edges",
+    "merges",
+    "reads"
+   ],
+   "properties": {
+    "nodes": {
+     "type": "integer"
+    },
+    "edges": {
+     "type": "integer"
+    },
+    "merges": {
+     "type": "integer"
+    },
+    "reads": {
+     "type": "integer"
+    }
+   }
+  },
+  "node": {
+   "type": "object",
+   "required": [
+    "node",
+    "type",
+    "card"
+   ],
+   "properties": {
+    "node": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string"
+    },
+    "card": {
+     "type": "object",
+     "description": "Typed fields rendered by code."
+    },
+    "state": {
+     "type": "string"
+    }
+   }
+  },
+  "edge": {
+   "type": "object",
+   "required": [
+    "edge",
+    "from",
+    "to",
+    "type",
+    "grade",
+    "made_by"
+   ],
+   "properties": {
+    "edge": {
+     "type": "string"
+    },
+    "from": {
+     "type": "string"
+    },
+    "to": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
+    "grade": {
+     "enum": [
+      "hypothesis",
+      "corroborated",
+      "confirmed"
+     ]
+    },
+    "made_by": {
+     "enum": [
+      "model",
+      "code",
+      "owner"
+     ]
+    }
+   }
+  }
+ }
+}

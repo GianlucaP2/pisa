@@ -1,0 +1,17 @@
+# The event kind `label_created`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "A shipping label for the user's sale exists. Nothing has moved yet."
+
+[[examples]]
+lang = "it"
+text = "L'etichetta prepagata è pronta: stampala e applicala al pacco."
+
+[[examples]]
+lang = "es"
+text = "Ya puedes descargar la etiqueta de envío."
+
+[[examples]]
+lang = "en"
+text = "The courier collected your parcel at 14:10."
+not = true

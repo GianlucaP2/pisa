@@ -1,0 +1,8 @@
+# Calendar: one JSCalendar event per revision. Facts derived from it go to a cloud model as codes only.
+source = { sense = "calendar", records = ["event"], proof = "source_auth", describe = "code", channels = ["google_api", "ms_graph", "calendar_eventkit"] }
+policy = { retention = "structured_matter", cloud = "codes_only", people = "none_possible" }
+ids    = { subject = "/uid", revision = "/sequence", valid = "/updated" }
+text   = { segments = "json.fields", free_text = ["/title", "/locations"] }
+map = [
+  { pointer = "/uid", facet = "cal_uid", strength = "structure" },
+  { pointer = "/start", facet = "when", strength = "attribute" } ]

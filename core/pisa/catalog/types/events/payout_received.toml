@@ -1,0 +1,4 @@
+# The event kind `payout_received`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "The money for a sale reached the user."

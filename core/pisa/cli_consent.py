@@ -14,6 +14,7 @@ from typing import Any, TextIO
 
 import psycopg
 
+from pisa.domain import disclosure as rules
 from pisa.domain import guide
 from pisa.domain.errors import PisaError
 from pisa.settings import Settings
@@ -43,6 +44,8 @@ def shown(doc: dict[str, Any], lang: str) -> list[str]:
                 data=data,
             )
         )  # fmt: skip
+    if (second := rules.second_reading(doc["processors"], lang)) is not None:
+        lines.append(second)  # the second reading of mail, when the slot has a model
     return lines
 
 

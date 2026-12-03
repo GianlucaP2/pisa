@@ -1,0 +1,17 @@
+# The event kind `paid`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "The payment was made or received. A reminder or a request to pay is a request."
+
+[[examples]]
+lang = "it"
+text = "Ho appena fatto il bonifico."
+
+[[examples]]
+lang = "es"
+text = "Hemos recibido tu pago, gracias."
+
+[[examples]]
+lang = "pt"
+text = "O pagamento vence no dia 15."
+not = true

@@ -85,7 +85,7 @@ def test_a_transient_database_error_leaves_the_job_for_the_resume() -> None:
 def test_the_resume_runs_when_the_places_prune_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     ran: list[str] = []
 
-    async def pending(conninfo: str) -> int:
+    async def pending(conninfo: str, *, perception: object = None) -> int:
         ran.append(conninfo)
         return 0
 

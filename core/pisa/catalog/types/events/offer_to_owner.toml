@@ -1,0 +1,17 @@
+# The event kind `offer_to_owner`: what the reader looks for, and who must have written it (`author`).
+act = "offer"
+author = "counterpart"
+guideline = "Someone proposes something the user may take or leave. Advertising and newsletters are not offers."
+
+[[examples]]
+lang = "fr"
+text = "Si tu veux, je peux te déposer à la gare."
+
+[[examples]]
+lang = "it"
+text = "Se le fa comodo, possiamo anticipare la visita."
+
+[[examples]]
+lang = "en"
+text = "20% off everything this weekend only!"
+not = true

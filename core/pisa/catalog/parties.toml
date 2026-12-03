@@ -1,0 +1,29 @@
+# The parties every user's matters share (pisa/catalog/graph.py `Parties`).
+# carrier_domains: the mail domains of the carriers that bring the user's parcels. A mail from one of them (or
+#   from another name of its organization, by the Public Suffix List) is from the carrier of each matter whose
+#   playbook declares a role of `carrier_roles`: an anchor of the party route (`perception.store.party`), of
+#   catalog provenance. The built-in list is empty: the user adds their carriers in a catalog directory of
+#   their own (`PISA_CATALOG_DIRS`), whose `parties.toml` joins this one. Lower case ASCII names, an IDNA
+#   A-label (`xn--...`) for a name that is not ASCII.
+# carrier_roles: the matter roles a carrier holds.
+# shared_providers: the mail providers many unrelated people write from (a person's address there is a person,
+#   never an organization). Writing to someone at one of them anchors that address only, never the provider's
+#   whole domain: a stranger at the same provider is nobody's sender (A1's W9 R1; the auditor's condition: gold,
+#   `sim/pisa_sim/faultgold.py`, and the product, `perception.store.party`, read this one list). Another name of
+#   the same organization (by the Public Suffix List) counts as the provider. A root of `PISA_CATALOG_DIRS`
+#   adds its own. Lower case ASCII names, as for `carrier_domains`.
+carrier_domains = []
+carrier_roles = ["carrier"]
+shared_providers = [
+    "gmail.com", "googlemail.com",
+    "outlook.com", "hotmail.com", "hotmail.it", "hotmail.fr", "hotmail.de", "hotmail.es", "hotmail.co.uk",
+    "live.com", "live.it", "live.fr", "live.de", "msn.com",
+    "yahoo.com", "yahoo.it", "yahoo.fr", "yahoo.de", "yahoo.es", "yahoo.co.uk", "ymail.com",
+    "icloud.com", "me.com", "mac.com",
+    "aol.com",
+    "proton.me", "protonmail.com", "pm.me",
+    "gmx.com", "gmx.net", "gmx.de", "web.de", "mail.com", "zoho.com", "yandex.com",
+    "libero.it", "virgilio.it", "tiscali.it", "alice.it", "tim.it", "fastwebnet.it", "email.it", "inwind.it",
+    "ziggo.nl", "kpnmail.nl",
+    "t-online.de", "freenet.de", "orange.fr", "free.fr", "laposte.net", "wanadoo.fr", "sfr.fr",
+]

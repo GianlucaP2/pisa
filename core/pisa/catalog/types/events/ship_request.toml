@@ -1,0 +1,4 @@
+# The event kind `ship_request`: what the reader looks for, and who must have written it (`author`).
+act = "request"
+author = "counterpart"
+guideline = "The platform or the buyer asks the user to ship a sold item. A request to ship is not a shipment."

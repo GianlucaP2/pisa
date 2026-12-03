@@ -91,6 +91,9 @@ DeviceOp = Literal[
     "ai_slot",  # a feature slot's model set (contract 2.6), target `<slot id>:<SHA-256 hex of the body>`
     "signing_policy",  # the signing policy changed (2.8), target the change (`minimum=device`)
     "signing_policy_cancel",  # the pending lowering cancelled (2.8), target its id
+    "perception_on",  # reading their mail a second time turned on (2.9), target `on`
+    "perception_off",  # turned off (2.9), target `off`
+    "perception_answer",  # an answer to a question (2.9), target `<id>:<reply>[:<choice>]` or `<id>:undo`
 ]
 # a `device` signature travels in headers (the routes keep their bodies; DELETE has none)
 NONCE_HEADER, SIGNATURE_HEADER, KEY_ID_HEADER = "x-pisa-nonce", "x-pisa-signature", "x-pisa-key-id"

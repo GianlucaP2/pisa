@@ -17,9 +17,9 @@ def _catalog_with(tmp_path: Path, edits: list[tuple[str, str, str]]) -> Catalog:
     """A copy of the built-in catalog with each (file, old text, new text) edit applied once."""
     root = tmp_path / "catalog"
     root.mkdir()
-    for name in ("vocabulary.toml", "tiers.toml"):
+    for name in ("vocabulary.toml", "tiers.toml", "retention.toml"):
         shutil.copy(BUILTIN_ROOT / name, root / name)
-    for folder in ("playbooks", "locales", "skills"):
+    for folder in ("playbooks", "locales", "skills", "senses"):
         shutil.copytree(BUILTIN_ROOT / folder, root / folder)
     for rel, old, new in edits:
         path = root / rel

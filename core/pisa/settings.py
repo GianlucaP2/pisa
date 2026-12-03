@@ -31,6 +31,24 @@ class CatalogSettings(BaseSettings):
         return _parts(self.catalog_dirs)
 
 
+class PerceptionSettings(BaseSettings):
+    """The perception store's retention profile and corroboration rule, read on their own and only by
+    `pisa.perception`: an unset or bad value cannot stop the server from starting (the live loop is simply
+    not wired)."""
+
+    model_config = SettingsConfigDict(env_prefix="PISA_", env_file=".env", extra="ignore")
+
+    # Which retention profile drives every retention, expiry and erasure decision of the perception store:
+    # full (the baseline), knowledge, or google-addendum. See pisa/perception/retention.py.
+    perception_profile: Literal["full", "knowledge", "google-addendum"] = "full"
+    # The corroboration rule of the grade function (spec 3.5): strict (evidence added only by models never
+    # corroborates) or two_reads (two independent observations read in two different model calls do).
+    perception_corroboration: Literal["strict", "two_reads"] = "strict"
+    # The directory of the perception store's encrypted blobs (owned by the server's user). While it is unset
+    # the live loop (`pisa.perception.live`) is not wired and cannot be turned on.
+    perception_blobs: str = ""
+
+
 class Settings(CatalogSettings):
     env: Literal["dev", "test", "prod"] = "dev"
     log_level: Literal["debug", "info", "warning", "error"] = "info"
@@ -405,6 +423,11 @@ def _parts(value: str) -> list[str]:
 @lru_cache
 def get_catalog_settings() -> CatalogSettings:
     return CatalogSettings()
+
+
+@lru_cache
+def get_perception_settings() -> PerceptionSettings:
+    return PerceptionSettings()
 
 
 @lru_cache

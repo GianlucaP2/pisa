@@ -1,0 +1,17 @@
+# The event kind `appointment`: what the reader looks for, and who must have written it (`author`).
+act = "inform"
+author = "counterpart"
+guideline = "The other side books, confirms or moves a date and time for the user. The user accepting or choosing a time is `owner_replied`."
+
+[[examples]]
+lang = "fr"
+text = "Votre rendez-vous est confirmé pour le mardi 3 à 9 h 15."
+
+[[examples]]
+lang = "es"
+text = "Te hemos cambiado la cita al viernes a las 16:00."
+
+[[examples]]
+lang = "en"
+text = "Would Monday or Tuesday suit you better?"
+not = true

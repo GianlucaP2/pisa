@@ -1,0 +1,18 @@
+# The appointment matter: the user has a booking with a venue at a time. The venue books it: the user's own
+# words about it open the matter and move nothing (`actor`); a calendar row is the venue's record.
+# The calendar row is an expected check: the calendar field map reads a row as an `appointment` event, so a
+# booking seen through the calendar sense meets it, the booking's own row included.
+# Whatever is booked awaits the next step: the visit, a move or a cancellation; a moved booking awaits it again.
+# `passive` lists the events the appointment takes in that move nothing.
+matter = { kind = "appointment", node = "matter.appointment", identity = "key", stakes = "normal", required_roles = ["booking"] }
+state  = { all = ["booked", "rescheduled", "cancelled", "completed"], terminal = { cancelled = "cancelled", completed = "done" } }
+roles  = { venue = "org", booking = "booking", place = "place" }
+rules  = [ { event = "appointment", from = ["@new"], to = "booked", actor = "other", binds = ["booking", "venue", "place"], tracks_when = true },
+           { event = "appointment", from = ["booked", "rescheduled"], to = "rescheduled", repeatable = true, guard = "when_time_or_key_changed" },
+           { event = "cancelled", from = ["booked", "rescheduled"], to = "cancelled" }, { event = "attended", from = ["booked", "rescheduled"], to = "completed" } ]
+expect = [ { in = "booked", event = "calendar_row|appointment", by = "owner", window = "P0D/P1D", senses = ["calendar"], cues = ["booking.when", "venue.name"], on_miss = "ignore", moves_state = false },
+           { in = "booked", event = "attended", by = "owner", window = "P1D/P14D", senses = ["chat", "voice"], cues = ["place.name", "venue.name"], on_miss = "ask", after_no = { window = "P1D/P3D", on_miss = "remind" } },
+           { in = "booked", event = "appointment", by = "venue", window = "P0D/P5D", senses = ["mail", "calendar"], cues = ["booking.when", "venue.name"], on_miss = "ignore" },
+           { in = "booked", event = "cancelled", by = "venue", window = "P0D/P5D", senses = ["mail", "calendar"], cues = ["booking.when", "venue.name"], on_miss = "ignore" },
+           { in = "rescheduled", event = "attended|appointment|cancelled", by = "owner", window = "booking.when/PT3H", senses = ["chat", "voice", "calendar", "mail"], cues = ["place.name", "venue.name"], on_miss = "ignore" } ]
+passive = ["request_to_owner", "owner_replied", "acknowledged", "calendar_row", "waiting_note", "schedule_question"]

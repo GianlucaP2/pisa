@@ -1,0 +1,15 @@
+# The binder's weights (pisa/perception/store/binder.py), fitted on synthetic lives: a train set
+# only, never a held-out one. Per feature level, log2 of how much more often the level is seen on
+# the true matter than on another candidate (Laplace-smoothed). A candidate whose summed weights
+# reach `bar` and lead the next by `margin` is proposed, as a hypothesis. Written by the fitting
+# tool; not edited by hand.
+# Fitted on 23 record decisions.
+format = "binder-1"
+bar = 0.0
+margin = 2.25
+
+[weights]
+dt = { le_1h = 2.198, le_1d = -1.972, le_3d = -0.387, le_window = -0.124 }
+party = { node = -1.0, name = 1.907, none = -0.245 }
+held = { free = 0.553, other = -2.447 }
+kind = { own = 0.668, other = -1.769 }

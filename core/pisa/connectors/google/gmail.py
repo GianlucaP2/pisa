@@ -23,8 +23,8 @@ from urllib.parse import quote
 
 from pisa.connectors.google.api import GMAIL_BASE, GoogleApi
 from pisa.connectors.google.errors import ConnectorError
-from pisa.connectors.google.text import html_to_text
 from pisa.domain.bill_pdf import MAX_BYTES, is_pdf
+from pisa.domain.html_text import html_to_text
 from pisa.domain.mail import (
     BODY_MAX_CHARS,
     Address,

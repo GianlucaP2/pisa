@@ -1,0 +1,4 @@
+# The event kind `schedule_question`: what the reader looks for, and who must have written it (`author`).
+act = "question"
+author = "any"
+guideline = "Someone asks which day or time suits for a step that has not happened yet. A question is not the step."

@@ -1242,7 +1242,7 @@ class EraseIn(BaseModel):
         "trips; mail: Pisa's copies of their email and its logs; money: the records; records: "
         "Pisa's records about them; "
         "memory: Pisa's memory (episodes, hunches, nights); learn: Pisa Learn's sources and "
-        "its answers from them"
+        "its answers from them; perception: what pisa worked out from your mail"
     )
     before: date = Field(description="Rows older than this day (their zone) go")
 
@@ -3369,3 +3369,149 @@ class StorylineDetail(StorylineCard):
 class StorylinesResponse(BaseModel):
     storylines: list[StorylineCard]
     next_cursor: str | None
+
+
+# --- contract 2.9: perception (opt-in, pisa's questions, the quiet "maybe late" lines) ---------------------
+
+
+class PerceptionReady(BaseModel):
+    model: bool = Field(description="the slot `perception.extract` has a model")
+    consent: bool = Field(description="the AI consent covers the second reading as it is now")
+    storage: bool = Field(description="the server has a folder for pisa's copies of attachments")
+
+
+class PerceptionPaused(BaseModel):
+    code: str = Field(
+        description="why the second reading waits: `model_not_configured`, `ai_consent_required`, "
+        "`budget_exceeded`, `provider_error` or `stopped` (a code; the app has the words)"
+    )
+    since: AwareDatetime
+
+
+class QuestionBudget(BaseModel):
+    per_day: int = Field(ge=0, description="the most questions pisa asks in one day (their zone)")
+    released_today: int = Field(ge=0)
+
+
+class PerceptionState(BaseModel):
+    """Whether pisa reads each new mail a second time, and what it needs to. Codes and counts only."""
+
+    enabled: bool
+    since: AwareDatetime | None = Field(description="the instant it was turned on: older mail is not read")
+    ready: PerceptionReady
+    paused: PerceptionPaused | None
+    budget: QuestionBudget
+    erase: EraseJob | None = Field(
+        default=None,
+        description="Only the answer of `POST /v1/perception` with `delete`: the deletion of what pisa "
+        "worked out (family `perception`), as `POST /v1/data/erase` answers it",
+    )
+
+
+class PerceptionIn(BaseModel):
+    """Turn the second reading on or off. Signed (`device` challenge): `perception_on`, target `on`;
+    `perception_off`, target `off`; with `delete`, op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow in
+    their zone (everything up to now), which covers the turning off."""
+
+    enabled: bool
+    delete: bool = Field(
+        default=False,
+        description="With `enabled` false: also delete everything pisa worked out from their mail now "
+        '("Turn off and delete")',
+    )
+
+    @model_validator(mode="after")
+    def _delete_is_off(self) -> "PerceptionIn":
+        if self.delete and self.enabled:
+            raise ValueError("delete goes with enabled false")
+        return self
+
+
+class QuestionSource(BaseModel):
+    label: str = Field(description="pisa's words: where a claim came from, by kind and day")
+    kind: Literal["verified_mail", "unverified_mail", "own_mail", "answer"]
+    on: IsoDay
+    ref: str | None = Field(
+        description="`email:<id>`: the app opens the mail in its existing view (`GET /v1/emails/{id}`), "
+        "where outside text is shown under that view's own rules; never part of the mail itself"
+    )
+
+
+class QuestionMatter(BaseModel):
+    kind: Literal["purchase", "sale", "refund", "appointment", "matter"]
+    since: IsoDay
+
+
+class QuestionReply(BaseModel):
+    code: Literal["yes", "no", "not_now", "never"]
+    label: str
+
+
+class QuestionChoice(BaseModel):
+    code: Literal["a", "b"]
+    label: str = Field(description="a date, time or amount rendered by code")
+
+
+class QuestionCard(BaseModel):
+    """What pisa asks: its own words, days and amounts rendered by code. No subject, quote, name, address, key
+    or link of a mail ever; the app shows every string as plain text, no Markdown, no data detectors."""
+
+    id: str
+    kind: Literal["confirm_step", "confirm_matter", "contradiction", "lookalike"]
+    text: str
+    note: str | None = Field(description="set when only the sender says it")
+    replies: list[QuestionReply]
+    choices: list[QuestionChoice] | None = Field(
+        description="A contradiction's two sides (date or amount): `yes` takes one of them as `choice`"
+    )
+    matter: QuestionMatter | None
+    sources: list[QuestionSource]
+    released_at: AwareDatetime
+    expires_at: AwareDatetime
+
+
+class QuestionList(BaseModel):
+    """What pisa asks now, oldest first. Reading it never releases a question: that is the worker's, so
+    opening the app twice changes nothing."""
+
+    questions: list[QuestionCard]
+    budget: QuestionBudget
+    day: IsoDay = Field(description="their day (their zone)")
+
+
+class QuestionAnswerIn(BaseModel):
+    """Signed (`device` challenge): op `perception_answer`, target `<id>:<reply>`, or `<id>:yes:<choice>` for
+    a contradiction's yes; 403 for a signature over another target."""
+
+    reply: Literal["yes", "no", "not_now", "never"]
+    choice: Literal["a", "b"] | None = Field(
+        default=None, description="A contradiction's yes only: which side is right"
+    )
+    answer_id: UUID = Field(description="Made by the app for this tap: the same id again is the same answer")
+
+
+class QuestionAnswered(BaseModel):
+    question: str
+    state: Literal["answered", "snoozed", "dismissed"]
+    undo_until: AwareDatetime = Field(description="24 hours after the answer")
+
+
+class QuestionUndone(BaseModel):
+    question: str
+    state: Literal["released"]
+
+
+class MaybeLateLine(BaseModel):
+    id: str
+    text: str
+    matter: QuestionMatter
+    event: str = Field(description="the awaited step's kind, a code")
+    due_on: IsoDay
+    sources: list[QuestionSource]
+
+
+class MaybeLate(BaseModel):
+    """The quiet lines of the day page: an expected step pisa hasn't seen. No push, no badge, never spoken."""
+
+    items: list[MaybeLateLine]
+    day: IsoDay

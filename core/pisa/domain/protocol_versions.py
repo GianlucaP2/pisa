@@ -15,8 +15,11 @@ welcome, the talk data channel and the AG-UI and A2UI frames all read them here.
 # `signature_needed` with `failureCode`, `retry` and `required`; each additive, bar the signatures). A
 # 2.3 client is served 2.3 whichever of its extensions this server grants: the welcome's `extensions` and the
 # discovery's features say which
-# (`maps.phone` with `pisa.maps`, `notify.local` with `pisa.notify`)
-CONTRACT = "2.8"
+# (`maps.phone` with `pisa.maps`, `notify.local` with `pisa.notify`); 2.9 (perception, additive): `GET` and
+# `POST /v1/perception`, `GET /v1/perception/maybe_late`, `GET /v1/questions`, `POST
+# /v1/questions/{id}/answer` and `/undo`, the signed ops `perception_on`, `perception_off` and
+# `perception_answer`, the erase family `perception`, and the features `perception` and `perception.cards`
+CONTRACT = "2.9"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -27,6 +30,7 @@ CONTRACTS = (
     "2.6",
     "2.7",
     "2.8",
+    "2.9",
 )  # every minor of it this server speaks: an app that lists any of them is served
 AGUI = "1.0"  # AG-UI, the run events
 A2UI = "1.0"  # A2UI, the surfaces
@@ -41,3 +45,9 @@ A2UI_CATALOG_IDS = [
 ]  # every catalog Pisa composes in, in its order
 MCP_APPS = "2026-01-26"  # MCP Apps
 SUBPROTOCOL = "pisa.v2"  # contract 2's WebSocket subprotocol (`/v2/live` and the talk data channel)
+
+# The gate of `perception.cards` (design D18): while it is closed ("shadow"), the loop, the night, the
+# retention and the erase work for a user who opted in, but `GET /v1/questions` and `GET
+# /v1/perception/maybe_late` answer empty lists and discovery does not list the feature. It opens in one
+# line, by the release's ruling, when the measure's bars are met.
+PERCEPTION_CARDS = False

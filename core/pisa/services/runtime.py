@@ -23,7 +23,7 @@ from pisa.connectors.talker_xai import GrokVoice
 from pisa.connectors.ucp import UcpClient
 from pisa.connectors.web_reader import SignedReader
 from pisa.db.pool import open_pool
-from pisa.domain import experimental, google_setup, model_catalog
+from pisa.domain import experimental, google_setup, model_catalog, protocol_versions
 from pisa.domain.owner import Owner
 from pisa.infra import hard_limit
 from pisa.infra.keys import KeyStore
@@ -49,7 +49,7 @@ from pisa.services.desk import DeskService
 from pisa.services.done import DoneService
 from pisa.services.dossier import DossierService
 from pisa.services.episodes import EpisodeService
-from pisa.services.erase import EraseService
+from pisa.services.erase import EraseService, Perception
 from pisa.services.errands import ErrandsService
 from pisa.services.explore import ExploreService
 from pisa.services.follow import FollowService
@@ -78,6 +78,7 @@ from pisa.services.offers import OfferFacts
 from pisa.services.owner import provide
 from pisa.services.owner_loop import OwnerLoop
 from pisa.services.people import PeopleService
+from pisa.services.perception_live import PerceptionLive, deps_for, extract_reader, readiness
 from pisa.services.phone_keys import PhoneKeys, attest_config
 from pisa.services.phone_notify import Reach
 from pisa.services.place_assistant import PlaceAssistantData
@@ -130,6 +131,14 @@ IPV4_ANY = "0.0.0.0"  # noqa: S104
 _log = get_logger("pisa.runtime")
 
 
+def erase_kit(settings: Settings) -> Perception | None:
+    """What the eraser reaches perception's store with (`EraseService(..., perception=)`, and the 15-minute
+    maintenance's resume); None when the store is not wired (a mail erase on a server with perception rows
+    then refuses: `PerceptionNotWired`)."""
+    d = deps_for(settings)
+    return Perception(d.types, d.rule, d.blobs) if d is not None else None
+
+
 @dataclass
 class Runtime:
     settings: Settings
@@ -147,6 +156,7 @@ class Runtime:
     intake: IntakeService
     settings_service: SettingsService
     erase: EraseService  # their deletion by family (the API only)
+    perception: PerceptionLive  # the live loop over their mail (design 1; its steps are gated by a feature)
     learn: LearnService
     learn_ask: LearnAsk  # answers from them
     push: PushService
@@ -207,6 +217,9 @@ class Runtime:
     turns: TurnsService  # contract 1's REST turns' kept sheets
     # the experimental features PISA_EXPERIMENTAL turns on (`domain.experimental`); every other one is absent
     enabled: frozenset[str] = frozenset()
+    # `perception.cards` is served (design D18): the release's gate, `protocol_versions.PERCEPTION_CARDS`,
+    # read when the runtime is built. Nothing in `core/` sets it: only the simulator's test server does.
+    cards: bool = field(default_factory=lambda: protocol_versions.PERCEPTION_CARDS)
     # the API process's live sockets (its socket registry, `live`); empty in the worker
     live_slot: LiveSlot = field(default_factory=LiveSlot)
     held_turns: HeldTurns = field(default_factory=HeldTurns)  # turns refused for want of AI consent
@@ -661,6 +674,17 @@ class Runtime:
             actuals,
             dossier,
         )
+        ai_service = AiService(
+            pool,
+            keys,
+            http,
+            speech=speech,
+            owner=owner,
+            ollama_base_url=settings.ollama_base_url,
+            clock=clock,
+            hard_limits=hard,
+            locked=review_mode,
+        )
         runtime = cls(
             settings=settings,
             pool=pool,
@@ -674,23 +698,21 @@ class Runtime:
             people=people,
             rituals=rituals,
             place_notes=place_notes,
-            ai=AiService(
-                pool,
-                keys,
-                http,
-                speech=speech,
-                owner=owner,
-                ollama_base_url=settings.ollama_base_url,
-                clock=clock,
-                hard_limits=hard,
-                locked=review_mode,
-            ),
+            ai=ai_service,
             google=google,
             tasks=tasks,
             tasks_bulk=tasks_bulk,
             intake=IntakeService(pool, gateway, owner=owner, clock=clock),
             settings_service=settings_service,
-            erase=EraseService(pool, owner=owner, clock=clock),
+            erase=EraseService(pool, owner=owner, clock=clock, perception=erase_kit(settings)),
+            perception=PerceptionLive(
+                settings.database_url,
+                owner=owner,
+                clock=clock,
+                deps=lambda: deps_for(settings),
+                reader=extract_reader(gateway, lambda: deps_for(settings)),
+                ready=readiness(pool, ai_service, settings.ollama_base_url),
+            ),
             learn=learn,
             learn_ask=learn_ask,
             push=push,
@@ -833,6 +855,7 @@ class Runtime:
         await self.ai.wait_background()
         await self.autopilot.settled()  # a correction being kept
         await self.erase.close()  # their deletion is cancelled, left for the resume
+        await self.perception.close()
         await self.learn.close()  # an ingestion is cancelled, left for the resume
         if self._background:
             await asyncio.gather(*self._background, return_exceptions=True)

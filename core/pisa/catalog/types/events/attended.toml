@@ -1,0 +1,17 @@
+# The event kind `attended`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "The appointment took place with the user present."
+
+[[examples]]
+lang = "fr"
+text = "Je suis passé ce matin, tout s'est bien déroulé."
+
+[[examples]]
+lang = "en"
+text = "Thanks for coming in today."
+
+[[examples]]
+lang = "it"
+text = "Non sono riuscita a venire."
+not = true

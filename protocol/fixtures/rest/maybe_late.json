@@ -1,0 +1,23 @@
+{
+  "items": [
+    {
+      "id": "1b7d3f9a-2c4e-4a6b-8d10-3e5f7a9b1c01",
+      "text": "Purchase (since 9 Dec): “Shipment” was expected by 13 Dec. pisa hasn't seen it yet.",
+      "matter": {
+        "kind": "purchase",
+        "since": "2026-12-09"
+      },
+      "event": "shipped",
+      "due_on": "2026-12-13",
+      "sources": [
+        {
+          "label": "A mail of 9 Dec from a verified sender",
+          "kind": "verified_mail",
+          "on": "2026-12-09",
+          "ref": "email:18c2f0a1b2c3d4e7"
+        }
+      ]
+    }
+  ],
+  "day": "2026-12-14"
+}

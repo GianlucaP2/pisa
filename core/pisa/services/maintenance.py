@@ -27,7 +27,7 @@ from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
 from pisa.services import change_backfill, erase, intake_purge, retention, step_runs, worker_steps
 from pisa.services import settings as owner_settings
-from pisa.services.runtime import Runtime
+from pisa.services.runtime import Runtime, erase_kit
 from pisa.settings import Settings
 
 _log = get_logger("pisa.maintenance")
@@ -263,7 +263,7 @@ async def prune_places(settings: Settings, now: datetime | None = None) -> dict[
         # a deletion they signed that a restart or a crash interrupted runs again from where it
         # stopped (the job's lock: never two at once, and none while the API runs one). Its own step: a skewed
         # clock or a failing places prune never holds their deletion back
-        counts["erase_jobs"] = await erase.run_pending(settings.database_url)
+        counts["erase_jobs"] = await erase.run_pending(settings.database_url, perception=erase_kit(settings))
     return counts
 
 

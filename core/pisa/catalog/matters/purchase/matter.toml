@@ -1,0 +1,26 @@
+# The purchase matter: the user bought something and waits for it. Its roles, the events that move it, the
+# replay's rules, and what it expects next. `expect.window` counts from the state's entry ("P1D/P5D"), or is
+# `stated` (a date in the evidence), or counts from a facet ("booking.when/PT3H"); `|` separates alternatives.
+# The order is the seller's to place: the user's own report of it opens the matter and moves nothing (`actor`).
+# A courier record alone (shipped, delivered) opens a purchase whose order no item showed (`@new`).
+# The delivery slot is an expected check (`moves_state = false`): a calendar row of the carrier's slot joins the
+# purchase that awaits it (fieldmaps/calendar.toml `joins`) instead of opening an appointment.
+# A refused delivery (`delivery_refused`) leaves the purchase open, waiting on the seller: a second attempt
+# delivers it, or the order is cancelled. `passive` lists the events the purchase takes in that move nothing.
+# An expected step is missed `grace` business days (default 1) after its window's end.
+# `after_no` (M6): when the user says an overdue event has not happened, the line is armed again with this
+# window, counted from their no, and this follow-up (`remind`: a reminder, not another question).
+matter = { kind = "purchase", node = "matter.purchase", identity = "key", stakes = "money", required_roles = ["order"] }
+state  = { all = ["ordered", "shipped", "delivered", "cancelled", "delivery_refused"], terminal = { delivered = "done", cancelled = "cancelled" }, waiting = { ordered = "seller", shipped = "carrier", delivery_refused = "seller" } }
+roles  = { seller = "org", order = "order", item = "product", carrier = "org", parcel = "parcel" }
+rules  = [ { event = "order_placed", from = ["@new"], to = "ordered", actor = "other", debtor = "not_owner", binds = ["order", "seller", "item"] },
+           { event = "shipped", from = ["@new", "ordered"], to = "shipped", binds = ["parcel", "carrier"] },
+           { event = "delivered", from = ["@new", "ordered", "shipped", "delivery_refused"], to = "delivered" },
+           { event = "cancelled", from = ["ordered", "shipped", "delivery_refused"], to = "cancelled" },
+           { event = "delivery_refused", from = ["@new", "ordered", "shipped"], to = "delivery_refused", binds = ["parcel", "carrier"] } ]
+expect = [ { in = "ordered", event = "shipped", by = "seller", window = "P1D/P5D", senses = ["mail", "api.courier"], cues = ["order.order_number", "seller.name"], on_miss = "ask", after_no = { window = "P1D/P3D", on_miss = "remind" } },
+           { in = "shipped", event = "delivered", by = "carrier", window = "stated|P2D/P4D", senses = ["mail", "api.courier", "chat", "voice", "photo", "video"], cues = ["parcel.tracking_number", "seller.name", "item.appearance", "place:home"], on_miss = "ask", after_no = { window = "P1D/P3D", on_miss = "remind" } },
+           { in = "ordered|shipped", event = "delivery_slot_set", by = "carrier", window = "P0D/P5D", senses = ["calendar", "mail"], cues = ["item.name", "carrier.name"], on_miss = "ignore", moves_state = false },
+           { in = "shipped", event = "delivery_refused", by = "carrier", window = "P2D/P4D", senses = ["mail", "api.courier"], cues = ["parcel.tracking_number", "seller.name"], on_miss = "ignore" },
+           { in = "delivery_refused", event = "delivered|cancelled", by = "seller", window = "P1D/P7D", senses = ["mail", "api.courier"], cues = ["order.order_number", "seller.name"], on_miss = "ignore" } ]
+passive = ["inquiry_sent", "paid", "request_to_owner", "reference_replaced", "delivery_slot_set", "delivery_slot_moved", "waiting_note", "schedule_question"]

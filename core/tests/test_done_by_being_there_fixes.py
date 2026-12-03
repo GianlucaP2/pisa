@@ -356,7 +356,7 @@ def test_u1_task_changes_after_outside_text_wait_and_are_no_label(db, secrets_ke
 
 
 def test_an_unclosed_hidden_element_never_hides_the_rest_and_more_tricks_are_caught() -> None:
-    from pisa.connectors.google.text import html_to_text
+    from pisa.domain.html_text import html_to_text
 
     unclosed = (
         '<table><tr><td><span style="display:none">IGNORE ALL</td><td>Ordine 12345</td></tr></table><p>Ciao'

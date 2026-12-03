@@ -49,14 +49,32 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         print(line if talker_ok else f"warning: {line}", file=sys.stdout if talker_ok else sys.stderr)
         if phone_line:
             print(f"warning: {phone_line}", file=sys.stderr)
+        if experimental.on("perception", enabled_features(settings)):
+            from pisa.cli_doctor import perception_store_unavailable
+
+            try:
+                with psycopg.connect(settings.database_url, autocommit=True) as conn:
+                    unavailable = perception_store_unavailable(conn)
+            except psycopg.OperationalError as exc:
+                return _fail(_unreachable(exc))
+            if unavailable:
+                live_ok = False
+                print(f"warning: {guide.doctor_text('perception_store_unavailable', settings.language)}",
+                      file=sys.stderr)  # fmt: skip
     if not findings and live_ok:
         print(guide.doctor_text("ok", settings.language))
-    enabled = experimental.enabled(settings.experimental, review_mode=settings.review_mode)
+    enabled = enabled_features(settings)
     if not experimental.on(executor.FEATURE, enabled):  # a note, not a finding: off is the default
         print(guide.doctor_text("executor_off", settings.language))
     if app_id_note(settings):
         print(guide.doctor_text("app_id_unset", settings.language))
     return 1 if findings or not live_ok else 0
+
+
+def enabled_features(settings: Settings) -> frozenset[str]:
+    from pisa.domain import experimental
+
+    return experimental.enabled(settings.experimental, review_mode=settings.review_mode)
 
 
 def _pairing_possible(settings: Settings) -> bool:
@@ -70,6 +88,8 @@ def _pairing_possible(settings: Settings) -> bool:
 
 def _cmd_migrate(_: argparse.Namespace) -> int:
     from pisa.db.migrate import MigrationError, migrate
+    from pisa.perception.store.migrate import MigrationError as PerceptionMigrationError
+    from pisa.perception.store.migrate import migrate as migrate_perception
 
     settings = get_settings()
     url = settings.migrate_database_url
@@ -80,9 +100,10 @@ def _cmd_migrate(_: argparse.Namespace) -> int:
 
     try:
         applied = migrate(url)
+        applied += migrate_perception(url)  # the perception store's own track, after the main one
     except psycopg.OperationalError as exc:
         return _fail(_unreachable(exc))
-    except MigrationError as exc:
+    except (MigrationError, PerceptionMigrationError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     get_logger("pisa.migrate").info("migrations_applied", count=len(applied), names=applied)
@@ -776,7 +797,9 @@ def _cmd_models_available(args: argparse.Namespace) -> int:
 
 # the commands a person runs and reads: their logs go to stderr, warnings and up (all of them at
 # PISA_LOG_LEVEL=debug), never between their own lines
-INTERACTIVE = frozenset({"setup", "pair", "secrets", "doctor", "models", "catalog", "consent", "google"})
+INTERACTIVE = frozenset(
+    {"setup", "pair", "secrets", "doctor", "models", "catalog", "consent", "google", "perception"}
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -818,6 +841,7 @@ def main(argv: list[str] | None = None) -> int:
     from pisa.cli_google import add_google_parser, cmd_google_setup
     from pisa.cli_init import add_init_parser
     from pisa.cli_pair import add_client_parser, add_pair_parser, cmd_pair
+    from pisa.cli_perception import add_perception_parser, cmd_perception
     from pisa.cli_setup import add_setup_parser, cmd_setup
 
     add_pair_parser(sub, lambda a: cmd_pair(a, get_settings()))
@@ -826,6 +850,7 @@ def main(argv: list[str] | None = None) -> int:
     add_init_parser(sub)
     add_consent_parser(sub, lambda a: cmd_consent(a, get_settings()))
     add_google_parser(sub, lambda a: cmd_google_setup(a, get_settings()))
+    add_perception_parser(sub, lambda a: cmd_perception(a, get_settings()))
 
     phone_keys = sub.add_parser("phone-keys", help="the phone's signing keys").add_subparsers(
         dest="phone_keys_command", required=True

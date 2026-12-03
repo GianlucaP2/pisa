@@ -30,6 +30,8 @@ from tests.test_live_v2_socket import connect, hello, opened, run, said
 from tests.test_openapi_v2_delta import delta_body_errors
 
 NONE = frozenset[str]()
+# the live loop's gated steps (the retention step has no feature: it runs whether or not perception is on)
+PERCEPTION_STEPS = ("perception_hour", "perception_night")
 
 
 @pytest.fixture
@@ -60,7 +62,10 @@ def app_settings(
 
 
 # the seven that stay experimental: stubs and unbuilt or unused integrations
-STILL_OFF = frozenset({"garmin", "polar", "withings", "bank", "ade", "radar", "talker_xai", "executor"})
+# `perception`: the live loop over mail (design 1.3), off until the operator names it and the user opts in
+STILL_OFF = frozenset(
+    {"garmin", "polar", "withings", "bank", "ade", "radar", "talker_xai", "executor", "perception"}
+)
 # what a reminders-off test forces off
 REMINDERS_OFF = pytest.mark.parametrize("forced_off", [("reminders",)])
 
@@ -339,9 +344,14 @@ def test_a_hidden_item_is_neither_said_as_done_nor_as_not_connected() -> None:
 
 def test_every_built_step_runs_by_default_and_an_off_step_does_not(monkeypatch: pytest.MonkeyPatch) -> None:
     for group in worker_steps.MINUTE_GROUPS:  # every step is supported: a default install runs them all
-        assert worker_steps.due(group, False, NONE) == list(worker_steps.MINUTE_GROUPS[group]), group
+        everyone = [n for n in worker_steps.MINUTE_GROUPS[group] if n not in PERCEPTION_STEPS]
+        assert worker_steps.due(group, False, NONE) == everyone, group  # but the live loop's: experimental
     # every schedule over Google's MCP server (the default transport); the daily reconcile only there
-    assert {s.name for s in worker.schedules(NONE, "mcp")} == {s.name for s in worker.SCHEDULES}
+    assert {s.name for s in worker.schedules(NONE, "mcp")} == {
+        s.name
+        for s in worker.SCHEDULES
+        if s.name != "perception-items"  # the live loop: experimental
+    }
     assert "gmail-reconcile" not in {s.name for s in worker.schedules(NONE, "rest")}
     force_off(monkeypatch, "reminders", "step_briefing_time", "step_learn", "google")
     off = worker_steps.due(worker_steps.ON_TIME, False, NONE)
@@ -351,7 +361,7 @@ def test_every_built_step_runs_by_default_and_an_off_step_does_not(monkeypatch: 
     assert "reminders" in worker_steps.due(worker_steps.ON_TIME, False, frozenset({"reminders"}))
     names = {s.name for s in worker.schedules(NONE)}
     assert "gmail-sync" not in names and "calendar-sync" not in names and "minute-on-time" in names
-    assert {s.name for s in worker.schedules(frozenset({"google"}), "mcp")} == {
+    assert {s.name for s in worker.schedules(frozenset({"google", "perception"}), "mcp")} == {
         s.name for s in worker.SCHEDULES
     }
     # review mode: the public data's downloads and the night's learning (RV-5) don't run, the rest does
@@ -375,7 +385,7 @@ def _discovery(client: Any) -> dict[str, Any]:
 def test_discovery_lists_no_experimental_feature_by_default(client) -> None:  # type: ignore[no-untyped-def]
     ids = [f["id"] for f in _discovery(client)["features"]]
     assert not [i for i in ids if i.startswith("experimental.")]
-    assert ids == [f["id"] for f in server_api.FEATURES]
+    assert ids == [f["id"] for f in server_api.FEATURES if not f["id"].startswith("perception")]
 
 
 @pytest.mark.parametrize("experimental_spec", ["google,bank,garmin"])

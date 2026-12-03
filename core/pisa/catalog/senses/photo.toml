@@ -1,0 +1,6 @@
+# Photo: a glasses capture. The edge filter runs on the phone; what the camera saw never goes to a cloud model.
+source = { sense = "photo", records = ["glance"], proof = "device_signature", describe = "edge", channels = ["app_capture"] }
+policy = { retention = "media_short", cloud = "never", people = "others_removed", filter = "required" }
+ids    = { subject = "/capture_id", valid = "/taken" }
+text   = { segments = "media.whole", free_text = [] }
+map    = []

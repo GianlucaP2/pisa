@@ -17,6 +17,7 @@ from fastapi import APIRouter, Request
 from pisa import __version__
 from pisa.api import schemas
 from pisa.api.deps import RuntimeDep
+from pisa.api.perception import perception_on
 from pisa.api.rest import ERROR_RESPONSES
 from pisa.db.errors import UNREACHABLE, database_unreachable
 from pisa.db.migrate import latest_version
@@ -86,6 +87,8 @@ FEATURE_NAMES: tuple[str, ...] = (
     "tasks_proposals",
     "google_prompts",
     "approvals_one_yes",
+    "perception",
+    "perception_cards",
 )
 # contract 2's id and version for a feature whose id differs from its name (`approvals.signed`: approvals as
 # signed interrupts; `conversation` as in `features_needing_tools`); every other id is its name, version 1
@@ -116,6 +119,10 @@ V2_FEATURES: dict[str, tuple[str, int]] = {
     # contract 2.8: one yes, then act: an approval's end state, its failure code and one Retry (`POST
     # /v1/approvals/{id}/retry`), its latch, and a spoken yes that needs a signature now (`signature_needed`)
     "approvals_one_yes": ("approvals.one_yes", 1),
+    # contract 2.9: the second reading of their mail (the routes exist: the experimental feature is on) and
+    # pisa's questions and quiet lines (`perception.cards`: listed only once the release's gate opens, D18)
+    "perception": ("perception", 1),
+    "perception_cards": ("perception.cards", 1),
 }
 # `$defs/FeatureList`: the `/v2/live` welcome's and `discovery`'s
 FEATURES: list[dict[str, Any]] = [
@@ -140,20 +147,29 @@ def google_on(enabled: Any) -> bool:
 
 
 def served(
-    *, phone_maps: bool = True, phone_notify: bool = True, google: bool = True
+    *,
+    phone_maps: bool = True,
+    phone_notify: bool = True,
+    google: bool = True,
+    perception: bool = False,
+    cards: bool = False,
 ) -> list[dict[str, Any]]:
-    """`FEATURES` less the switched ones that are off: the `/v2/live` welcome's list, discovery's first."""
+    """`FEATURES` less the switched ones that are off: the `/v2/live` welcome's list, discovery's first.
+    `perception` and `perception.cards` are listed only while served (off by default)."""
     off = (
         (set() if phone_maps else {"maps.phone"})
         | (set() if phone_notify else {"notify.local"})
         | (set() if google else {"google.prompts"})
+        | (set() if perception else {"perception"})
+        | (set() if cards else {"perception.cards"})
     )
     return [f for f in FEATURES if f["id"] not in off]
 
 
 def features(
-    enabled: frozenset[str], *, review_mode: bool = False, phone_maps: bool = True, phone_notify: bool = True
-) -> list[dict[str, Any]]:
+    enabled: frozenset[str], *, review_mode: bool = False, phone_maps: bool = True, phone_notify: bool = True,
+    cards: bool = False,
+) -> list[dict[str, Any]]:  # fmt: skip
     """Discovery's features: `FEATURES` (less `maps.phone` when the phone's maps are off, `notify.local` when
     its notifications are, `google.prompts` when Google is off), then each
     experimental feature PISA_EXPERIMENTAL turned on, as `experimental.<id>` version 1 (contract 2's Feature
@@ -161,7 +177,13 @@ def features(
     no experimental feature is on)."""
     listed = [{"id": EXPERIMENTAL_PREFIX + f, "version": 1} for f in experimental.listed(enabled)]
     return [
-        *served(phone_maps=phone_maps, phone_notify=phone_notify, google=google_on(enabled)),
+        *served(
+            phone_maps=phone_maps,
+            phone_notify=phone_notify,
+            google=google_on(enabled),
+            perception=perception_on(enabled),
+            cards=perception_on(enabled) and cards,
+        ),
         *listed,
         *([REVIEW_MODE] if review_mode else []),
     ]
@@ -226,6 +248,7 @@ async def discovery(runtime: Any, scheme: str, host: str) -> dict[str, Any]:
             review_mode=runtime.settings.review_mode,
             phone_maps=phone_maps_on(runtime.settings),
             phone_notify=phone_notify_on(runtime.settings),
+            cards=runtime.cards,
         ),
         "readiness": {
             "ready": all(c["ok"] for c in checks if c["name"] in ("database", "migrations"))

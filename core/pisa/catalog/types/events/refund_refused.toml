@@ -1,0 +1,17 @@
+# The event kind `refund_refused`: what the reader looks for, and who must have written it (`author`).
+act = "refuse_or_cancel"
+author = "counterpart"
+guideline = "The shop says no to the refund."
+
+[[examples]]
+lang = "it"
+text = "Non possiamo accogliere la richiesta di rimborso."
+
+[[examples]]
+lang = "en"
+text = "This order isn't eligible for a refund."
+
+[[examples]]
+lang = "es"
+text = "Estamos revisando tu solicitud."
+not = true

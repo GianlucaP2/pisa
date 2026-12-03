@@ -46,9 +46,10 @@ def test_the_same_content_in_another_folder_and_another_order_has_the_same_diges
         "playbooks/sale.toml",
     ):
         write(other, rel, (world / rel).read_text())
-    for name in ("tiers.toml", "vocabulary.toml"):
+    for name in ("tiers.toml", "vocabulary.toml", "retention.toml"):
         shutil.copy(world / name, other / name)
     shutil.copytree(world / "locales", other / "locales")
+    shutil.copytree(world / "senses", other / "senses")
     assert digest(world) == digest(other)
 
 
@@ -135,7 +136,8 @@ def test_any_semantic_edit_changes_it(world: Path, tmp_path: Path, rel: str, old
 
 def test_the_digest_is_kept_per_package_and_per_type(world: Path, tmp_path: Path) -> None:
     before = load([world]).digest
-    assert set(before.packages) == {"playbooks", "sources", "skills", "tools"}
+    assert set(before.packages) == {"playbooks", "sources", "skills", "tools", "senses", "matters"}
+    assert before.packages["matters"] == {}  # this world has no graph types: tests/test_catalog_graph.py
     assert set(before.packages["playbooks"]) == {"sale", "matter"}
     assert set(before.packages["skills"]) == {"tidy-notes"}  # a draft is not loaded, so it has no digest
     other = copy_of(world, tmp_path / "b")
