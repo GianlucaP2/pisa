@@ -7,6 +7,18 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.14
+
+Contract stays 2.9, no migration.
+
+- **Mail from a look-alike of a shop you wrote to is held.** pisa now treats the addresses you mailed about a matter as that matter's known parties, so a sender whose address only looks like one of them never moves the matter on its own.
+- Only addresses you added yourself count: an address carried over from someone else's To or Cc into your reply-all does not.
+- **pisa keeps the To and Cc addresses of mail you receive**, addresses only and never Bcc, so it can tell an address you added from one carried over. They stay on your server and are erased with the mail.
+- **A stranger's first mail never skips a matter's first step.** If an unknown sender's first mail says, for example, that an order has shipped, pisa holds it as a proposal instead of moving the order.
+- pisa's second reading tells the model which rule its answer broke, so a retry can fix it.
+- The home canvas asks for large drawings.
+- Erasing never makes pisa ask a question.
+
 ### 0.1.13
 
 Contract 2.9 (additive: a 2.8 app is served as before and never sees the new routes).

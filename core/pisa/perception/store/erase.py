@@ -265,7 +265,7 @@ def _erase_batch(
         alive = sorted(
             m for m in matters if conn.execute("SELECT 1 FROM perception.node WHERE id = %s", (m,)).fetchone()
         )
-        replay.run(conn, alive, types)
+        replay.run(conn, alive, types, ask=False)  # state only: an erase derives no new question (A1)
         for m in sorted(absent_in):  # the line as it was before the no
             if conn.execute("SELECT 1 FROM perception.node WHERE id = %s", (m,)).fetchone() is not None:
                 replay.expect_again(conn, m, types)

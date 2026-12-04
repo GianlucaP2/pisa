@@ -565,3 +565,38 @@ def test_the_detector_writes_nothing_but_surprises(
     pairs = [frozenset((c.a.value, c.b.value)) for c in found]
     assert len(pairs) == len(set(pairs)) and all(len(p) == 2 for p in pairs)
     assert all(c.a.observation != c.b.observation for c in found)
+
+
+def test_equal_value_facets_are_ordered_by_their_creation_so_the_cited_pair_is_stable(
+    store: psycopg.Connection,
+) -> None:
+    """Eight shops say brass of one merged lamp (a facet each, on its own node), the user says black: the
+    pair cites the first brass facet created, whatever the random ids are. Three lamps make a chance order
+    (one in eight each) show."""
+    conn = store
+    user = text_obs("<c1@chat.example>", "The lamp is black.", author="owner", sense="chat")
+    for lamp_no in range(3):
+        gtin = f"40063813339{lamp_no}1"
+        shops = [text_obs(f"<m{lamp_no}-{i}@shop.example>", "The lamp is brass.") for i in range(8)]
+        nodes = [
+            node(
+                conn, "product", says(conn, shop),
+                ("colour", "attribute", "brass"), ("gtin", "key" if i == 0 else "soft", gtin),
+            )
+            for i, shop in enumerate(shops)
+        ]  # fmt: skip
+        for other in nodes[1:]:
+            with conn.transaction():
+                m = graph.propose_same_as(
+                    conn, CODE, nodes[0], other, supports=[says(conn, user)], corroboration="strict"
+                )
+            assert m.state == "accepted_by_key", m.state
+        facet(conn, nodes[0], "colour", "black", says(conn, user))
+        (found,) = detect(conn, nodes[0]).found
+        first = conn.execute(
+            "SELECT f.id FROM perception.facet f WHERE f.node_id = ANY(%s) AND f.value_norm = 'brass' "
+            "AND f.name = 'colour' AND upper_inf(f.sys) ORDER BY lower(f.sys), f.id LIMIT 1",
+            (nodes,),
+        ).fetchone()
+        assert first is not None
+        assert first[0] in (found.a.facet, found.b.facet)

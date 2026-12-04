@@ -41,10 +41,12 @@ is absent. Structure only: the header's method, result and property names, never
 any word of the mail. The store reads them to tell the matter's own party from a sender that only looks like
 it (`store.party`).
 
-**Recipients of the user's own sent mail.** A mail with `proof = account_sent` gets one more part, last, of
-role `header`: `json` `{"to": [...], "cc": [...], "bcc": [...]}`, the addr-specs of each field (only the
-fields that hold one), never a display name, never one of the user's own addresses. It has no segment, so no
-reader sees it; the store reads it as the user's own word of whom they wrote to (`store.party`, source i).
+**Recipients.** A mail gets one more part, last, of role `header`: `json` `{"to": [...], "cc": [...],
+"bcc": [...]}`, the addr-specs of each field (only the fields that hold one), never a display name, never one
+of the user's own addresses. It has no segment, so no reader sees it. The user's own sent mail (`proof =
+account_sent`) keeps `To`, `Cc` and `Bcc`: the store reads it as the user's own word of whom they wrote to
+(`store.party`, source i). Any other mail keeps `To` and `Cc` only (never `Bcc`, nothing else of the headers):
+the store reads them to tell an address a reply-all carried over from the user's own recipient (PA-1).
 
 **Scan readings.** `context.readings` holds one reading per page of a scanned PDF attachment (its text layer
 is empty): `attachment` (the file name), `page`, `kind` (`scene_text`), `text`, `partial`, `score` and
@@ -238,11 +240,11 @@ def _reading(number: int, reading: Mapping[str, Any], pages_of: Mapping[str, Map
     return description
 
 
-def _recipients(msg: EmailMessage, owners: frozenset[str]) -> Json:
-    """The addresses a mail is sent to (`To`, `Cc`, `Bcc`; RFC 5322 3.6.3), each field's addr-specs in order
-    without repeats and without the user's own: never a display name."""
+def _recipients(msg: EmailMessage, owners: frozenset[str], fields: tuple[str, ...]) -> Json:
+    """The addresses a mail is sent to (`fields` of `To`, `Cc`, `Bcc`; RFC 5322 3.6.3), each field's
+    addr-specs in order without repeats and without the user's own: never a display name."""
     out: Json = {}
-    for field in ("To", "Cc", "Bcc"):
+    for field in fields:
         seen: list[str] = []
         for _, addr in getaddresses([_header(msg, field)]):
             addr = addr.strip()
@@ -415,8 +417,8 @@ def mail(raw: bytes, context: Mapping[str, Any], entry: Sense) -> Json:
             pages_of.setdefault(str(part.get_filename() or ""), {}).setdefault(n, page)
 
     descriptions = [_reading(i, r, pages_of) for i, r in enumerate(context.get("readings", ()), 1)]
-    sent_to = _recipients(msg, owners) if own else {}
-    if sent_to:  # the user's own sent mail: whom it was sent to, a part with no segment (the docstring)
+    sent_to = _recipients(msg, owners, ("To", "Cc", "Bcc") if own else ("To", "Cc"))
+    if sent_to:  # whom the mail went to (an inbound mail's own `Bcc` is never seen), a part with no segment
         parts.append(
             {"id": f"p{len(parts) + 1}", "role": "header", "fidelity": "source", "json": sent_to,
              "media_type": "application/json"}

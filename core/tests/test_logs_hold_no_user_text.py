@@ -8,6 +8,7 @@ deny-list's backstop) nor in the JSON lines written out. Then the backstop alone
 and a traceback never carries an exception's message.
 """
 
+import ast
 import io
 import json
 import logging
@@ -90,6 +91,30 @@ def debug_logs() -> Iterator[tuple[list[str], io.StringIO]]:
 def _leaks(text: str) -> list[str]:
     low = text.lower()
     return [m for m in MARKERS if m in low]
+
+
+def _without_stamps(raw: list[str], written: str) -> str:
+    """All the logs as one text, with only the logger's own top-level `timestamp` left out: a coordinate's
+    digits can turn up inside an instant by chance (45.12 in 04:43:45.128052), which is no place or
+    coordinate logged. A nested `timestamp`, any other key, and a line that does not parse are kept whole."""
+
+    def drop(event: object) -> str | None:
+        if isinstance(event, dict) and "timestamp" in event:
+            return repr({k: v for k, v in event.items() if k != "timestamp"})
+        return None
+
+    parts: list[str] = []
+    for line in raw:
+        try:
+            parts.append(drop(ast.literal_eval(line)) or line)
+        except (ValueError, SyntaxError):
+            parts.append(line)
+    for line in written.splitlines():
+        try:
+            parts.append(drop(json.loads(line)) or line)
+        except ValueError:
+            parts.append(line)
+    return " ".join(parts)
 
 
 def test_turns_with_a_task_a_note_a_reminder_and_a_typed_question_log_none_of_their_words(  # type: ignore[no-untyped-def]
@@ -200,7 +225,7 @@ def test_a_turn_that_asks_the_phone_s_maps_logs_no_query_place_or_coordinate(  #
     assert db.execute("SELECT coords_source FROM places WHERE name = %s", (place["name"],)).fetchone() == (
         "phone",
     )
-    everything = " ".join(raw) + out.getvalue()
+    everything = _without_stamps(raw, out.getvalue())
     for private in (MAPS_WORD, "45.12", "9.65", "123456", "654321", "120987", "650123", "+1555"):
         assert private not in everything.lower(), private
     events = {json.loads(line)["event"] for line in out.getvalue().splitlines() if line.startswith("{")}
@@ -265,7 +290,7 @@ def test_the_phone_s_schedule_and_its_ack_log_no_title_time_or_coordinate(  # ty
         app.check()
     states = db.execute("SELECT id, state FROM device_notify_items ORDER BY id").fetchall()
     assert sorted(states) == sorted([(item, "scheduled"), (region, "scheduled")])
-    everything = " ".join(raw) + out.getvalue()
+    everything = _without_stamps(raw, out.getvalue())
     fire = datetime.fromisoformat(scheduled["fireAt"]).astimezone(UTC)
     for private in (NOTIFY_WORD, scheduled["fireAt"], fire.isoformat(), "45.135", "9.246", "135791", "246802",
                     f"{NOTIFY_POINT[0]:.4f}", f"{NOTIFY_POINT[1]:.4f}"):  # fmt: skip
@@ -518,3 +543,18 @@ def test_the_value_backstop_redacts_emails_phones_and_coordinates_in_any_field(
 ) -> None:
     got = drop_user_text(None, "info", {"event": value, "reason": value, "nested": {"parts": [value]}})
     assert got == {"event": written, "reason": written, "nested": {"parts": [written]}}
+
+
+def test_only_the_loggers_own_timestamp_is_left_out_of_the_check() -> None:
+    """A coordinate in a message, or in a nested timestamp, still fails the check; the logger's own
+    timestamp is the only thing set aside."""
+    stamp = '{"event": "x", "timestamp": "2026-12-04t04:43:45.128052z"}'
+    assert "45.12" not in _without_stamps([], stamp)
+    for leaked in (
+        '{"event": "near 45.12", "timestamp": "2026-12-04t04:43:45.128052z"}',
+        '{"event": "x", "inner": {"timestamp": "45.12"}, "timestamp": "2026-12-04t04:43:45.128052z"}',
+        '{"event": "x", "when": "45.12"}',
+    ):
+        assert "45.12" in _without_stamps([], leaked), leaked
+    assert "45.12" in _without_stamps([repr({"event": "near 45.12", "timestamp": "t"})], "")
+    assert "45.12" not in _without_stamps([repr({"event": "x", "timestamp": "04:43:45.12"})], "")

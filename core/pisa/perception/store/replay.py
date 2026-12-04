@@ -38,18 +38,24 @@ first condition that holds records the event as held (`applied = false`) with it
    of a connected source). A key match or a thread tie on outside text alone shows that the text names the
    matter, never that its claim is true (A1's M4 ruling 4: a real key with a false claim). Outside text
    alone may take a non-terminal, non-money step under the grade rules below (a hypothesis still never
-   advances past `@new`, and at `@new` a sender in doubt's text is only a proposal: 5); it never closes a
+   advances past `@new`, and at `@new` a sender in doubt's text, or any step that skips the playbook's
+   opening, is only a proposal: 5); it never closes a
    matter or moves money, and a tainted copy moves nothing.
 5. `proposal` (A1's ruling 4, narrowed): `s` is `@new`, the step neither closes the matter nor moves money,
    the edge holds no **clean** support (as for `outside_only`), no evidence of the event comes from the
    matter's own party (`EventIn.party`: a sender `store.party.from_party` finds among the party's anchors,
-   the catalog's carriers included; a look-alike's is never one), and its sender is in doubt
+   the catalog's carriers included; a look-alike's is never one), and either (a) its sender is in doubt
    (`EventIn.doubt`, `store.party.Doubt`): (i) a look-alike is in play (a live `lookalike` surprise on the
-   matter, or the sender's domain is confusable with a known party domain), or (ii) the matter already has
-   an anchored party in the store and this sender is not it (another organization by the Public Suffix
-   List). With neither, a first contact takes the step as before. A proposal is recorded and never applied
+   matter, or the sender's domain is confusable with a known party domain, among them the recipients of
+   the user's own sent mail in the matter), or (ii) the matter already has an anchored party in the store
+   and this sender is not it (another organization by the Public Suffix List); or (b) the step skips the
+   playbook's opening (`skips_opening`: the first rule that takes `@new` is the opening, and this rule is
+   another event that also takes the state the opening leads to, as `shipped` follows `ordered`): outside
+   text alone never starts a matter in the middle. With neither, a first contact takes the step as before
+   (the opening step itself, from anyone). A proposal is recorded and never applied
    until anchored (a second aligned mail, the user's own mail to it, the user's yes) or a clean support
-   comes; it becomes a question candidate (`confirm_step`), as `needs_confirmation` does.
+   comes (a record of a source the user connected, the user's own words); it becomes a question candidate
+   (`confirm_step`), as `needs_confirmation` does.
 6. `needs_confirmation` (V14, the D-152 rule): the rule leads into a terminal state or moves money
    (`money`), and the edge is not `confirmed`. It becomes a question candidate (`confirm_step`). **Unless
    the owner's key-match promotion takes it** (D-175 item 3, `store.policy`: a signed setting, off by
@@ -419,7 +425,13 @@ def _step(
     closing = rule.to in matter.state.terminal or rule.money
     if outside_only(e) and (outside_rule == "all" or closing or tainted_only(e)):
         return "outside_only", rule, ref
-    if state == NEW and not closing and not e.party and e.doubt and outside_only(e):
+    if (
+        state == NEW
+        and not closing
+        and not e.party
+        and outside_only(e)
+        and (e.doubt or skips_opening(matter, rule))
+    ):
         return "proposal", rule, ref
     grade_ = effective_grade(e)
     if closing and grade_ != "confirmed":
@@ -429,6 +441,15 @@ def _step(
     if grade_ == "hypothesis" and state != NEW:
         return "hypothesis", rule, ref
     return APPLIED, rule, ref
+
+
+def skips_opening(matter: Matter, rule: MatterRule) -> bool:
+    """Whether a rule taken at `@new` jumps over the playbook's opening: the opening is the first rule (in the
+    playbook's order) that takes `@new`, and a rule skips it when it is another event that the playbook says
+    follows the opening, that is, it also takes the state the opening leads to (a `shipped` that follows
+    `ordered`). Read from the playbook's rules alone: no step is named."""
+    opening = next((r for r in matter.rules if NEW in r.from_), None)
+    return opening is not None and rule.event != opening.event and opening.to in rule.from_
 
 
 def promotes(matter: Matter, rule: MatterRule, e: EventIn) -> bool:
@@ -786,10 +807,17 @@ def _journaled(sha: Any) -> bytes | None:
 
 
 def write(
-    conn: psycopg.Connection, matter_id: UUID, matter: Matter, kind: str, types: GraphTypes | None = None
+    conn: psycopg.Connection,
+    matter_id: UUID,
+    matter: Matter,
+    kind: str,
+    types: GraphTypes | None = None,
+    *,
+    ask: bool = True,
 ) -> Written:
     """Replay one matter on the current view and store it, with its expectations (idempotent; see the
-    module docstring)."""
+    module docstring). `ask=False` (an erase's replay, A1) recomputes state only: it never creates, deletes
+    or moves a `confirm_step` question row."""
     events = load(conn, matter_id, types=types)
     done = replay(matter, events)
     digest = playbook_digest(matter)
@@ -829,9 +857,10 @@ def write(
         """,
         (matter_id, kind, digest, done.state, done.standing, done.status, done.who_owes, done.sha),
     )
-    _question(
-        conn, matter_id, kind, sorted((r for h in QUESTIONED for r in done.held(h)), key=lambda r: r.seq)
-    )
+    if ask:
+        _question(
+            conn, matter_id, kind, sorted((r for h in QUESTIONED for r in done.held(h)), key=lambda r: r.seq)
+        )
     senses = {e.event_id: frozenset(s.sense for s in e.supports) for e in events}
     expectation.rebuild(
         conn,
@@ -936,13 +965,15 @@ def expect_again(conn: psycopg.Connection, matter_id: UUID, types: GraphTypes) -
     return expectation.rebuild(conn, matter_id, derived)
 
 
-def run(conn: psycopg.Connection, matter_ids: Iterable[UUID], types: GraphTypes) -> list[Written]:
-    """Replay and store each matter, in id order, inside the caller's transaction."""
+def run(
+    conn: psycopg.Connection, matter_ids: Iterable[UUID], types: GraphTypes, *, ask: bool = True
+) -> list[Written]:
+    """Replay and store each matter, in id order, inside the caller's transaction (`ask`: see `write`)."""
     out = []
     for matter_id in sorted(set(matter_ids)):
         m = matter_of(conn, types, matter_id)
         if m is not None:
-            out.append(write(conn, matter_id, m, m.matter.kind, types))
+            out.append(write(conn, matter_id, m, m.matter.kind, types, ask=ask))
     return out
 
 

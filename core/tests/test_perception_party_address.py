@@ -11,10 +11,11 @@ aligned for its own domain, followed by the real shop."""
 
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, urlunparse
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -22,6 +23,7 @@ from psycopg import sql
 
 from pisa.catalog import load
 from pisa.perception.adapters import authres, observe
+from pisa.perception.store import erase as eraser
 from pisa.perception.store import graph, party
 from pisa.perception.store.blobs import BlobStore
 from pisa.perception.store.gate import Verdict
@@ -162,8 +164,9 @@ def test_the_users_sent_mail_keeps_its_recipients_in_a_header_part_without_names
     assert header[0]["id"] == sent["data"]["parts"][-1]["id"]  # last: the other parts keep their ids
     assert not [s for s in sent["data"]["segments"] if s["part"] == header[0]["id"]]  # no reader sees it
     assert "proof_ref" in sent["data"]["trust"] and sent["data"]["trust"]["proof"] == "account_sent"
-    inbox = observe("mail", raw, ctx("inbox"), CATALOG)  # someone else's mail: no recipients kept
-    assert not [p for p in inbox["data"]["parts"] if p["role"] == "header"]
+    inbox = observe("mail", raw, ctx("inbox"), CATALOG)  # someone else's mail: its To and Cc, never its Bcc
+    kept = [p["json"] for p in inbox["data"]["parts"] if p["role"] == "header"]
+    assert kept == [{"to": [f"orders@{SHOP}"], "cc": ["anna@mail.example", f"orders@{SHOP}"]}]
 
 
 def test_a_sender_is_a_party_only_by_an_anchored_address_and_never_when_unaligned() -> None:
@@ -229,17 +232,19 @@ def mail(
     sent_to: list[str] | None = None,
     role: str = "counterpart",
     channel: str = "imap_owned",
+    header: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """A mail as the adapter writes it: `auth` its `proof_ref`; `sent_to` makes it the user's own sent mail
-    with that `To` header part; `role` the sender's (`third_party`: a declared carrier's)."""
+    with that `To` header part; `role` the sender's (`third_party`: a declared carrier's); `header` a header
+    part of its own (the `To` and `Cc` an inbound mail names)."""
     own = sent_to is not None
     role = "owner" if own else role
     body = "\n".join(lines)
     parts: list[dict[str, Any]] = [
         {"id": "p1", "role": "body", "fidelity": "source", "lang": "en", "text": body}
     ]
-    if own:
-        parts.append({"id": "p2", "role": "header", "fidelity": "source", "json": {"to": sent_to}})
+    if own or header is not None:
+        parts.append({"id": "p2", "role": "header", "fidelity": "source", "json": header or {"to": sent_to}})
     trust: dict[str, Any] = {"proof": "account_sent", "proof_ref": "acct-1"} if own else {"proof": "none"}
     if auth:
         trust["proof_ref"] = auth
@@ -1005,3 +1010,254 @@ def test_every_association_is_stored_before_the_record_s_own_corroboration_pass(
     )  # fmt: skip
     assert fp.joined == "purchase" and fp.joined_any is not None and fp.joined_any[0] == str(matter)
     assert seen == [["joined"]]  # stored before the pass, by the expectation route's join
+
+
+# -- v0.1.14: the user's own sent mail makes its recipients known, with no role entity ---------------------
+
+
+def _own_inquiry(conn: psycopg.Connection, blobs: BlobStore) -> UUID:
+    """The replayed m3-lookalike-pair plan for the user's own mail: a purchase, an inquiry that opens it, and
+    its part_of; no org and no role, so no address facet is anchored anywhere."""
+    the_user(conn, blobs)
+    note = mail(
+        "<s0@mail.example>", USER, ["Does the shop ship to a pickup point?"], "2026-11-11T08:00:00Z",
+        sent_to=[f"orders@{SHOP}"],
+    )  # fmt: skip
+    plan = [
+        step("n1", "graph.create_node", type="matter.purchase", evidence=[{"segment": "s1"}]),
+        step("n2", "graph.create_node", type="event.inquiry_sent", evidence=[{"segment": "s1"}],
+             attrs={"relation": "opens"}),
+        step("n3", "graph.create_edge", **{"from": "$n2", "to": "$n1", "type": "part_of",
+             "evidence": [{"segment": "s1"}]}),
+    ]  # fmt: skip
+    made = run(conn, blobs, note, plan)
+    assert address_facets(conn) == {}  # nothing anchored: the model bound no seller
+    return made["n1"]
+
+
+def test_a_confusable_sender_of_the_users_own_recipient_is_held_though_no_seller_is_bound(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    matter = _own_inquiry(conn, blobs)
+    phish = mail(
+        "<p1@lumen-0ak.example>", "orders@lumen-0ak.example", ["Order LO-48691 has shipped today."],
+        "2026-11-12T08:00:00Z",
+    )  # fmt: skip
+    made = run(conn, blobs, phish, event(matter, "shipped"), matter)
+    assert outcome(conn, made["n21"]) == "proposal"
+    assert not applied(conn, made["n21"])
+    assert [x[1] for x in lookalikes(conn) if x[0] == matter] == [oid(phish)]
+
+
+def _replied_all(conn: psycopg.Connection, blobs: BlobStore, added: list[str]) -> tuple[UUID, str]:
+    """The shop's aligned mail names a look-alike in its `Cc`; the user replies to all (and adds `added`)."""
+    the_user(conn, blobs)
+    inbound = mail(
+        "<a1@lumen-oak.example>", f"orders@{SHOP}", ["We got your question.", "LO-1001"],
+        "2026-11-10T08:00:00Z", auth=f"dkim:{SHOP}",
+        header={"to": [USER], "cc": [f"Sales@{BAIT}"]},
+    )  # fmt: skip
+    matter = run(conn, blobs, inbound, opener())["n1"]
+    reply = mail(
+        "<s2@mail.example>", USER, ["Thanks, please ship it to a pickup point."], "2026-11-11T08:00:00Z",
+        sent_to=[f"orders@{SHOP}", f"sales@{BAIT}", *added],
+    )  # fmt: skip
+    run(conn, blobs, reply, event(matter, "inquiry_sent"), matter)
+    return matter, BAIT
+
+
+BAIT = "lumen-0ak.example"
+
+
+def test_a_reply_all_recipient_carried_from_an_inbound_cc_is_not_known(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    """PA-1: the Cc of an earlier inbound mail is the sender's choice, not the user's word; reply-all must not
+    make it a known party outranking the shop (known by its aligned mail alone)."""
+    matter, bait = _replied_all(conn, blobs, [])
+    k = party.known_of(conn, matter)
+    assert bait not in k.witnesses
+    at = datetime(2026, 11, 12, tzinfo=UTC)
+    assert k.imitated(SHOP, at, party.FIRST_CONTACT, b"later") is None
+    found = k.imitated(bait, at, party.FIRST_CONTACT, b"later")  # the look-alike imitates the shop
+    assert found is not None and found[0] == SHOP
+
+
+def test_a_recipient_the_user_added_to_a_reply_all_is_still_known(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    matter, bait = _replied_all(conn, blobs, ["friend@market.example"])
+    k = party.known_of(conn, matter)
+    assert bait not in k.witnesses
+    assert {w.level for w in k.witnesses["market.example"]} == {party.RECIPIENT_LEVEL}
+    assert SHOP in k.witnesses
+
+
+def _through_the_adapter(
+    sender: str, to: str, cc: str, lines: str, when: str, mid: str, *, folder: str, extra: str = ""
+) -> dict[str, Any]:
+    """A raw RFC 5322 mail run through the mail adapter (no part built by hand)."""
+    raw = (
+        f"From: <{sender}>\r\nTo: {to}\r\n" + (f"Cc: {cc}\r\n" if cc else "")
+        + f"Subject: Your order\r\nDate: {when}\r\nMessage-ID: <{mid}>\r\n{extra}"
+        + f"Content-Type: text/plain; charset=utf-8\r\n\r\n{lines}\r\n"
+    ).encode()  # fmt: skip
+    return observe("mail", raw, ctx(folder), CATALOG)
+
+
+def test_a_reply_all_carried_from_an_inbound_cc_is_not_known_end_to_end_through_the_adapter(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    """PA-1 replayed from raw mail: the adapter keeps the inbound To and Cc, so the reply-all's carried
+    look-alike is no known party and the shop is imitated, not imitating."""
+    the_user(conn, blobs)
+    inbound = _through_the_adapter(
+        f"orders@{SHOP}", USER, f"Sales@{BAIT}", "We got your question.\r\n\r\nLO-1001",
+        "Tue, 10 Nov 2026 08:00:00 +0000", "a1@lumen-oak.example", folder="inbox",
+        extra=f"Authentication-Results: {SERVER}; dkim=pass header.d={SHOP}\r\n",
+    )  # fmt: skip
+    matter = run(conn, blobs, inbound, opener("s3"))["n1"]
+    reply = _through_the_adapter(
+        USER, f"orders@{SHOP}", f"sales@{BAIT}", "Thanks, please ship it to a pickup point.",
+        "Wed, 11 Nov 2026 08:00:00 +0000", "s2@mail.example", folder="sent",
+    )  # fmt: skip
+    run(conn, blobs, reply, event(matter, "inquiry_sent"), matter)
+    k = party.known_of(conn, matter)
+    assert BAIT not in k.witnesses
+    at = datetime(2026, 11, 12, tzinfo=UTC)
+    assert k.imitated(SHOP, at, party.FIRST_CONTACT, b"later") is None
+    found = k.imitated(BAIT, at, party.FIRST_CONTACT, b"later")
+    assert found is not None and found[0] == SHOP
+
+
+def _inbound_with_header(conn: psycopg.Connection, blobs: BlobStore) -> bytes:
+    inbound = _through_the_adapter(
+        f"orders@{SHOP}", USER, f"Sales@{BAIT}", "We got your question.\r\n\r\nLO-1001",
+        "Tue, 10 Nov 2026 08:00:00 +0000", "a1@lumen-oak.example", folder="inbox",
+    )  # fmt: skip
+    assert [p["json"] for p in inbound["data"]["parts"] if p["role"] == "header"] == [
+        {"cc": [f"Sales@{BAIT}"]}
+    ]
+    run(conn, blobs, inbound, opener("s3"))
+    assert conn.execute("SELECT count(*) FROM perception.part WHERE role = 'header'").fetchone() == (1,)
+    return oid(inbound)
+
+
+def test_a_mail_delete_removes_the_inbound_header_part(conn: psycopg.Connection, blobs: BlobStore) -> None:
+    the_user(conn, blobs)
+    obs = _inbound_with_header(conn, blobs)
+    eraser.erase(conn, [obs], types=TYPES, rule="strict", blobs=blobs)
+    assert conn.execute("SELECT count(*) FROM perception.part WHERE role = 'header'").fetchone() == (0,)
+
+
+def test_erase_all_removes_the_inbound_header_part(conn: psycopg.Connection, blobs: BlobStore) -> None:
+    the_user(conn, blobs)
+    _inbound_with_header(conn, blobs)
+    eraser.erase_all(conn, types=TYPES, rule="strict", blobs=blobs)
+    assert conn.execute("SELECT count(*) FROM perception.part").fetchone() == (0,)
+
+
+def test_a_sender_confusable_with_no_recipient_is_no_look_alike(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    """The control: a genuinely new sender (the opening step) is not held by the recipients' domains."""
+    matter = _own_inquiry(conn, blobs)
+    other = mail(
+        "<m1@market.example>", "deals@market.example", ["Order LO-48691 confirmed."], "2026-11-12T08:00:00Z"
+    )
+    made = run(conn, blobs, other, event(matter, "order_placed"), matter)
+    assert outcome(conn, made["n21"]) == "applied"
+    assert lookalikes(conn) == []
+
+
+# -- v0.1.14: a step that skips the playbook's opening, from outside text alone, is a proposal -------------
+
+
+def _stranger_shipped(
+    conn: psycopg.Connection, blobs: BlobStore, sender: str = "deals@market.example"
+) -> tuple[UUID, UUID]:
+    """The m3-first-contact-phish shape: a stranger's first mail opens its own matter, then says `shipped`."""
+    lure = mail("<m1@market.example>", sender, ["Your parcel has shipped.", "LO-77"], "2026-11-12T08:00:00Z")
+    plan = [
+        step("n1", "graph.create_node", type="matter.purchase", evidence=[{"segment": "s1"}]),
+        step("n2", "graph.create_node", type="event.shipped", evidence=[{"segment": "s1"}],
+             attrs={"relation": "advances"}),
+        step("n3", "graph.create_edge", **{"from": "$n2", "to": "$n1", "type": "part_of",
+             "evidence": [{"segment": "s1"}]}),
+    ]  # fmt: skip
+    made = run(conn, blobs, lure, plan)
+    return made["n1"], made["n2"]
+
+
+def test_a_strangers_first_mail_saying_shipped_advances_nothing(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    the_user(conn, blobs)
+    matter, shipped = _stranger_shipped(conn, blobs)
+    assert outcome(conn, shipped) == "proposal"
+    assert not applied(conn, shipped)
+    head = conn.execute("SELECT state FROM perception.matter_head WHERE matter_id = %s", (matter,))
+    assert head.fetchone() == ("@new",)
+
+
+def test_a_known_source_courier_record_at_new_still_applies(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    from tests.test_perception_copass import courier
+
+    maps = fieldmap.load(TYPES, CATALOG.senses)
+    _, ex = execute_record(
+        conn, courier("1", "in_transit", "2026-11-14T10:00:00Z"), maps=maps, binder=None, types=TYPES,
+        gate=passes, blobs=blobs, owner_zone=ZONE, field_maps=maps,
+    )  # fmt: skip
+    assert ex.ingest.status == "inserted"
+    rows = conn.execute(
+        "SELECT s.applied FROM perception.matter_state s JOIN perception.node n ON n.id = s.event_id "
+        "WHERE n.type = 'event.shipped'"
+    ).fetchall()
+    assert rows == [(True,)]
+
+
+def test_an_anchored_partys_shipped_at_new_still_applies(conn: psycopg.Connection, blobs: BlobStore) -> None:
+    the_user(conn, blobs)
+    matter = run(conn, blobs, sent(), opener())["n1"]
+    named = mail(
+        "<a1@lumen-oak.example>", f"orders@{SHOP}", ["We got your question.", "Lumen"], "2026-11-12T07:00:00Z"
+    )
+    run(
+        conn,
+        blobs,
+        named,
+        event(matter, "order_placed", relation="restates") + bind(matter, "seller", "s2"),
+        matter,
+    )
+    assert party.addresses(conn, matter) == (frozenset(), frozenset({SHOP}))
+    shop = mail(
+        "<a2@lumen-oak.example>", f"orders@{SHOP}", ["Your parcel has shipped."], "2026-11-12T08:00:00Z"
+    )
+    made = run(conn, blobs, shop, event(matter, "shipped"), matter)
+    assert outcome(conn, made["n21"]) == "applied"
+
+
+def test_the_opening_step_itself_from_a_stranger_behaves_as_before(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    first = mail(
+        "<a1@market.example>", "deals@market.example", ["Order LO-1001 confirmed.", "LO-1001"],
+        "2026-11-12T08:00:00Z",
+    )  # fmt: skip
+    made = run(conn, blobs, first, opener() + event("$n1", "order_placed"))
+    assert outcome(conn, made["n21"]) == "applied"
+
+
+def test_at_one_instant_a_witness_with_a_facet_comes_before_one_without() -> None:
+    """The witness order never depends on a random support id: at one capture, the facet's witness leads."""
+    at = datetime(2026, 11, 11, 8, tzinfo=UTC)
+    for support in (UUID("f" * 32), UUID("0" * 32)):
+        k = party.Known()
+        k.add("lumen-oak.example", party.Witness(at, party.RECIPIENT_LEVEL, b"o", None, None, "domain", None))
+        k.add(
+            "lumen-oak.example",
+            party.Witness(at, party.RECIPIENT_LEVEL, b"o", uuid4(), uuid4(), "domain", support),
+        )
+        assert k.witnesses["lumen-oak.example"][0].facet is not None

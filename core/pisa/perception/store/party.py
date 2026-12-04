@@ -57,8 +57,10 @@ organization, `from_party`). Catalog membership alone, a display name, or an una
 address never anchors (the auditor's ruling on carrier anchors).
 
 **Look-alikes** (A1's ruling 4). The party domains **known** are the registrable domains of the address
-facets that a route here or the user's word holds (store-wide), and the catalog's carrier domains. Each is
-known as strongly as its strongest witness: the user's word or the catalog (an `owner` support from an
+facets that a route here or the user's word holds (store-wide), the catalog's carrier domains, and the
+recipients of the user's own sent mail in the matter at hand (`known_of`: known as a `recipient` anchor
+is, from that mail's capture, even when the model bound no role entity to hold the address). Each is known as
+strongly as its strongest witness: the user's word or the catalog (an `owner` support from an
 `owner_proven` observation, or `parties.toml`), else the user's own sent mail (`recipient`), else an aligned
 mail (`authenticated`); and from the earliest capture of such a support (the catalog's from before
 everything). A domain is a **look-alike** when it is confusable (`perception.confusable`: the UTS #39
@@ -314,8 +316,10 @@ class Witness:
     support: UUID | None = None
 
 
-def _order(w: Witness) -> tuple[bool, datetime, str]:
-    return (w.at is not None, w.at or datetime.min, str(w.support))
+def _order(w: Witness) -> tuple[bool, datetime, bool, str]:
+    """Oldest first; at one instant a witness with a facet before one without (a recipient of the user's own
+    mail that no role entity holds), so the surprise names the facet whenever one exists; then the support."""
+    return (w.at is not None, w.at or datetime.min, w.facet is None, str(w.support))
 
 
 @dataclass
@@ -378,6 +382,29 @@ def known(conn: psycopg.Connection, carriers: Iterable[str] = ()) -> Known:
     return out
 
 
+def known_of(conn: psycopg.Connection, matter: UUID, carriers: Iterable[str] = ()) -> Known:
+    """`known`, and the recipients of the user's own sent mail in the matter: each is a party domain known
+    as strongly as a `recipient` anchor, from that mail's capture, even when the model bound no role entity
+    to hold the address (the user wrote to it: that is whom they deal with). Only an address the user added
+    counts: one an earlier inbound mail of the matter named in its `To` or `Cc` was carried over by a
+    reply-all, the sender's choice and not the user's word."""
+    out = known(conn, carriers)
+    own = frozenset(identity.user_addresses(conn))
+    carried: set[str] = set()  # the To and Cc addresses of the inbound mails seen so far (oldest first)
+    for obs_id, trust, actor_ids, proof_ref, _, header, at in conn.execute(
+        _MAILS, (matter, matter)
+    ).fetchall():
+        if trust != "owner_proven" and header is not None:
+            doc = json.loads(header)
+            carried.update(normalize(str(a)) for f in FIELDS[:2] for a in (doc.get(f) or []) if "@" in str(a))
+        route, found = _sources(trust, actor_ids or [], proof_ref, header, own)
+        if route == RECIPIENT:
+            for address in found:
+                if address not in carried:
+                    out.add(address, Witness(at, RECIPIENT_LEVEL, bytes(obs_id), None, None, "domain", None))
+    return out
+
+
 def lookalike_facets(conn: psycopg.Connection, k: Known, facets: Sequence[tuple[UUID, str]]) -> set[UUID]:
     """Of these address facets (id, value), the ones whose domain is a look-alike (the module docstring):
     they never anchor, whatever their supports."""
@@ -401,7 +428,9 @@ def _raise(
     imitated: str,
     w: Witness,
 ) -> bytes:
-    """The `lookalike` surprise of one matter and pair (new, or reopened); returns its `idem`."""
+    """The `lookalike` surprise of one matter and pair (new, or reopened); returns its `idem`. A witness with
+    no facet (the catalog's, or a recipient of the user's own mail that no role entity holds) names no known
+    facet, support or observation."""
     idem = _idem(matter, lookalike, imitated)
     row = conn.execute(
         "INSERT INTO perception.surprise (id, kind, scope, scope_key, matter_id, slot, node_a, node_b, "
@@ -411,7 +440,7 @@ def _raise(
         "WHERE perception.surprise.state = 'cleared' RETURNING id",
         (
             uuid4(), LOOKALIKE, hashlib.sha256(matter.bytes).digest(), matter, w.name, matter, w.node,
-            w.facet, w.support, observation, w.observation, idem, op.op_id,
+            w.facet, w.support, observation, w.observation if w.facet is not None else None, idem, op.op_id,
         ),
     ).fetchone()  # fmt: skip
     if row is not None:
@@ -527,7 +556,7 @@ def anchor(conn: psycopg.Connection, matters: Iterable[UUID], types: GraphTypes)
         if row is None or playbook is None:
             continue
         done.append(matter)
-        k = known(conn, types.carrier_domains)
+        k = known_of(conn, matter, types.carrier_domains)
         candidates = [
             _Candidate(*r)
             for r in conn.execute(_CANDIDATES, (matter,)).fetchall()
@@ -562,7 +591,7 @@ def anchor(conn: psycopg.Connection, matters: Iterable[UUID], types: GraphTypes)
                                 out.append(w)
                                 wrote = True
                 if wrote:
-                    k = known(conn, types.carrier_domains)
+                    k = known_of(conn, matter, types.carrier_domains)
         # the surprises, once every address of the matter's mails is known: each mail from a look-alike
         # sender, and each look-alike the user wrote to
         for obs_id, trust, actor_ids, proof_ref, _, header, at in mails:
@@ -600,7 +629,7 @@ def addresses(
     rows = conn.execute(_ADDRESSES, (matter,)).fetchall()
     if rows:
         masked = lookalike_facets(
-            conn, known(conn, types.carrier_domains if types else ()), [(r[2], r[1]) for r in rows]
+            conn, known_of(conn, matter, types.carrier_domains if types else ()), [(r[2], r[1]) for r in rows]
         )
         rows = [r for r in rows if r[2] not in masked]
     emails = frozenset(v.lower() for n, v, _ in rows if n == "email")
@@ -667,7 +696,7 @@ def doubt(conn: psycopg.Connection, matter: UUID, types: GraphTypes | None = Non
         "SELECT 1 FROM perception.surprise WHERE kind = %s AND state = 'open' AND matter_id = %s LIMIT 1",
         (LOOKALIKE, matter),
     ).fetchone()
-    k = known(conn, types.carrier_domains if types is not None else ())
+    k = known_of(conn, matter, types.carrier_domains if types is not None else ())
     emails, anchored = addresses(conn, matter, types)
     return Doubt(live is not None, frozenset(k.witnesses), emails, anchored)
 

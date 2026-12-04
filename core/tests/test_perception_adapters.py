@@ -766,3 +766,38 @@ def test_perception_imports_no_connector() -> None:
     )
     assert [p.name for p in sources if pattern.search(p.read_text("utf-8"))] == []
     assert not [p.name for p in sources if "connectors" in p.read_text("utf-8")]
+
+
+def _addressed(
+    cc: str | None, bcc: str | None = None, folder_to: str = "Luca <luca@mail.example>, B <b@x.example>"
+) -> bytes:
+    msg = EmailMessage()
+    msg["From"] = f"Shop <{SHOP}>"
+    msg["To"] = folder_to
+    if cc:
+        msg["Cc"] = cc
+    if bcc:
+        msg["Bcc"] = bcc
+    msg["Subject"] = "Order confirmed"
+    msg["Date"] = "Thu, 12 Nov 2026 08:14:09 +0000"
+    msg["Message-ID"] = "<m2@shop.example>"
+    msg.set_content("Your order is confirmed.\n")
+    return msg.as_bytes(policy=policy.SMTP)
+
+
+def test_an_inbound_mail_keeps_its_to_and_cc_in_a_header_part_and_never_its_bcc() -> None:
+    obs = observe(
+        "mail", _addressed("Ann <Ann@x.example>, c@x.example", bcc="d@x.example"), _mail_ctx(), CATALOG
+    )
+    _check(obs)
+    header = [p for p in obs["data"]["parts"] if p["role"] == "header"]
+    assert len(header) == 1 and header[0]["id"] == obs["data"]["parts"][-1]["id"]
+    assert header[0]["json"] == {"to": ["b@x.example"], "cc": ["Ann@x.example", "c@x.example"]}
+    assert header[0]["media_type"] == "application/json" and header[0]["fidelity"] == "source"
+    assert not [s for s in obs["data"]["segments"] if s["part"] == header[0]["id"]]
+
+
+def test_an_inbound_mail_without_a_cc_keeps_its_to_only() -> None:
+    obs = observe("mail", _addressed(None, bcc="d@x.example"), _mail_ctx(), CATALOG)
+    _check(obs)
+    assert [p["json"] for p in obs["data"]["parts"] if p["role"] == "header"] == [{"to": ["b@x.example"]}]

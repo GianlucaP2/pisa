@@ -17,6 +17,7 @@ Nothing here logs an item's words or a plan's: only counts and codes.
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -70,6 +71,75 @@ class Skipped:
     code: str
 
 
+# the rules whose own message repeats the value that broke them: the note says the rule instead
+_RULES = {
+    "pattern": lambda v: f"does not match {v!r}",
+    "enum": lambda v: f"is not one of {list(v)}",
+    "const": lambda v: f"is not {v!r}",
+    "type": lambda v: f"is not of type {v!r}",
+    "maxLength": lambda v: f"is longer than {v} characters",
+    "minLength": lambda v: f"is shorter than {v} characters",
+    "maxItems": lambda v: f"has more than {v} items",
+    "minItems": lambda v: f"has fewer than {v} items",
+}
+
+
+_KEY = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")  # an unexpected key is named only if it looks like a name
+
+
+def _unexpected(error: jsonschema.ValidationError) -> str:
+    """An unexpected property: named when its key fits `_KEY`, else not (a key may be the item's words)."""
+    instance, schema = error.instance, error.schema
+    props = schema.get("properties", {}) if isinstance(schema, dict) else {}
+    keys = sorted(k for k in instance if k not in props) if isinstance(instance, dict) else []
+    named = next((k for k in keys if _KEY.fullmatch(k)), None)
+    return f"'{named}' is an unexpected property" if named is not None else "an unexpected property"
+
+
+def _said(error: jsonschema.ValidationError) -> str:
+    """The broken rule in words, without the value that broke it (the model's own words may be the item's)."""
+    if error.validator == "additionalProperties":
+        return _unexpected(error)
+    rule = _RULES.get(str(error.validator))
+    return rule(error.validator_value) if rule else error.message[:300]
+
+
+def _branch_error(
+    schema: dict[str, Any], branches: list[dict[str, Any]], index: int, step: Any
+) -> tuple[tuple[str | int, ...], str]:
+    """The path and rule of a step that fits none of the plan's `oneOf`: the branch its `tool` selects is
+    checked alone; a step with no known tool says so."""
+    tool = step.get("tool") if isinstance(step, dict) else None
+    chosen = next((b for b in branches if b["properties"]["tool"].get("const") == tool), None)
+    if not isinstance(step, dict):
+        return (index,), "is not of type 'object'"
+    if chosen is None:
+        names = [b["properties"]["tool"]["const"] for b in branches]
+        return (index, "tool"), f"is not one of {names}"
+    alone = jsonschema.Draft202012Validator({**chosen, "$defs": schema.get("$defs", {})})
+    error = best_match(alone.iter_errors(step))
+    assert error is not None  # the step did not fit the oneOf, and this is its one branch
+    return (index, *error.absolute_path), _said(error)
+
+
+def retry_note(schema: dict[str, Any], validator: jsonschema.Draft202012Validator, output: Any) -> str | None:
+    """None when `output` fits the plan's schema; else the retry note: the broken rule and its path.
+    For a step it is the rule of the branch its `tool` selects (not the `oneOf`'s "not valid under any of the
+    given schemas"). The note quotes no value of the answer."""
+    errors = sorted(validator.iter_errors(output), key=lambda e: [str(p) for p in e.absolute_path])
+    if not errors:
+        return None
+    error = errors[0]
+    path: tuple[str | int, ...] = tuple(error.absolute_path)
+    said = _said(error)
+    if error.validator == "oneOf" and len(path) == 2 and path[0] == "plan" and isinstance(path[1], int):
+        branches = schema["properties"]["plan"]["items"]["oneOf"]
+        inner, said = _branch_error(schema, branches, path[1], output["plan"][path[1]])
+        path = ("plan", *inner)
+    where = "/".join(str(p) for p in path)
+    return f"The answer does not fit the schema at {where or 'the top'}: {said}"
+
+
 async def read(model: Model, rendered: prompt.Rendered, message: str) -> tuple[Any, RunUsage]:
     """One reading of one item. No tool is offered; the output is validated against the plan's schema, and an
     answer that is not it is sent back once with the reason, then it is `Unreadable`."""
@@ -86,12 +156,9 @@ async def read(model: Model, rendered: prompt.Rendered, message: str) -> tuple[A
     @agent.output_validator
     def _fits(output: dict[str, Any]) -> dict[str, Any]:  # pyright: ignore[reportUnusedFunction]
         # the structured output is a hint to the provider, not a check: the schema is checked here
-        error = best_match(schema.iter_errors(output))
-        if error is not None:
-            where = "/".join(str(p) for p in error.absolute_path)
-            raise ModelRetry(
-                f"The answer does not fit the schema at {where or 'the top'}: {error.message[:300]}"
-            )
+        note = retry_note(rendered.schema, schema, output)
+        if note is not None:
+            raise ModelRetry(note)
         return output
 
     with capture_run_messages() as messages:

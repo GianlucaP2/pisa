@@ -335,6 +335,28 @@ def test_a_resumed_erase_counts_each_row_once(conn: psycopg.Connection, blobs: B
     assert n(conn, "observation") == 0 and orphans(conn) == []
 
 
+def test_an_erase_never_raises_a_question_at_a_batch_boundary(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    """A1: the replay inside an erase recomputes state only. The shop's remaining mail is outside text at
+    `@new` once the order mail is gone (rule (b) would hold it as a proposal): no question row is created,
+    at any batch boundary."""
+    matter = ordered(conn, blobs)
+    shipped(conn, blobs, matter)
+    before = {r[0] for r in conn.execute("SELECT id FROM perception.question").fetchall()}
+    seen: set = set()
+
+    def inside(e: eraser.Erased) -> None:
+        seen.update(r[0] for r in conn.execute("SELECT id FROM perception.question").fetchall())
+
+    eraser.sweep(
+        conn, senses=("mail",), channel=None, before=None, types=TYPES, rule=RULE, blobs=blobs,
+        batch=1, inside=inside,
+    )  # fmt: skip
+    assert len(seen - before) == 0
+    assert n(conn, "observation") == 0 and orphans(conn) == []
+
+
 def test_everything_up_to_now_also_empties_the_journal_and_leaves_no_derived_row(
     conn: psycopg.Connection, blobs: BlobStore
 ) -> None:

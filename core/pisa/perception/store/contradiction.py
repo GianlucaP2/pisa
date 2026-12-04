@@ -330,7 +330,8 @@ def _facets(conn: psycopg.Connection, nodes: Sequence[UUID]) -> list[_Facet]:
     rows = conn.execute(
         "SELECT f.id, f.node_id, n.canonical_id, n.type, f.strength, f.name, f.issuer, f.value_norm, f.valid "
         "FROM perception.facet f JOIN perception.node n ON n.id = f.node_id "
-        "WHERE f.node_id = ANY(%s) AND upper_inf(f.sys) ORDER BY f.name, f.issuer, f.value_norm, f.id",
+        "WHERE f.node_id = ANY(%s) AND upper_inf(f.sys) "
+        "ORDER BY f.name, f.issuer, f.value_norm, lower(f.sys), f.id",
         (list(nodes),),
     ).fetchall()
     return [_Facet(*r) for r in rows]
