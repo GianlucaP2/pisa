@@ -15,23 +15,30 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from pisa.domain import actions as action_rules
-from tests.phone_signing import decide
+from tests.phone_signing import decide, resume, signed_approval
 from tests.test_acting import act, patches, row
 from tests.test_acting import google as google  # the fixture
 from tests.test_ledger_and_autonomy import decision
 from tests.test_outward_calendar import ANNA, call, card, move_call
 from tests.test_signing_policy import set_policy
+from tests.test_unsigned_approvals import PHONE_KEYS
 from tests.test_unsigned_approvals import cli as cli  # the fixtures
 from tests.test_unsigned_approvals import phone as phone
 
 
 def moved_with_anna(client: Any, db: psycopg.Connection, google: Any, said_on: str, phone_auth: Any) -> str:
     """«Call con Anna» moved to 16:00 on `said_on`'s words, its card approved by the phone's one tap: Anna is
-    emailed once. The approval's id."""
+    emailed once. The approval's id. At `presence` a tap is no yes (PK-2): the phone signs it with its key."""
     call(google, db, ANNA)
     move_call(client, said_on)
     approval_id = card(db)
-    done = decide(client, phone_auth, approval_id)
+    (phone_id,) = PHONE_KEYS
+    floor = db.execute("SELECT floors->>'send' FROM signing_policy").fetchone()[0]  # type: ignore[index]
+    if floor == "device":  # a policy at `device`: the tap is the yes
+        done = decide(client, phone_auth, approval_id)
+    else:
+        body = signed_approval(client, phone_auth, PHONE_KEYS[phone_id], approval_id, "face")
+        done = resume(client, phone_auth, approval_id, body)
     assert done.status_code == 200 and done.json()["status"] == "done", done.text
     ((_, _, params, _),) = patches(google)
     assert params["sendUpdates"] == ["all"]

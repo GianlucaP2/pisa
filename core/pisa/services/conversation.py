@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 from psycopg import AsyncConnection, DatabaseError
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -516,6 +516,13 @@ NO_ANSWER = {
     "it-IT": "Ho cercato a lungo senza una risposta sicura: prova a chiedermelo in modo più preciso.",
     "en-US": "I searched for a long time without a solid answer: try asking me more precisely.",
 }
+
+NO_DRAWING_HERE = {
+    "it-IT": "Qui non posso disegnare, perché questa conversazione ha letto un testo esterno, come una mail. "
+    "Apri una nuova conversazione e chiedimelo di nuovo.",
+    "en-US": "I can't draw here, because this conversation read outside text such as a mail. "
+    "Start a new conversation and ask me again.",
+}  # the line of a turn that ended in a model error after a refused drawing
 
 Emit = Callable[[str, bool], Awaitable[None]]
 """(delta, final) → send one `say` chunk."""
@@ -2601,6 +2608,15 @@ class ConversationService:
                     for one in pending:
                         await take(one)
                 turn.model_calls = done_usage.requests
+            except (UnexpectedModelBehavior, ModelAPIError):
+                if not drawing.tainted_refusals:
+                    raise  # not after a refused drawing: as ever
+                # the model went on drawing after outside text and the run ended in an error: the user gets
+                # the reason in words, never a provider error
+                _log.warning("turn_ended_after_refused_drawing", trace_id=trace_id)
+                sentence = NO_DRAWING_HERE.get(lang, NO_DRAWING_HERE["en-US"])
+                await emit(sentence, False)
+                sent.append(sentence)
             except UsageLimitExceeded:
                 # A model that keeps calling tools after the research budget: the user gets an answer, not an
                 # error.

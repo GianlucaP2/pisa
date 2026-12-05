@@ -371,7 +371,7 @@ def test_a_long_week_is_paged_and_the_first_sync_goes_on_over_rounds(
     assert db.execute("SELECT gmail_history_id FROM connector_accounts").fetchone() == (cursor_at(T0),)
 
 
-def test_the_incremental_poll_searches_after_the_cursor_with_an_overlap_and_returns_only_unknown(  # type: ignore[no-untyped-def]
+def test_the_incremental_poll_lists_the_last_two_days_and_returns_only_unknown(  # type: ignore[no-untyped-def]
     db, secrets_key, clock
 ) -> None:
     fake = FakeMcp()
@@ -389,7 +389,7 @@ def test_the_incremental_poll_searches_after_the_cursor_with_an_overlap_and_retu
     second = run(go)
     assert second.error is None and second.changed == 2  # the reply and the fresh one, not the known mails
     search = next(a for _, t, a in fake.calls if t == "search_threads")
-    assert search["query"] == f"after:{int(T0.timestamp()) - 600}"  # the cursor, ten minutes back
+    assert search["query"] == "newer_than:2d -in:trash -in:drafts -in:chats"  # never `after:<epoch>`
     assert set(stored(db)) == {"m-parcel", "m-promo", "m-html", "m-new", "m-reply", "m-fresh"}
     assert db.execute("SELECT gmail_history_id FROM connector_accounts").fetchone() == (cursor_at(clock.now),)
 
@@ -688,7 +688,9 @@ def test_mail_polls_every_10_minutes_and_reconciles_daily_only_over_mcp() -> Non
     assert "gmail-reconcile" not in rest
     assert mcp["gmail-sync"] == "0 */10 * * * *" and mcp["calendar-sync"] == "30 */10 * * * *"
     assert mcp["gmail-reconcile"] == "0 15 4 * * *"
-    assert {k: v for k, v in mcp.items() if k not in ("gmail-sync", "calendar-sync", "gmail-reconcile")} == {
+    assert "gmail-watchdog" not in rest and mcp["gmail-watchdog"] == "0 20 * * * *"  # hourly
+    own = ("gmail-sync", "calendar-sync", "gmail-reconcile", "gmail-watchdog")
+    assert {k: v for k, v in mcp.items() if k not in own} == {
         k: v for k, v in rest.items() if k not in ("gmail-sync", "calendar-sync")
     }  # nothing else moves
 

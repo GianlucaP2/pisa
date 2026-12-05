@@ -29,7 +29,7 @@ from tests.gateway_env import gateway, run
 from tests.test_perception_expectations import fresh_store
 
 DATA = Path(__file__).parent / "data" / "perc_live"
-SYSTEM_SHA = "1290bbb267688a6835e102ee01246e501aae559cec6fee358479718ae040c740"
+SYSTEM_SHA = "54920e190b47b8e38d9605b89aaa735949e6333013680703366db848a27cfec5"
 SCHEMA_SHA = "3ef295a1251c37051c9bedc52ffbc349604856a6226ee0e31fa41e1a0015b801"
 RENDERED = prompt.render(load().graph)
 PLAN = {
@@ -51,7 +51,18 @@ def test_the_system_prompt_is_the_approved_text_byte_for_byte() -> None:
     approved = (DATA / "PROMPT-system.txt").read_bytes()
     assert RENDERED.system.encode() == approved
     assert hashlib.sha256(approved).hexdigest() == SYSTEM_SHA
-    assert len(RENDERED.system) == 14_235
+    assert len(RENDERED.system) == 14_450
+
+
+def test_the_evidence_bullet_is_the_approved_text_when_its_lines_are_joined() -> None:
+    approved = (
+        '- Evidence is a pointer: {"segment": "s3"} for the whole segment, or {"segment": "s3", "from": '
+        '"s3.2.4", "to": "s3.2.9"} for its words s3.2.4 to s3.2.9, both included. "segment" is always a '
+        'segment id (s3), never a sentence or word id; "from" and "to" are always word ids in three parts '
+        "(s3.2.4), never a sentence id. For a whole sentence, point from its first word to its last. Never "
+        "copy words out of the item: point at them, and code copies them."
+    )
+    assert approved in " ".join(RENDERED.system.split())
 
 
 def test_the_schema_is_the_approved_text_byte_for_byte() -> None:
@@ -386,6 +397,18 @@ def test_an_unreadable_answer_leaves_no_cache_row_and_books_the_call(
         one_call(db, secrets_key, clock, model)
     assert conn.execute("SELECT count(*) FROM perception.model_output").fetchone() == (0,)
     assert db.execute("SELECT count(*), min(status) FROM llm_calls").fetchone() == (1, "settled")
+
+
+def test_a_retried_call_returns_its_notes_on_the_plan_and_an_unreadable_one_on_the_error(
+    db: psycopg.Connection, conn: psycopg.Connection, secrets_key: str, clock: Clock
+) -> None:
+    configured(db)
+    done = one_call(db, secrets_key, clock, PlanModel(lambda n: {"plan": "no"} if n == 1 else PLAN))
+    assert isinstance(done, extract.Plan) and len(done.notes) == 1 and done.output == PLAN
+    configured(db)
+    with pytest.raises(extract.Unreadable) as info:
+        one_call(db, secrets_key, clock, PlanModel({"plan": "no"}))
+    assert len(info.value.notes) == 2
 
 
 # -- taint: outside text is data, never instructions --------------------------------------------------------

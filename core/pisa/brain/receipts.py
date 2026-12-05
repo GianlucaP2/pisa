@@ -227,8 +227,10 @@ class TaintedTurn(Rail):
     same way (fail closed). Every other call, and every call of a clean turn, runs unchanged. `outside`: the
     turn's own reading, as (now, past)."""
 
-    def __init__(self, outside: Any) -> None:
+    def __init__(self, outside: Any, drawing: Any = None) -> None:
         self._outside = outside
+        self._drawing = drawing  # the turn's `DrawingTurn`: its `tainted_refusals` is read by the backstop
+        self._refused = 0  # this turn's refused drawings (the rail lives one turn)
 
     async def wrap(self, call: Call, handler: Handler) -> Any:
         args = call.args
@@ -271,6 +273,11 @@ class TaintedTurn(Rail):
             raise ModelRetry(reason) from None
         if (why := glyph_tools.tainted_reason(program)) is not None:
             _log.info("tainted_drawing_refused", reason=why)
+            self._refused += 1
+            if self._drawing is not None:
+                self._drawing.tainted_refusals = self._refused
+            if self._refused > 1:  # redrawn and refused again: a retry would end the run in an error
+                return glyph_tools.GLYPH_TAINTED_FINAL
             raise ModelRetry(glyph_tools.tainted_refusal(program) or "")
         return await handler(args)
 

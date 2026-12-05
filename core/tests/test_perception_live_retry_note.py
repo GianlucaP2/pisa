@@ -64,21 +64,25 @@ CASES: dict[str, tuple[Any, str, str]] = {
         "plan/0/arguments",
         "'reason' is a required",
     ),
-    "a ref that is not n and a number": (plan(NODE, (("ref",), COPIED)), "plan/0/ref", "does not match"),
+    "a ref that is not n and a number": (
+        plan(NODE, (("ref",), COPIED)),
+        "plan/0/ref",
+        "does not match the pattern",
+    ),
     "a segment that is not a segment id": (
         plan(NODE, ((A, "evidence", 0, "segment"), COPIED)),
         "plan/0/arguments/evidence/0/segment",
-        "does not match",
+        "is not a segment id: give the segment's own id, like s3, never a sentence or word id",
     ),
     "a word id that is not a word id": (
         plan(NODE, ((A, "evidence", 0, "from"), COPIED)),
         "plan/0/arguments/evidence/0/from",
-        "does not match",
+        "is not a word id: give three parts, segment, sentence and word, like s3.2.1",
     ),
     "a description id that is not one": (
         plan(NODE, ((A, "evidence", 0, "description"), COPIED)),
         "plan/0/arguments/evidence/0/description",
-        "does not match",
+        "does not match the pattern ^d[0-9]+$",
     ),
     "a slot that is not one of the slots": (
         plan(NODE, ((A, "evidence", 0, "slot"), COPIED)),
@@ -189,3 +193,70 @@ def test_a_good_key_is_named_and_a_bad_one_beside_it_is_not() -> None:
     step = plan(NODE, (("extra",), COPIED), (("zq-outside words",), COPIED))
     note = note_for(step)
     assert "'extra'" in note and "zq-outside" not in note
+
+
+# -- the note names every place that breaks the schema, up to six (F2) ---------------------------------------
+
+
+def bad_steps(n: int) -> Any:
+    """`n` steps, each with a segment id that is a sentence id and a `to` that is one too."""
+    steps = []
+    for i in range(n):
+        step = copy.deepcopy(NODE)
+        step["ref"] = f"n{i + 1}"
+        step["arguments"]["evidence"] = [{"segment": "s1.2", "to": "s1.2"}]
+        steps.append(step)
+    return {"plan": steps}
+
+
+def test_a_single_error_keeps_its_one_place_form() -> None:
+    note = note_for(plan(NODE, ((A, "reason"), 5)))
+    assert note.startswith(
+        "The answer does not fit the schema at plan/0/arguments/reason: is not of type 'string'\n"
+    )  # then the library's "Fix the errors and try again."
+
+
+def test_two_bad_steps_give_both_paths_in_one_note() -> None:
+    answer = {"plan": [copy.deepcopy(NODE), copy.deepcopy(NODE)]}
+    answer["plan"][0]["arguments"]["evidence"] = [{"segment": COPIED}]
+    answer["plan"][1]["ref"] = "n2"
+    answer["plan"][1]["arguments"]["reason"] = 5
+    note = note_for(answer)
+    assert note.startswith("The answer does not fit the schema in 2 places: ")
+    assert "plan/0/arguments/evidence/0/segment: is not a segment id" in note
+    assert "plan/1/arguments/reason: is not of type 'string'" in note
+    assert COPIED not in note
+
+
+def test_several_errors_of_one_step_are_all_named() -> None:
+    note = note_for(plan(NODE, ((A, "evidence", 0, "segment"), COPIED), ((A, "reason"), 5)))
+    assert "in 2 places" in note and "evidence/0/segment" in note and "arguments/reason" in note
+
+
+def test_the_note_names_at_most_six_places_and_fits_its_budget() -> None:
+    note = note_for(bad_steps(9))
+    assert "in 6 places" in note and note.count("is not a segment id") + note.count("is not a word id") == 6
+    assert len(note) <= extract.RETRY_NOTE_CHARS
+
+
+def test_the_longest_six_place_note_fits_the_budget() -> None:
+    answer = bad_steps(11)  # paths as long as a plan's: plan/10/arguments/evidence/0/segment
+    for step in answer["plan"]:
+        step["arguments"]["evidence"] = [{"segment": COPIED}] * 6
+    note = note_for(answer)
+    assert note.count(" is not a ") == 6 and len(note) <= extract.RETRY_NOTE_CHARS
+
+
+def test_no_note_holds_a_doubled_backslash() -> None:
+    notes = [note_for(reply) for reply, _, _ in CASES.values()] + [note_for(bad_steps(3))]
+    assert all("\\\\" not in n for n in notes)
+    answer = plan(NODE, ((A, "evidence", 0, "description"), COPIED))
+    assert "\\" not in note_for(answer) and "^d[0-9]+$" in note_for(answer)
+
+
+def test_a_pattern_is_given_as_a_plain_string_with_its_backslashes_once() -> None:
+    import jsonschema
+
+    schema = {"type": "string", "pattern": "^a\\.b$"}
+    (error,) = jsonschema.Draft202012Validator(schema).iter_errors("zzz")
+    assert extract.said(error, ("x",)) == "does not match the pattern ^a\\.b$"

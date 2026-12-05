@@ -7,20 +7,26 @@ The symbol matrices below: the QR version 1 (HELLO, level L) and the Micro QR M2
 the compact Aztec are structurally faithful, not decodable (the DataMatrix's solid L and alternating clock
 edges, the Aztec's 9x9 bull's-eye, orientation marks and ring of modules, the rest from a fixed seed)."""
 
+import asyncio
 import itertools
 import random
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
 from fractions import Fraction
 from typing import Any
 
 import structlog
-from pydantic_ai.messages import RetryPromptPart
+from pydantic_ai.messages import ModelResponse, RetryPromptPart, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pisa.brain import glyph_tools
+from pisa.brain.conversation import TurnContext, build_agent
 from pisa.brain.glyph_tools import GlyphProgram
 from pisa.brain.history import kept
+from pisa.brain.profile_tools import ProfileTurn
 from pisa.brain.untrusted import data_block, watch_turn
 from tests.conftest import _drop_cached_loggers  # pyright: ignore[reportPrivateUsage]
+from tests.owner import owner_at
 from tests.test_glyph_matrix import CORE_4, _negotiated
 from tests.test_glyph_matrix import _talk as talk  # pyright: ignore[reportPrivateUsage]
 from tests.test_glyph_matrix_rails import (  # pyright: ignore[reportPrivateUsage]
@@ -621,8 +627,9 @@ def test_a_group_of_cells_moving_together_a_changing_glyph_and_a_late_ball_are_d
 
 def test_the_marks_string_is_the_approved_one() -> None:
     assert glyph_tools.GLYPH_TAINTED_MARKS == (  # pyright: ignore[reportAttributeAccessIssue]
-        "Not shown: this turn read outside text, so a drawing may hold at most 12 marks. "
-        "Draw a simpler picture, then try again."
+        "Not shown: this turn read outside text, so a drawing may hold at most 12 marks, and every cell you "
+        "write counts as one. Draw one symbol at scale 3 or 4 instead (a big square is one ■ at scale 4), "
+        "then try once more."
     )
 
 
@@ -785,3 +792,80 @@ def test_the_check_is_pure_and_asks_nothing_of_the_turn() -> None:
     prog = GlyphProgram.model_validate(program(rows_of(QR1)))
     first: Callable[[], Any] = lambda: glyph_tools.tainted_refusal(prog)  # noqa: E731  # pyright: ignore[reportAttributeAccessIssue]
     assert first() == first() == glyph_tools.GLYPH_TAINTED_CODE
+
+
+# --- a refused drawing never ends the turn as an error ---
+
+SQUARE = program([_text("■" * 20, x=40, y=60 + n) for n in range(20)])  # a square filled cell by cell
+SECOND_REFUSAL = (
+    "Not shown, and don't try again in this turn: this conversation read outside text. Tell them in one line "
+    "that you can't draw here, and that they can draw in a new conversation."
+)
+
+
+def _keeps_drawing(calls: list[int]) -> FunctionModel:
+    def model(messages: list[Any], info: AgentInfo) -> ModelResponse:
+        calls.append(len(messages))
+        if len(calls) > 6:  # the pydantic-ai default of 1 retry would end the turn long before
+            return ModelResponse(parts=[TextPart("I can't draw here.")])
+        returned = [p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        if returned:
+            return ModelResponse(parts=[TextPart("I can't draw here.")])
+        return ModelResponse(parts=[ToolCallPart("show_glyph_matrix", SQUARE)])
+
+    return FunctionModel(model)
+
+
+def _tainted_turn(model: FunctionModel, sent: list[Any]) -> Any:
+    async def send(drawn: GlyphProgram) -> bool:
+        sent.append(drawn.wire_component())
+        return True
+
+    watch_turn().read_past(["email"])
+    agent = build_agent(
+        model,
+        TurnContext(
+            owner=owner_at(),
+            clock=lambda: datetime.now(UTC),
+            glyph_matrix=send,
+            profile_turn=ProfileTurn(words="", lang="en-US"),
+        ),
+    )
+    return asyncio.run(agent.run("A big square."))
+
+
+@_isolated
+def test_a_model_that_keeps_drawing_a_cell_filled_square_ends_in_words_not_an_error() -> None:
+    sent: list[Any] = []
+    calls: list[int] = []
+
+    def model(messages: list[Any], info: AgentInfo) -> ModelResponse:
+        calls.append(len(messages))
+        done = [p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        if done:
+            return ModelResponse(parts=[TextPart("I can't draw here, start a new conversation.")])
+        return ModelResponse(parts=[ToolCallPart("show_glyph_matrix", SQUARE)])
+
+    result = _tainted_turn(FunctionModel(model), sent)
+    assert result.output == "I can't draw here, start a new conversation." and sent == []
+    parts = [p for m in result.all_messages() for p in m.parts]
+    retries = [str(p.content) for p in parts if isinstance(p, RetryPromptPart)]
+    finals = [str(p.content) for p in parts if isinstance(p, ToolReturnPart)]
+    assert retries == [glyph_tools.GLYPH_TAINTED_MARKS]  # the first refusal: a retry, with its text
+    assert len(finals) == 1 and SECOND_REFUSAL in finals[0]  # the second: a final result
+
+
+@_isolated
+def test_the_second_refusal_is_a_final_result_and_a_clean_turn_never_meets_it() -> None:
+    sent: list[Any] = []
+    result = _tainted_turn(_keeps_drawing([]), sent)
+    assert result.output == "I can't draw here."
+    # a drawing that passes under taint is untouched by the rule
+    assert reason_of(program([_text("■", x=48, y=90, scale=4.0)])) is None
+    assert reason_of(SQUARE) == "marks"
+
+
+@_isolated
+def test_one_square_at_scale_4_is_drawn_after_mail_and_a_cell_filled_one_is_refused() -> None:
+    drawn(program([_text("■", x=48, y=90, scale=4.0)]))
+    refused(SQUARE, "marks")

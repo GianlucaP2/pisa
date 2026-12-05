@@ -222,6 +222,7 @@ def execute(
     field_maps: fieldmap.FieldMaps | None = None,
     association: Callable[[psycopg.Connection, bytes], None] | None = None,
     known: datetime | None = None,
+    unread: bool = False,
 ) -> Executed:
     """Ingest `observation`, run `plan` (a list of steps, or `{"plan": [...]}`) and regrade, in one
     transaction (see the module docstring). `association(conn, observation id)` stores, once the ingest
@@ -229,7 +230,9 @@ def execute(
     binder's decision, a join through an expectation that asks nothing of the party), so the pass reads it
     whatever route made the join. `known` is the instant the item reached the store, on the user's time line
     (never a server clock): the expectations this item's writes derived are first known then
-    (`overdue.know`, A1's W9 ruling 2). With none, nothing is stamped."""
+    (`overdue.know`, A1's W9 ruling 2). With none, nothing is stamped. `unread` says the model's answer for
+    this item was not a plan (`plan` is then empty): the store records it (`replay.mark_unread`) for the
+    replay, and an extraction that gives a plan later clears it."""
     with conn.transaction():
         ingested = ingest(conn, observation, gate=gate, blobs=blobs, media=media)
         if ingested.status == "refused":
@@ -242,6 +245,7 @@ def execute(
             expectation.record_priming(
                 conn, obs_id, data["sense"], datetime.fromisoformat(data["times"]["captured"])
             )
+            replay.mark_unread(conn, obs_id, unread)
         stored = {
             bytes(r[0]): (bool(r[1]), bool(r[2]))
             for r in conn.execute(

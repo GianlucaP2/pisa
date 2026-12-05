@@ -22,7 +22,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     """`pisa doctor`: what in this server's configuration weakens it, each with what to do. Offline: it reads
     the settings only. 0 when nothing is found, 1 with a warning per finding. `--live`: also opens a real
     session with natural mode's talker (`cli_doctor`), which spends a little."""
-    from pisa.cli_doctor import app_id_findings, app_id_note
+    from pisa.cli_doctor import app_id_findings, app_id_note, gmail_stalled_finding
     from pisa.domain import executor, experimental, guide
     from pisa.infra.keys import KeyStore
 
@@ -37,6 +37,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     findings.extend(app_id_findings(settings))
     for key in findings:
         print(f"warning: {guide.doctor_text(key, settings.language)}", file=sys.stderr)
+    if stalled := gmail_stalled_finding(settings):  # read live from the database, when it answers
+        findings.append("gmail_sync_stalled")
+        print(f"warning: {stalled}", file=sys.stderr)
     live_ok = True
     if getattr(args, "live", False):
         from pisa.cli_doctor import live_lines
@@ -269,6 +272,16 @@ def _cmd_devices_revoke(args: argparse.Namespace) -> int:
     return _with_db(go)
 
 
+# PK-1: the reset's own words (new: to be approved)
+RESET_REFUSED = "error: this would lower the signing policy, so pisa refuses unless you pass --lower-policy."
+RESET_BEFORE_AFTER = "signing policy before → after: {before} → {after}"
+
+
+def _policy_words(minimum: str, floors: Any) -> str:
+    """A policy as one line: its minimum, then each floor (`send presence, money presence, …`)."""
+    return f"minimum {minimum}; " + ", ".join(f"{c} {floors[c]}" for c in sorted(floors))
+
+
 def _cmd_phone_keys_reset(args: argparse.Namespace) -> int:
     """re-pairing the iPhone revokes the device its phone key lives on, so that key signs
     nothing and a new one can't join (a later key needs a live signer). On the host only (like pairing): the
@@ -310,6 +323,16 @@ def _cmd_phone_keys_reset(args: argparse.Namespace) -> int:
             )
             return 2
         keys: list[Any] = []
+        policy = signing_rules.effective(await signing_policy.stored(conn), datetime.now(UTC))
+        line = RESET_BEFORE_AFTER.format(
+            before=_policy_words(policy.minimum, policy.floors),
+            after=_policy_words("device", dict.fromkeys(signing_rules.FLOORED, "device")),
+        )
+        if signing_policy.lowered_by_reset(policy) and not args.lower_policy:
+            print(RESET_REFUSED, file=sys.stderr)
+            print(line, file=sys.stderr)
+            return 1
+        versions: list[int] = []
 
         async def reset(conn: Any) -> list[uuid.UUID]:
             """In the revocation's own transaction: the kept iPhone is still paired, every other device is
@@ -322,6 +345,9 @@ def _cmd_phone_keys_reset(args: argparse.Namespace) -> int:
             others = await (
                 await conn.execute("SELECT id FROM devices WHERE revoked_at IS NULL AND id <> %s", (keep,))
             ).fetchall()
+            before = signing_rules.effective(await signing_policy.stored(conn, "update"), datetime.now(UTC))
+            await signing_policy.keep_for_restore(conn, before)
+            versions.append(before.version)
             keys.extend(await (await conn.execute("DELETE FROM phone_keys RETURNING key_id")).fetchall())
             await conn.execute("DELETE FROM phone_challenges WHERE used_at IS NULL")
             # contract 2.8: no key is left, so the signing policy goes back to a headless server's (`device`
@@ -338,13 +364,16 @@ def _cmd_phone_keys_reset(args: argparse.Namespace) -> int:
         async with _http_client() as http:
             others = await end(conn, reset, keys=KeyStore(settings.secrets_key), relay=_relay(settings, http))
         # the event and its time only (the logger stamps it); every device left (the kept one) is told
-        get_logger("pisa.phone_keys").info("phone_keys_reset")
+        get_logger("pisa.phone_keys").info(
+            "phone_keys_reset", version_before=versions[0], version_after=versions[0] + 1
+        )
         await signing_policy.tell_as(
             conn, locale.TAGS[settings.language], settings.timezone, datetime.now(UTC), "host_reset", keep
         )
         print(
             f"Phone keys removed: {len(keys)}; other devices revoked: {len(others)} (pair them again). "
             "The signing policy is back to device keys everywhere. "
+            f"{line}. "
             f"Open pisa on the iPhone ({row[0]}): it registers its key again; then raise the policy from it."
         )
         return 0
@@ -859,6 +888,11 @@ def main(argv: list[str] | None = None) -> int:
         "reset", help="remove every phone key and revoke every device but one: the iPhone registers again"
     )
     reset.add_argument("--keep", required=True, help="the iPhone's device id (see `pisa devices list`)")
+    reset.add_argument(
+        "--lower-policy",
+        action="store_true",
+        help="allow the reset to lower the signing policy to device keys (it refuses to without this)",
+    )
     reset.set_defaults(func=_cmd_phone_keys_reset)
 
     identity = sub.add_parser("identity", help="Pisa's own signing key (Web Bot Auth)").add_subparsers(

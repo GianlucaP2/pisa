@@ -104,8 +104,10 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 # gains `perception` (an additive enum value only, no shape or route changes); 2.9 (additive): perception's
 # six routes (GET and POST /v1/perception, GET /v1/perception/maybe_late, GET /v1/questions, POST
 # /v1/questions/{id}/answer and /undo), their bodies, and the error codes `question_decided`,
-# `question_expired`, `perception_off`, `perception_blob_root_missing` and `try_again`.
-PUBLISHED_CONTRACT_SHA256 = "e2b7340ac2756b7892d7721134292b80a7f467fd8bbf6dfbf143a173a71e1c15"
+# `question_expired`, `perception_off`, `perception_blob_root_missing` and `try_again`; 0.1.15 (additive):
+# `restore_to` on the signing policy (the raise back offered after `pisa phone-keys reset
+# --lower-policy`), and readyz's `gmail`.
+PUBLISHED_CONTRACT_SHA256 = "b8601891f94b442ffc139a2f4a5f6725723831ed7193a418ac438f25e066e8c6"
 
 
 def _contract(doc: dict[str, object]) -> str:

@@ -22,7 +22,7 @@ from tests.actions_fake import ActionsGoogle, connect
 from tests.assistant_env import set_settings
 from tests.conftest import FakeModels, pair_v2_key, set_key
 from tests.live_app import live
-from tests.phone_signing import decide, shown_digest
+from tests.phone_signing import decide, resume, shown_digest, signed_approval
 from tests.test_approvals import pending, run, thread
 from tests.test_signing_policy import set_policy, stored_key
 
@@ -36,11 +36,15 @@ def google(http_handler, db, secrets_key) -> ActionsGoogle:  # type: ignore[no-u
     return fake
 
 
+PHONE_KEYS: dict[str, Any] = {}  # the iPhone's private key by device id, for a test that must sign (PK-2)
+
+
 @pytest.fixture
 def phone(db: psycopg.Connection) -> tuple[str, dict[str, str]]:
     """The user's iPhone, holding a presence key."""
     device_id, token, _ = pair_v2_key(db, "iPhone", "ios")
-    stored_key(db, device_id, "face", "presence")
+    PHONE_KEYS.clear()
+    PHONE_KEYS[device_id] = stored_key(db, device_id, "face", "presence")
     return device_id, {"Authorization": f"Bearer {token}"}
 
 
@@ -135,13 +139,18 @@ def test_at_presence_a_device_key_only_typed_yes_opens_the_signing_sheet(  # typ
 # --- (3) the phone's tap at presence ----------------------------------------------------------------------
 
 
-def test_at_presence_the_phone_holding_a_presence_key_approves_with_one_tap(
+def test_at_presence_the_phone_holding_a_presence_key_needs_the_signature_not_a_tap(
     client, db, google, phone
 ) -> None:  # type: ignore[no-untyped-def]
+    """PK-2 (was: one tap approved, as a presence key was held; SG-5 as accepted in 0.1.10): a key held
+    proves nothing about this yes. The bare tap is refused, the signed yes sends."""
     set_policy(db, "presence")
     phone_id, phone_auth = phone
     approval_id = email_card(client, db, google, phone_id)
-    done = decide(client, phone_auth, approval_id)
+    refused = decide(client, phone_auth, approval_id)
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "signature_kind_required"
+    body = signed_approval(client, phone_auth, PHONE_KEYS[phone_id], approval_id, "face")
+    done = resume(client, phone_auth, approval_id, body)
     assert done.status_code == 200, done.text
     assert done.json()["status"] == "done" and len(google.sent) == 1
 

@@ -100,7 +100,7 @@ def extract_reader(gateway: ModelGateway, deps: Callable[[], Deps | None]) -> it
         if d is None:
             raise item.Paused("perception_blob_root_missing")
         try:
-            done = await extract.call(gateway, d.rendered, prepared.message)
+            done = await extract.call(gateway, d.rendered, prepared.message, prepared.context)
         except PisaError as refused:
             if refused.code in _PAUSING:
                 raise item.Paused(refused.code) from None

@@ -777,7 +777,7 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
             DrawingAsk(drawing),
             SeenResults(drawing),  # the turn's results: what a drawing's data may carry
             ReadBeside(),  # a write beside a read of outside text runs as after it (gate after)
-            TaintedTurn(lambda: current().gated()),  # outward and spend refused after outside text
+            TaintedTurn(lambda: current().gated(), drawing),  # outward and spend refused after outside text
             OutsideValues(  # taint follows the value: their yes for the rest
                 lambda: (held.words, held.earlier),
                 hold=_value_hold(profile, held),

@@ -18210,6 +18210,19 @@
             "title": "Required",
             "type": "object"
           },
+          "restore_to": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "After `pisa phone-keys reset --lower-policy`: the policy it lowered, prefilled as a raise (`minimum`, `floors`, and the kind it `needs`), offered once a key of that kind may sign; null otherwise. Only an offer: the phone signs the raise itself",
+            "title": "Restore To"
+          },
           "strongest_enrolled": {
             "description": "The strongest kind a key on this server holds",
             "enum": [
@@ -22957,7 +22970,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.14"
+    "version": "0.1.15"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -23076,7 +23089,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Ready: the database answers and the schema is up to date. Names the failing check. `push` says\nwhether Pisa can send pushes (APNs is optional: \"off\" until its settings and key are there); it never\nmakes Pisa not ready. `relay` says whether the push relay is set (PISA_PUSH_RELAY_URL: relay mode is\noffered to the app; the experimental `push_relay` on too). `signing` is the signing policy's minimum\n(contract 2.8): `device` on a server with no presence-or-better key (any paired client's key signs),\n`presence` or `biometric` once raised (GET /v1/signing/policy has the whole policy).",
+        "description": "Ready: the database answers and the schema is up to date. Names the failing check. `push` says\nwhether Pisa can send pushes (APNs is optional: \"off\" until its settings and key are there); it never\nmakes Pisa not ready. `relay` says whether the push relay is set (PISA_PUSH_RELAY_URL: relay mode is\noffered to the app; the experimental `push_relay` on too). `gmail` is `stalled` while the watchdog\nsays Gmail lists mail pisa has not stored for hours (the doctor says more; it never makes pisa not\nready), else `ok`. `signing` is the signing policy's minimum\n(contract 2.8): `device` on a server with no presence-or-better key (any paired client's key signs),\n`presence` or `biometric` once raised (GET /v1/signing/policy has the whole policy).",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {

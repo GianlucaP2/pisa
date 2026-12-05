@@ -560,6 +560,9 @@ table turn_segment constraint turn_segment_how_check CHECK ((how = ANY (ARRAY['s
 table turn_segment constraint turn_segment_pkey PRIMARY KEY (turn_id, segment_id)
 table turn_segment constraint turn_segment_segment_id_fkey FOREIGN KEY (segment_id) REFERENCES perception.segment(id) ON DELETE CASCADE
 table turn_segment constraint turn_segment_turn_id_fkey FOREIGN KEY (turn_id) REFERENCES perception.turn(id) ON DELETE CASCADE
+table unread column observation_id bytea not null
+table unread constraint unread_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE CASCADE
+table unread constraint unread_pkey PRIMARY KEY (observation_id)
 trigger CREATE TRIGGER edge_guard BEFORE DELETE OR UPDATE ON perception.edge FOR EACH ROW EXECUTE FUNCTION perception.versioned_guard()
 trigger CREATE TRIGGER facet_guard BEFORE DELETE OR UPDATE ON perception.facet FOR EACH ROW EXECUTE FUNCTION perception.versioned_guard()
 view same_capture column channel text

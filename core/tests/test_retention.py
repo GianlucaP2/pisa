@@ -348,6 +348,7 @@ PERCEPTION: dict[str, tuple[str, str]] = {
     "support": ("cascade", "observation"),  # every state (resolved, expired, held) and verdict alike
     "supersedes_pending": ("cascade", "observation"),
     "model_output": ("cascade", "observation"),
+    "unread": ("cascade", "observation"),  # the mark of an item that stayed unreadable (0.1.15, F4)
     "blob": ("provenance", "destroyed once no part names it (3.3 step 3); at its class's expiry"),
     "blob_key": ("provenance", "deleted with its blob, in the same transaction"),
     "blob_unlink": ("provenance", "a destroyed blob's address, until the drain after commit removes it"),

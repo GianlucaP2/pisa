@@ -25,9 +25,10 @@ ASK_BRAIN_PARAMETERS = {
 def ask_brain_description(answer: str) -> str:
     """The tool's description; `answer` says how its answer comes back ("a whisper")."""
     return (
-        "Ask Pisa's brain: anything you don't know from your instructions or a whisper (the calendar, tasks, "
-        "places, hours, travel, email, what Pisa did) and anything to do (add, move, cancel, remember, "
-        f"send). Pisa's brain reads the user's own words; its answer comes back as {answer}."
+        "Ask pisa's brain: anything you don't know from your instructions or a whisper (the calendar, tasks, "
+        "places, hours, travel, email, what pisa did) and anything to do (add, move, cancel, remember, "
+        "send, draw or show something on their screen). pisa's brain reads the user's own words; its answer "
+        f"comes back as {answer}."
     )
 
 

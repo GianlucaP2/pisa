@@ -7,6 +7,19 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.15
+
+Contract stays 2.9 (additive: `restore_to` on the signing policy). Migration 0045; the second reading's store gains one table.
+
+- **Gmail over Google's MCP server no longer misses mail.** pisa looks at the last two days each time and moves on only once everything listed is checked. After the upgrade it looks back one week, once, to bring in what it missed.
+- **pisa says when Gmail stops bringing mail.** `pisa doctor` shows `gmail_sync_stalled` when Gmail lists conversations pisa hasn't stored for hours.
+- The daily Gmail check never deletes mail because of a listing that was cut short.
+- **Above device keys, approving a card needs your signature.** At a signing policy of presence or biometric, a tap, a typed yes or a spoken yes no longer approves a card: the app asks for Face ID. Undoing stays possible from the iPhone that holds the key.
+- **`pisa phone-keys reset` asks before lowering your signing policy** (`--lower-policy`) and shows it before and after. Once your iPhone has its key again, the app can offer the raise back.
+- **A drawing that can't be shown after pisa read mail ends in plain words, never an error.** pisa says to start a new conversation to draw.
+- **You can ask for a drawing in a voice talk.**
+- pisa's second reading points at a mail's words more reliably.
+
 ### 0.1.14
 
 Contract stays 2.9, no migration.

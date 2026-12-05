@@ -151,6 +151,11 @@ class FakeMcp:
         self.padding = 0  # bytes of filler text added to each tools/call reply (a reply too large)
         self.session_id = "session-1"
         self.now = datetime(2026, 10, 20, 11, 0, tzinfo=UTC)  # what `newer_than:` counts from
+        # `after:<epoch seconds>`, which Google's reference does not document (it gives `after:YYYY/MM/DD`):
+        # "epoch" filters by it, "nothing" matches no thread, "ignored" drops the word
+        self.search_after = "epoch"
+        self.search_lag = 0.0  # seconds before a message is searchable (an index that lags)
+        self.listing_view = ""  # the view the listing answers in, whatever was asked ("" = the asked one)
 
     # --- the mailbox's helpers --------------------------------------------------------------------------
 
@@ -298,6 +303,9 @@ class FakeMcp:
     # --- Gmail ------------------------------------------------------------------------------------------
 
     def tool_search_threads(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Google's listing: `threads[]` of `Thread` (id, messages[] in the view's fields; the default view
+        THREAD_VIEW_MINIMAL gives each message's MINIMAL fields, THREAD_VIEW_IDS_ONLY the thread id alone,
+        THREAD_VIEW_SUMMARY the newest message and `messageCount`), `nextPageToken`, `resultCountEstimate`."""
         query = str(args.get("query", ""))
         size = min(int(args.get("pageSize") or 20), self.page_size["search_threads"])
         now = self.now.timestamp()
@@ -306,20 +314,35 @@ class FakeMcp:
             if word.startswith("newer_than:") and word.endswith("d"):
                 horizon = now - int(word[len("newer_than:") : -1]) * 86400
             if word.startswith("after:"):
-                horizon = float(word.removeprefix("after:"))
-        hits = sorted(
-            ((max(m["_epoch"] for m in ms), t) for t, ms in self.threads.items() if ms), reverse=True
-        )
-        ids = [t for epoch, t in hits if epoch >= horizon and self._visible(self.threads[t], query)]
+                if self.search_after == "nothing":
+                    horizon = float("inf")
+                elif self.search_after == "epoch":
+                    horizon = float(word.removeprefix("after:"))
+        searchable = {
+            t: [m for m in ms if not self.search_lag or m["_epoch"] + self.search_lag <= now]
+            for t, ms in self.threads.items()
+        }
+        hits = sorted(((max(m["_epoch"] for m in ms), t) for t, ms in searchable.items() if ms), reverse=True)
+        ids = [t for epoch, t in hits if epoch >= horizon and self._visible(searchable[t], query)]
         start = int(args.get("pageToken") or 0)
         page = ids[start : start + size]
+        view = self.listing_view or str(args.get("view") or "THREAD_VIEW_MINIMAL")
         body: dict[str, Any] = {
-            "threads": [{"id": t, "snippet": ""} for t in page],
+            "threads": [self._listed(t, searchable[t], view) for t in page],
             "resultCountEstimate": len(ids),
         }
         if start + size < len(ids):
             body["nextPageToken"] = str(start + size)
         return body
+
+    def _listed(self, thread_id: str, messages: list[dict[str, Any]], view: str) -> dict[str, Any]:
+        if view == "THREAD_VIEW_IDS_ONLY":
+            return {"id": thread_id}
+        form = "METADATA_ONLY" if view == "THREAD_VIEW_METADATA_ONLY" else "MINIMAL"
+        if view == "THREAD_VIEW_SUMMARY":
+            return {"id": thread_id, "messageCount": len(messages),
+                    "messages": [self.documented_message(messages[-1], form)]}  # fmt: skip
+        return {"id": thread_id, "messages": [self.documented_message(m, form) for m in messages]}
 
     @staticmethod
     def _visible(messages: list[dict[str, Any]], query: str) -> bool:

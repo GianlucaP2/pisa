@@ -1,8 +1,11 @@
 """Gmail as a MailSource over Google's Gmail MCP server (scopes gmail.readonly).
 
 Tools (the server's own names; its schemas are in Google's reference, see docs/pisa/V018-WORKSPACE.md):
-- search_threads(query, pageSize ≤ 50, pageToken, includeTrash, view) → threads[].id, nextPageToken; costs 10
-  of the day's 5,000 requests
+- search_threads(query, pageSize ≤ 50, pageToken, includeTrash, view) → threads[] (`Thread`: id, messages[]
+  in the view's fields: the default THREAD_VIEW_MINIMAL gives each message's id, snippet, date, labelIds...;
+  THREAD_VIEW_SUMMARY the newest message and `messageCount`; THREAD_VIEW_IDS_ONLY the id alone),
+  nextPageToken, resultCountEstimate; costs 10 of the day's 5,000 requests. Its query is Gmail's syntax, where
+  the reference gives `after:` a date (`after:YYYY/MM/DD`) and `newer_than:` a duration (`2d`)
 - get_thread(threadId, messageFormat: MINIMAL | FULL_CONTENT | METADATA_ONLY | PLAIN_TEXT, no RAW) →
   messages[] (id, subject, sender, toRecipients, ccRecipients, date, snippet, plaintextBody, htmlBody,
   attachments[] (id, mimeType, filename, partId: no size), labelIds, addressDisplayNames; `sender` and the
@@ -12,8 +15,18 @@ Tools (the server's own names; its schemas are in Google's reference, see docs/p
   .../get_message (updated 26 Nov 2026)
 
 The server has no change feed, no attachment download and no time of day on a message. So:
-- the cursor is a time (`t:<epoch seconds>`), in the history column; a poll searches `after:` the cursor less
-  an overlap and reads the threads it lists, and returns the messages Pisa does not hold (`known`);
+- the cursor is a time (`t:<epoch seconds>`), in the history column. A poll lists the last days
+  (`newer_than:`, at least `POLL_DAYS` and back past the cursor; never `after:<epoch>`, a form the reference
+  does not give, nor a window as short as the poll: a server that lists a message late must not lose it).
+  Each listed thread has a fingerprint of what its listing said (its messages' ids, else its other fields),
+  kept by the sync (`seen`); a thread is read when its fingerprint changed, unless every message it lists is
+  held already. It returns the messages Pisa does not hold (`known`). The cursor moves to now only when the
+  whole listing was checked: a listing cut at `SEARCH_PAGES_MAX` pages or more threads to read than
+  `POLL_READS_MAX` keep it (and the unread threads' fingerprints) where it was, and a failed read fails the
+  poll. A listing of ids only (no message in it) cannot show a new message in a thread already seen: the
+  thread is read again only when it leaves the listing and comes back. Once after the upgrade from the
+  `after:` poll (`catchup`, the sync's marker), a poll lists `CATCHUP_DAYS`, over as many polls as its
+  reads take, to bring back the mail that poll lost;
 - a message's time is its `internalDate` (epoch ms). A message that has none keeps its `date`: a day, whose
   time is the day's midnight in the user's zone plus one second per place in its thread (the thread's order);
 - the message is rebuilt in the shape Gmail's REST API gives, and `gmail.parse_message` cuts it as it cuts
@@ -35,6 +48,8 @@ import base64
 import email
 import email.message
 import email.policy
+import hashlib
+import json
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from email.utils import parsedate_to_datetime
@@ -57,6 +72,10 @@ OVERLAP = timedelta(
 EXPIRES_AFTER = timedelta(days=7)  # a cursor older than this resynchronises from scratch
 PAGE_SIZE = 50  # search_threads' maximum
 SEARCH_PAGES_MAX = 6  # a listing of the 7 days stops here (300 threads)
+POLL_DAYS = 2  # a poll lists at least these days (`newer_than:`): a message listed late is still listed
+CATCHUP_DAYS = 7  # a catch-up poll lists the week (`catchup`): what an earlier poll may have lost
+POLL_READS_MAX = 60  # threads a poll reads; the rest, and the cursor, wait for the next poll
+SEEN_MAX = 2 * SEARCH_PAGES_MAX * PAGE_SIZE  # fingerprints kept past a listing cut short
 _READ_PER_SECOND = 2.0  # get_thread costs 110 of the user's 15,000 units a minute: at most 136 reads a minute
 _CONCURRENCY = 2
 _NOT_MAIL = {"DRAFT", "CHAT"}
@@ -213,6 +232,10 @@ def _attachment_parts(message: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 class McpGmailSource:
+    seen: dict[str, str]  # thread id -> its last checked listing's fingerprint (`changes_since`)
+    catchup: bool  # the poll lists `CATCHUP_DAYS`, not `POLL_DAYS` (set by the sync, once after the upgrade)
+    checked: bool  # the last `changes_since` checked its whole listing (its cursor is now)
+
     def __init__(
         self,
         client: McpClient,
@@ -229,6 +252,9 @@ class McpGmailSource:
         self._clock = clock
         self._pace_s = pace_s
         self._raw_max = raw_max_bytes
+        self.seen = {}
+        self.catchup = False
+        self.checked = False
 
     # --- the MailSource port ------------------------------------------------------------------------------
 
@@ -250,20 +276,49 @@ class McpGmailSource:
         return found
 
     async def changes_since(self, history_point: str, known: frozenset[str] = frozenset()) -> MailChanges:
+        """The messages Pisa lacks in the threads whose listing changed since `seen` (updated here). The
+        cursor is now only when the whole listing was checked, else `history_point` again."""
         since = _cursor_time(history_point)
         now = self._clock()
         if since is None or now - since > EXPIRES_AFTER:
             raise HistoryExpired(history_point)
-        listed = await self._search(
-            f"after:{int((since - OVERLAP).timestamp())}", SEARCH_PAGES_MAX * PAGE_SIZE
-        )
-        oldest = (since - OVERLAP).astimezone(self._zone).date() - timedelta(days=1)
+        days = max(CATCHUP_DAYS if self.catchup else POLL_DAYS, (now - since + OVERLAP).days + 2)
+        entries, complete = await self._list(f"newer_than:{days}d -in:trash -in:drafts -in:chats")
+        seen = dict(self.seen)
+        new: list[tuple[str, str]] = []  # threads with no message Pisa holds, read first
+        changed: list[tuple[str, str]] = []
+        for entry in entries:
+            thread_id, mark = str(entry["id"]), fingerprint(entry)
+            if seen.get(thread_id) == mark:
+                continue
+            ids = listed_ids(entry)
+            if ids and ids <= known:
+                seen[thread_id] = mark
+                continue
+            (changed if ids & known else new).append((thread_id, mark))
+        due = new + changed
+        reading = due[:POLL_READS_MAX]
+        complete = complete and len(due) <= POLL_READS_MAX
+        oldest = (now - timedelta(days=days)).astimezone(self._zone).date() - timedelta(days=1)
         added: list[MailMessage] = []
-        for message in await self._read_threads(listed):
+        for message in await self._read_threads([t for t, _ in reading]):  # a failed read fails the poll
             # what the thread held before the window is read apart, as thread context (`thread`)
             if message.id not in known and message.sent_at.astimezone(self._zone).date() >= oldest:
                 added.append(message)
-        return MailChanges(history_id=cursor_at(now), added=tuple(added))
+        seen.update(reading)
+        listed = {str(e["id"]) for e in entries}
+        if complete or len(seen) > SEEN_MAX:
+            seen = {t: m for t, m in seen.items() if t in listed}
+        self.seen = seen
+        self.checked = complete
+        if self.catchup:
+            _log.info(
+                "gmail_catchup", listed=len(entries), due=len(due), read=len(reading), added=len(added),
+                done=complete,
+            )  # fmt: skip
+        elif not complete:
+            _log.info("gmail_poll_partial", listed=len(entries), due=len(due), read=len(reading))
+        return MailChanges(history_id=cursor_at(now) if complete else history_point, added=tuple(added))
 
     async def thread(self, thread_id: str, *, skip: frozenset[str], limit: int) -> ThreadFetch:
         messages = await self._read_thread(thread_id)
@@ -343,7 +398,17 @@ class McpGmailSource:
     # --- reads --------------------------------------------------------------------------------------------
 
     async def _search(self, query: str, limit: int, *, complete: bool = False) -> list[str]:
-        ids: dict[str, None] = {}
+        entries, whole = await self._list(query, limit)
+        if complete and not whole:  # a page left: the listing is not all there is
+            raise ConnectorError("Gmail listed more threads than Pisa reads in one pass.")
+        return [str(e["id"]) for e in entries]
+
+    async def _list(
+        self, query: str, limit: int = SEARCH_PAGES_MAX * PAGE_SIZE
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The threads the query lists (each its listing entry), newest first, and whether that is all of
+        them (False: `SEARCH_PAGES_MAX` pages, or `limit` threads, left a next page)."""
+        found: dict[str, dict[str, Any]] = {}
         page: str | None = None
         for _ in range(SEARCH_PAGES_MAX):
             arguments: dict[str, Any] = {"query": query, "pageSize": PAGE_SIZE, "includeTrash": False}
@@ -352,13 +417,11 @@ class McpGmailSource:
             body = await self._client.call("search_threads", arguments)
             for thread in body.get("threads") or []:
                 if isinstance(thread, dict) and thread.get("id"):
-                    ids[str(thread["id"])] = None
+                    found.setdefault(str(thread["id"]), thread)
             page = body.get("nextPageToken") or None
-            if not page or len(ids) >= limit:
-                return list(ids)[:limit]
-        if complete and page:
-            raise ConnectorError("Gmail listed more threads than Pisa reads in one pass.")
-        return list(ids)[:limit]
+            if not page or len(found) >= limit:
+                break
+        return list(found.values())[:limit], not page
 
     async def _read_threads(self, thread_ids: list[str]) -> list[MailMessage]:
         gate = asyncio.Semaphore(_CONCURRENCY)
@@ -398,6 +461,24 @@ class McpGmailSource:
                 ) from None
             previous = str(message["id"])
         return messages
+
+
+def listed_ids(entry: dict[str, Any]) -> frozenset[str]:
+    """The ids of the messages a listing entry names (none in THREAD_VIEW_IDS_ONLY)."""
+    return frozenset(str(m["id"]) for m in entry.get("messages") or [] if isinstance(m, dict) and m.get("id"))
+
+
+def fingerprint(entry: dict[str, Any]) -> str:
+    """What a thread's listing said, as a short hash: its messages' ids (and `messageCount`), else its other
+    fields. Labels and snippets of listed messages are left out: a relabel is the daily reconcile's."""
+    ids = listed_ids(entry)
+    fields: Any = (
+        {"ids": sorted(ids), "count": entry.get("messageCount")}
+        if ids
+        else {k: v for k, v in entry.items() if k != "id"}
+    )
+    text = json.dumps(fields, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def _paths(part: email.message.Message, path: str = "") -> list[tuple[str, email.message.Message]]:

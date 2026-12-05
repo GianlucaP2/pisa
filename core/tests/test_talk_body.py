@@ -1,6 +1,7 @@
 """The body (words set aside, showing while talking, the route, Pisa speaking first) and the replay's two bugs
 the user would hit first. One test per fix or rail, each failing with it undone."""
 
+from types import SimpleNamespace
 from typing import Any
 
 from pisa.domain import placeholders
@@ -779,6 +780,8 @@ def test_in_a_talk_pisa_shows_on_the_talk_channel_never_on_the_websocket_too() -
     from tests.test_live_talk import _run
 
     class Live:
+        negotiated = SimpleNamespace(catalogs=())  # no core:4: the talk's per-turn re-read finds none
+
         def turn_senders(self, reply_to: Any, send: Any = None) -> dict[str, Any]:
             card = "the WebSocket's card" if send is None else ("the talk's card", send)
             return {"device": "the WebSocket's screen", "card": card}

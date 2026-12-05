@@ -113,5 +113,5 @@ def test_ios_b_m5_phone_keys_reset_on_the_host_lets_the_iphone_register_again(  
     )
     monkeypatch.setenv("PISA_DATABASE_URL", app_settings.database_url)
     monkeypatch.setattr("pisa.cli.configure_logging", lambda level, **_: None)
-    assert main(["phone-keys", "reset", "--keep", phone]) == 0
+    assert main(["phone-keys", "reset", "--keep", phone, "--lower-policy"]) == 0
     assert db.execute("SELECT count(*) FROM phone_keys").fetchone() == (0,)

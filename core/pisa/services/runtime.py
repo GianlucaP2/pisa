@@ -30,7 +30,7 @@ from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
 from pisa.ports.later import Later
 from pisa.ports.push import LiveDevices, LiveSlot
-from pisa.services import disclosure, review
+from pisa.services import disclosure, gmail_watchdog, review
 from pisa.services.accountant import AccountantService
 from pisa.services.actions import ActionsService
 from pisa.services.actuals import ActualsService
@@ -822,6 +822,10 @@ class Runtime:
     async def reconcile_gmail(self) -> None:
         """Once a day over Google's MCP server (no change feed): deleted and relabelled mail."""
         await reconcile_gmail(self.pool, self.google, now=self.clock())
+
+    async def watch_gmail(self) -> None:
+        """Hourly over Google's MCP server: says so when Gmail lists mail pisa does not store."""
+        await gmail_watchdog.watch(self.pool, self.google, now=self.clock())
 
     async def sync_calendar(self) -> None:
         """The worker runs this every 5 minutes (10 over Google's MCP server)."""

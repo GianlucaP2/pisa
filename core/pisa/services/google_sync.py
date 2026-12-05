@@ -44,6 +44,12 @@ FIRST_SYNC_DAYS = 7
 FIRST_SYNC_MAX_MESSAGES = 300
 FIRST_SYNC_BATCH = 25  # messages per round: a first sync goes on over rounds, within a low Gmail quota
 FIRST_SYNC_KEY = "gmail_first_sync"  # {"account", "point"}: the history point a first sync started from
+# {"account", "threads": {thread id: fingerprint}}: what the MCP poll's last listing said of each thread
+# (`McpGmailSource.seen`), saved with the cursor; at most `gmail_mcp.SEEN_MAX` threads
+LISTING_KEY = "gmail_mcp_listing"
+# {"account"}: the MCP poll has listed the whole week once (`McpGmailSource.catchup`), or a first sync did.
+# Without it, the poll lists the week: the mail the `after:` poll of 0.1.14 lost comes back (once).
+CATCHUP_KEY = "gmail_mcp_catchup_done"
 THREAD_MESSAGES_MAX = 20  # messages fetched per thread in one run (the newest unknown ones)
 THREADS_PER_SYNC = 50  # threads read per run (the newest first); the rest wait for the next run
 WINDOW_DAYS_BEFORE = 1
@@ -325,6 +331,14 @@ async def _gmail_round(
             held = frozenset(
                 r[0] for r in await (await conn.execute("SELECT id FROM email_messages")).fetchall()
             )
+        if isinstance(mail, McpGmailSource):
+            async with pool.connection() as conn:
+                saved = await get_setting(conn, LISTING_KEY)
+                done = await get_setting(conn, CATCHUP_KEY)
+            if isinstance(saved, dict) and saved.get("account") == account:
+                threads = saved.get("threads")
+                mail.seen = {str(k): str(v) for k, v in threads.items()} if isinstance(threads, dict) else {}
+            mail.catchup = not (isinstance(done, dict) and done.get("account") == account)
         try:
             changes = await mail.changes_since(history_id, held)
         except HistoryExpired:
@@ -333,7 +347,7 @@ async def _gmail_round(
                 await conn.execute(
                     "UPDATE connector_accounts SET gmail_history_id = NULL WHERE connector = 'google'"
                 )
-                await delete_setting(conn, FIRST_SYNC_KEY)
+                await delete_setting(conn, FIRST_SYNC_KEY, LISTING_KEY)
         else:
             async with pool.connection() as conn, conn.transaction():
                 await _upsert_messages(conn, changes.added, account)
@@ -349,6 +363,10 @@ async def _gmail_round(
                     # the FK that took their events along is gone: the adapter's purge does it
                     await source_items.purge_refs(conn, "mail", list(changes.deleted))
                 await _set_history(conn, changes.history_id)
+                if isinstance(mail, McpGmailSource):
+                    await set_setting(conn, LISTING_KEY, Jsonb({"account": account, "threads": mail.seen}))
+                    if mail.catchup and mail.checked:
+                        await set_setting(conn, CATCHUP_KEY, Jsonb({"account": account}))
             if touched is not None:
                 touched.update(m.thread_id for m in changes.added if m.thread_id)
             return len(changes.added) + len(changes.relabelled) + len(changes.deleted)
@@ -382,6 +400,8 @@ async def _first_sync_round(
         if len(messages) < FIRST_SYNC_BATCH:  # all in (a message deleted meanwhile may end it early)
             await _set_history(conn, point)
             await delete_setting(conn, FIRST_SYNC_KEY)
+            if isinstance(mail, McpGmailSource):  # the week is in: no catch-up to make
+                await set_setting(conn, CATCHUP_KEY, Jsonb({"account": account}))
     return len(messages)
 
 

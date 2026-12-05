@@ -1452,7 +1452,7 @@ transaction that spends the nonce). Feature `signing.policy` v1.
     lower than the highest kind the policy asks for any class (otherwise 403 `biometric_required`, as for any key
     with no vouch). Every device is told; the policy is not changed.
 - **The policy**: `GET /v1/signing/policy` → `{minimum, floors, required, version, pending, strongest_enrolled,
-  suggest_raise}`. Every signed action has a class: `account` (any other account-level change: the minimum),
+  suggest_raise, restore_to}`. Every signed action has a class: `account` (any other account-level change: the minimum),
   `send` (an approval that writes to someone; an autonomy level, a standing yes that includes sends), `money`
   (one that pays or changes pisa's own code; `paid_ack`), `egress` (where the user's words and data go:
   `model_server`, `ai_slot`, `provider_key`, `place_key`, `connector`, `connector_credential`,
@@ -1465,7 +1465,10 @@ transaction that spends the nonce). Feature `signing.policy` v1.
     model server or a connector and copy the user's conversations out: **a computer's own key then signs nothing** (its token still reads and runs what
     needs no signature). A server without one starts at `device` everywhere, so nobody loses the use of their
     own data; `suggest_raise` and a one-time notice offer to raise it once a phone holds a presence-or-better
-    key. It is never raised by the server itself. `/readyz` says the minimum (`signing`).
+    key. It is never raised by the server itself. After `pisa phone-keys reset --lower-policy` (the host's
+    recovery, which refuses without the flag), `restore_to` holds the lowered policy as a prefilled raise
+    (`minimum`, `floors`, `needs`) once a key of the kind it needs may sign, else null; the phone signs that
+    raise itself. `/readyz` says the minimum (`signing`).
 - **Changing it**: `PUT /v1/signing/policy {minimum?, floors?}`, signed (device op `signing_policy`, target the
   change as sorted `name=kind` pairs joined by `,`, e.g. `minimum=device`) by a key at the `policy` floor and at
   what each changed value asks now. A **raise** applies at once (and drops a pending lowering); it is refused

@@ -149,6 +149,8 @@ def turn_senders(live: Any, run: TalkRun | None) -> dict[str, Any]:
         senders = live.turn_senders(None)
     if run is not None and run.screen is not None:
         senders["device"] = run.screen
+        if not run.screen.glyph_matrix and live is not None:  # core:4 may appear mid-talk, never go away
+            run.screen.glyph_matrix = protocol_versions.A2UI_CATALOG_V4_ID in live.negotiated.catalogs
         senders["glyph_matrix"] = run.screen.show_glyph_matrix if run.screen.glyph_matrix else None
         run.screen.turn()
     return senders

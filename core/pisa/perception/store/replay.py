@@ -48,7 +48,10 @@ first condition that holds records the event as held (`applied = false`) with it
    (`EventIn.doubt`, `store.party.Doubt`): (i) a look-alike is in play (a live `lookalike` surprise on the
    matter, or the sender's domain is confusable with a known party domain, among them the recipients of
    the user's own sent mail in the matter), or (ii) the matter already has an anchored party in the store
-   and this sender is not it (another organization by the Public Suffix List); or (b) the step skips the
+   and this sender is not it (another organization by the Public Suffix List); or (b) an earlier item of
+   the event's thread could not be read (`EventIn.unread_before`: the model's answer was not the plan's
+   schema, after its retry): the matter's first word may be in that item, and an event that says it
+   restates it (a reminder) would otherwise open the matter here; or (c) the step skips the
    playbook's opening (`skips_opening`: the first rule that takes `@new` is the opening, and this rule is
    another event that also takes the state the opening leads to, as `shipped` follows `ordered`): outside
    text alone never starts a matter in the middle. With neither, a first contact takes the step as before
@@ -182,6 +185,8 @@ class EventIn:
     when_at: tuple[datetime, datetime] | None = None  # the period code resolved its `when` to (V10)
     party: bool = False  # an evidence support's observation is from the matter's own (anchored) party
     doubt: bool = False  # an evidence support's sender is in doubt (`store.party.Doubt`)
+    # an item of an evidence support's thread, captured earlier, could not be read (`perception.unread`)
+    unread_before: bool = False
     by: str | None = None  # `your_yes`: the user's own event, made by their yes (`store.answers`)
     # the message key and span of its earliest supporting capture, as canonical JSON: the order among equal
     # times (with its kind and keys), never the random event id
@@ -430,7 +435,7 @@ def _step(
         and not closing
         and not e.party
         and outside_only(e)
-        and (e.doubt or skips_opening(matter, rule))
+        and (e.doubt or e.unread_before or skips_opening(matter, rule))
     ):
         return "proposal", rule, ref
     grade_ = effective_grade(e)
@@ -615,6 +620,13 @@ def load(
                 verdict=r[21],
             )
         )  # fmt: skip
+    unread_before = {
+        bytes(r[0])
+        for r in conn.execute(
+            _UNREAD_BEFORE,
+            {"o": list({x.observation_id for ss in supports.values() for x in ss if x.kind == "evidence"})},
+        ).fetchall()
+    }
     unanchored = unanchored_keys(conn, matter_id, key_ends, types) | held_keys
     facts = {r[0]: r[1:] for r in conn.execute(_EVENT_FACTS, {"n": [*nodes, *edges], "at": as_of}).fetchall()}
     keys: dict[UUID, set[bytes]] = {}
@@ -653,6 +665,10 @@ def load(
                 when_at=when_at,
                 party=edge_id in from_party,
                 doubt=edge_id in in_doubt,
+                unread_before=any(
+                    x.kind == "evidence" and x.observation_id in unread_before
+                    for x in supports.get(edge_id, ())
+                ),
                 by=by if by == BY_YOUR_YES else None,
                 span=first[1],
                 # an anchored key match that counts settles it: a key claim names no edge a key confirmed
@@ -687,6 +703,30 @@ _RECORD_KEYS = """
          AND fs.observation_id = o1.id AND fs.kind = 'evidence' AND NOT fs.as_read
     WHERE s.target_kind = 'edge' AND s.target_id = ANY(%(e)s) AND s.kind = 'evidence'
       AND s.added_by = 'code' AND s.state = 'resolved'
+"""
+
+
+def mark_unread(conn: psycopg.Connection, observation_id: bytes, unread: bool) -> None:
+    """Record that the model could not give a plan for this observation (or, with `unread` False, that it
+    gave one now). Idempotent."""
+    if unread:
+        conn.execute(
+            "INSERT INTO perception.unread (observation_id) VALUES (%s) ON CONFLICT DO NOTHING",
+            (observation_id,),
+        )
+    else:
+        conn.execute("DELETE FROM perception.unread WHERE observation_id = %s", (observation_id,))
+
+
+# The observations (of the ones asked) that have an unread thread-mate captured earlier: the same thread
+# reference, or the same source and subject (a record's revision chain), as the binder's thread route.
+_UNREAD_BEFORE = """
+    SELECT DISTINCT o.id FROM perception.observation o
+    JOIN perception.observation u ON u.id <> o.id AND u.t_captured < o.t_captured
+         AND ((u.thread_ref IS NOT NULL AND u.thread_ref = o.thread_ref)
+              OR (u.source = o.source AND u.subject = o.subject))
+    JOIN perception.unread x ON x.observation_id = u.id
+    WHERE o.id = ANY(%(o)s)
 """
 
 

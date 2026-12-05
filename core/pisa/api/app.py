@@ -71,7 +71,7 @@ from pisa.domain import experimental
 from pisa.domain.errors import PisaError
 from pisa.infra import locks
 from pisa.logging import get_logger, safe_path
-from pisa.services import disclosure, session_registry
+from pisa.services import disclosure, gmail_watchdog, session_registry
 from pisa.services.notifications import Dispatcher, listen_outbox
 from pisa.services.phone_notify import NotifyChanged
 from pisa.services.push import push_configured, push_key_stored
@@ -371,12 +371,15 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
         """Ready: the database answers and the schema is up to date. Names the failing check. `push` says
         whether Pisa can send pushes (APNs is optional: "off" until its settings and key are there); it never
         makes Pisa not ready. `relay` says whether the push relay is set (PISA_PUSH_RELAY_URL: relay mode is
-        offered to the app; the experimental `push_relay` on too). `signing` is the signing policy's minimum
+        offered to the app; the experimental `push_relay` on too). `gmail` is `stalled` while the watchdog
+        says Gmail lists mail pisa has not stored for hours (the doctor says more; it never makes pisa not
+        ready), else `ok`. `signing` is the signing policy's minimum
         (contract 2.8): `device` on a server with no presence-or-better key (any paired client's key signs),
         `presence` or `biometric` once raised (GET /v1/signing/policy has the whole policy)."""
         checks: dict[str, str] = {}
         push = "off"
         signing_minimum = "unknown"
+        gmail = "ok"
         # the relay: "on" only when it is set and on (review mode keeps it off: `experimental.REVIEW_OFF`)
         relayed = experimental.on(
             "push_relay", experimental.enabled(settings.experimental, review_mode=settings.review_mode)
@@ -390,6 +393,8 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
                     push = "on" if push_key_stored(conn) else "off"
                 if applied:
                     signing_minimum = signing_minimum_of(conn)
+                    if settings.google_transport == "mcp" and gmail_watchdog.stalled_now(conn):
+                        gmail = "stalled"
             expected = latest_version()
             checks["database"] = "ok"
             checks["schema"] = (
@@ -409,6 +414,7 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
                 "push": push,
                 "relay": relay,
                 "signing": signing_minimum,
+                "gmail": gmail,
                 "model_rests": rests.counts(),
                 "model_truncations": own_wire.cuts(),
             },

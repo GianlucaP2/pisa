@@ -59,6 +59,7 @@ STEP_FEATURES: dict[str, str] = {
     "gmail": "google",
     "calendar": "google",
     "gmail_reconcile": "google",
+    "gmail_watchdog": "google",
     "google_approvals": "google",
     "perception": "perception",
     "perception_hour": "perception",
@@ -243,6 +244,9 @@ STEPS: tuple[Step, ...] = (
     # once a day, only over Google's MCP server (`PISA_GOOGLE_TRANSPORT=mcp`, which has no change feed): the
     # mail deleted or relabelled in Gmail. Not scheduled over REST (`workers.main.schedules`).
     Step("gmail_reconcile", SYNC, lambda r: r.reconcile_gmail, timeout_s=280.0),
+    # hourly, only over Google's MCP server: says so when Gmail lists mail pisa has not stored for hours
+    # (`gmail_stalled`: the doctor's finding, `/readyz`'s `gmail`). Not Pisa's initiative: it reports a fault
+    Step("gmail_watchdog", SYNC, lambda r: r.watch_gmail, timeout_s=110.0),
     # Google's saved approvals for the background reads (over its MCP server): the reminder 7 days before one
     # ends, and the paused state on the day it ends. Not Pisa's initiative: it tells the truth about the
     # user's own approval (a stop doesn't make an ended one go on), like the approvals' lapse

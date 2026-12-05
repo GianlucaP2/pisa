@@ -1,6 +1,6 @@
 [project]
 name = "pisa-assistant"
-version = "0.1.14"
+version = "0.1.15"
 description = "Pisa Core: the always-on personal assistant hub"
 
 requires-python = ">=3.12"

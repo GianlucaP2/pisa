@@ -74,6 +74,7 @@ class DrawingTurn:
     kept_at: str = ""
     shown: dict[str, Any] | None = None  # what show_drawing put on the phone this turn (kept after)
     refused: int = 0  # drawings refused this turn (the log's count)
+    tainted_refusals: int = 0  # show_glyph_matrix refusals after outside text this turn (the turn's backstop)
 
     @property
     def tapped(self) -> bool:

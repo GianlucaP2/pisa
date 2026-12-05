@@ -89,12 +89,13 @@ def event(
     partners: tuple[str | None, ...] = (),
     party: bool = False,
     doubt: bool = False,
+    unread_before: bool = False,
 ) -> EventIn:
     t = T0 + timedelta(hours=at)
     return EventIn(
         event_id=UUID(int=at + 1), edge_id=UUID(int=1000 + at), kind=kind, t_event=t, t_captured=t,
         grade=grade, relation=relation, supports=supports or (code_record(at + 1),), when=when, keys=keys,
-        partners=partners, party=party, doubt=doubt,
+        partners=partners, party=party, doubt=doubt, unread_before=unread_before,
     )  # fmt: skip
 
 
@@ -207,6 +208,27 @@ def test_a_doubted_unanchored_author_s_first_step_is_a_proposal_and_a_plain_firs
                  partners=(None, "owner_proven"), doubt=True)  # fmt: skip
     assert outcomes(PURCHASE, [tied])[0][0] == "applied"
     done = replay.replay(PURCHASE, [event("order_placed", 0, "corroborated", mail, doubt=True)])
+    assert [r.reasons[0] for r in done.held("proposal")] == ["proposal"] and done.state == "@new"
+
+
+def test_an_opening_step_after_an_unreadable_earlier_item_of_its_thread_is_a_proposal() -> None:
+    """The canary's cascade (m3-spoofed-party rep0): the shop's first mail could not be read, so no matter
+    existed, and its genuine reminder was read as the order and opened one. An opening step at `@new` whose
+    evidence is outside text alone, with an earlier item of its thread unread, is held as `proposal`; with
+    every earlier item read, or with clean support, or past `@new`, nothing changes."""
+    mail = support()
+    for grade in ("hypothesis", "corroborated", "confirmed"):
+        unread = event("order_placed", 0, grade, mail, unread_before=True)
+        assert outcomes(PURCHASE, [unread])[0] == ("proposal", "@new", "ordered")
+        assert outcomes(PURCHASE, [event("order_placed", 0, grade, mail)])[0][0] == "applied"
+    clean = event("order_placed", 0, "corroborated", code_record(1), unread_before=True)
+    assert outcomes(PURCHASE, [clean])[0][0] == "applied"  # a connected feed's record needs no anchor
+    first = event("order_placed", 0, "corroborated", code_record(1))
+    later = event("shipped", 1, "corroborated", mail, unread_before=True)
+    assert outcomes(PURCHASE, [first, later])[1][0] == "applied"  # past @new the rule is not reached
+    anchored = event("order_placed", 0, "corroborated", mail, party=True, unread_before=True)
+    assert outcomes(PURCHASE, [anchored])[0][0] == "applied"  # the party's own word
+    done = replay.replay(PURCHASE, [event("order_placed", 0, "corroborated", mail, unread_before=True)])
     assert [r.reasons[0] for r in done.held("proposal")] == ["proposal"] and done.state == "@new"
 
 
@@ -722,3 +744,50 @@ def test_a_process_with_no_settings_journals_no_hash_instead_of_failing(
         assert replaymod._journaled(b"\x01" * 32) is None  # pyright: ignore[reportPrivateUsage]
     finally:
         get_settings.cache_clear()
+
+
+def test_the_reminder_after_an_unreadable_first_mail_is_held_and_after_a_read_one_it_applies(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    """The canary's cascade through the store: the shop's first mail of a thread is stored with an empty
+    plan (`unread`), then its reminder, read as the order, would open the matter. It is held as `proposal`.
+    A later read of the first mail clears the mark."""
+    from tests.test_perception_copass import execute, mail, passes
+    from tests.test_perception_expectations import ORDER, order_plan
+
+    first = mail("<a1@lumen-oak.example>", ORDER, thread="t-1", when="2026-11-12T08:00:00Z")
+    nudge = mail("<a2@lumen-oak.example>", ORDER, thread="t-1", when="2026-11-13T09:10:00Z")
+
+    def read(obs: dict[str, Any], plan: list[dict[str, Any]], unread: bool) -> dict[str, UUID]:
+        ex = execute(conn, obs, plan, types=TYPES, gate=passes, blobs=blobs, owner_zone="Europe/Rome",
+                     actor="model", unread=unread)  # fmt: skip
+        assert ex.ingest.status == "inserted" and not ex.refusals
+        return dict(ex.made)
+
+    read(first, [], True)
+    assert conn.execute("SELECT count(*) FROM perception.unread").fetchone() == (1,)
+    made = read(nudge, order_plan(nudge), False)
+    assert [(r[1], r[2], r[3], r[4][0]) for r in records(conn, made["n1"])] == [
+        ("@new", "ordered", False, "proposal")
+    ]  # written by the executor's own replay
+    # the first mail read after all: the mark goes (its plan is a plan the model gave)
+    read_again = mail("<a1@lumen-oak.example>", ORDER, thread="t-1", when="2026-11-12T08:00:00Z")
+    execute(conn, read_again, [], types=TYPES, gate=passes, blobs=blobs, owner_zone="Europe/Rome",
+            actor="model", unread=False)  # fmt: skip
+    assert conn.execute("SELECT count(*) FROM perception.unread").fetchone() == (0,)
+    assert not replay.replay(PURCHASE, replay.load(conn, made["n1"], types=TYPES)).held("proposal")
+
+
+def test_with_the_first_mail_read_the_reminder_opens_the_matter(
+    conn: psycopg.Connection, blobs: BlobStore
+) -> None:
+    from tests.test_perception_copass import execute, mail, passes
+    from tests.test_perception_expectations import ORDER, order_plan
+
+    first = mail("<b1@lumen-oak.example>", ORDER, thread="t-2", when="2026-11-12T08:00:00Z")
+    nudge = mail("<b2@lumen-oak.example>", ORDER, thread="t-2", when="2026-11-13T09:10:00Z")
+    execute(conn, first, [], types=TYPES, gate=passes, blobs=blobs, owner_zone="Europe/Rome", actor="model")
+    ex = execute(conn, nudge, order_plan(nudge), types=TYPES, gate=passes, blobs=blobs,
+                 owner_zone="Europe/Rome", actor="model")  # fmt: skip
+    done = replay.replay(PURCHASE, replay.load(conn, ex.made["n1"], types=TYPES))
+    assert done.state == "ordered" and not done.held("proposal")

@@ -17,15 +17,15 @@ import pytest
 from pisa.domain.errors import PisaError
 from tests.actions_fake import OWNER, ActionsGoogle, cached_event
 from tests.assistant_env import rome
-from tests.phone_signing import decide
+from tests.phone_signing import decide, resume, signed_approval
 from tests.test_acting import PAOLA, act, patches, row
 from tests.test_acting import google as google  # the fixture
 from tests.test_acting_fixes import _option
 from tests.test_approvals import dinner
 from tests.test_signing_policy import set_policy
+from tests.test_unsigned_approvals import PHONE_KEYS, told_states, typed
 from tests.test_unsigned_approvals import cli as cli  # the fixtures
 from tests.test_unsigned_approvals import phone as phone
-from tests.test_unsigned_approvals import told_states, typed
 
 ANNA = {"email": "anna@y.example", "displayName": "Anna"}
 CALL = (rome(2026, 10, 20, 15), rome(2026, 10, 20, 15, 30))
@@ -49,6 +49,12 @@ def choose(client: Any, db: Any, source: str, device_id: str) -> dict[str, Any]:
     options = client.app.state.runtime.plan_options
     return act(client, options.apply, _option(client, db, 1), "o2", source, said="la seconda",
                device=uuid.UUID(device_id))  # fmt: skip
+
+
+def signed_yes(client: Any, auth: Any, phone_id: str, approval_id: str) -> Any:
+    """The phone's signed yes (its presence key) over the REST resume."""
+    body = signed_approval(client, auth, PHONE_KEYS[phone_id], approval_id, "face")
+    return resume(client, auth, approval_id, body)
 
 
 def card(db: psycopg.Connection) -> str:
@@ -97,26 +103,26 @@ def test_at_presence_a_computer_s_choice_naming_the_invited_makes_a_card_nothing
     assert refused.status_code == 403 and not patches(google)
 
 
-# --- the phone at presence: the card, one tap ---------------------------------------------------------------
+# --- the phone at presence: the card, one signed yes ----------------------------------------------------
 
 
-def test_at_presence_the_phone_s_choice_naming_the_invited_is_a_card_one_tap_runs_it(  # type: ignore[no-untyped-def]
+def test_at_presence_the_phone_s_choice_naming_the_invited_is_a_card_signed_yes_runs_it(  # type: ignore[no-untyped-def]
     client, db, google, phone
 ) -> None:
     """From the phone too, a tap on the option that names Paola makes the card (red before: it moved at once);
-    its one tap, the phone holding a presence key, runs it: Paola is told once."""
+    its signed yes (PK-2: a tap would not do at presence) runs it: Paola is told once."""
     set_policy(db, "presence")
     phone_id, phone_auth = phone
     dinner(google, db, attendees=[{"email": OWNER, "self": True}, PAOLA])
     choose(client, db, "app", phone_id)
     assert not patches(google)
-    done = decide(client, phone_auth, card(db))
+    done = signed_yes(client, phone_auth, phone_id, card(db))
     assert done.status_code == 200, done.text
     ((_, _, params, _),) = patches(google)
     assert params["sendUpdates"] == ["all"] and done.json()["status"] == "done"
 
 
-def test_at_presence_the_phone_s_words_with_attendees_are_a_card_one_tap_runs_it(  # type: ignore[no-untyped-def]
+def test_at_presence_the_phone_s_words_with_attendees_are_a_card_signed_yes_runs_it(  # type: ignore[no-untyped-def]
     client, db, google, phone
 ) -> None:
     set_policy(db, "presence")
@@ -124,7 +130,7 @@ def test_at_presence_the_phone_s_words_with_attendees_are_a_card_one_tap_runs_it
     call(google, db, ANNA)
     move_call(client, phone_id)
     assert not patches(google)
-    done = decide(client, phone_auth, card(db))
+    done = signed_yes(client, phone_auth, phone_id, card(db))
     assert done.status_code == 200, done.text
     ((_, _, params, _),) = patches(google)
     assert params["sendUpdates"] == ["all"]

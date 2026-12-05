@@ -192,8 +192,13 @@ GLYPH_TAINTED_CODE = (
     "Use fewer, larger shapes, then try again."
 )
 GLYPH_TAINTED_MARKS = (
-    "Not shown: this turn read outside text, so a drawing may hold at most 12 marks. "
-    "Draw a simpler picture, then try again."
+    "Not shown: this turn read outside text, so a drawing may hold at most 12 marks, and every cell you "
+    "write counts as one. Draw one symbol at scale 3 or 4 instead (a big square is one ■ at scale 4), "
+    "then try once more."
+)
+GLYPH_TAINTED_FINAL = (  # a second refusal in one turn: a final result, so the model answers in words
+    "Not shown, and don't try again in this turn: this conversation read outside text. Tell them in one line "
+    "that you can't draw here, and that they can draw in a new conversation."
 )
 TOO_LARGE_ON_TALK = (
     "Not shown: this drawing is too large to send while talking. Simplify it: use fewer frames, runs or "
@@ -468,7 +473,8 @@ def add_glyph_tool(
         or a result. Show public status and results only. After you read mail, a page or other outside text
         in this conversation you can still draw, with shapes and symbols only: no letters, digits or custom
         glyphs. Keep the summary short, useful and accessible.
-        Draw large: give a single symbol or face scale 3 or 4 near the middle, so it fills the screen.
+        Draw large with few marks: one symbol or face at scale 3 or 4 near the middle fills the screen;
+        never fill an area cell by cell.
 
         Coordinates start at (0,0) in the top left. A run lays text from (x,y) in adjacent columns,
         one Unicode grapheme per column. ASCII spaces advance a column without drawing. Pack repeated

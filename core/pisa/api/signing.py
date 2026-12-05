@@ -77,6 +77,12 @@ class SigningPolicy(BaseModel):
         description="The minimum is `device` while a presence-or-better key exists: offer to raise it (never "
         "raised by the server itself)"
     )
+    restore_to: dict[str, Any] | None = Field(
+        default=None,
+        description="After `pisa phone-keys reset --lower-policy`: the policy it lowered, prefilled as a "
+        "raise (`minimum`, `floors`, and the kind it `needs`), offered once a key of that kind may sign; "
+        "null otherwise. Only an offer: the phone signs the raise itself",
+    )
 
 
 @router.get("/policy", response_model=SigningPolicy)
@@ -88,7 +94,9 @@ async def policy(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
     async with runtime.pool.connection() as conn:
         current = await signing_policy.catch_up(conn, runtime.owner, now)
         strongest = await signing_policy.strongest_enrolled(conn)
-    return signing_policy.as_json(signing.effective(current, now), strongest=strongest, owner=runtime.owner)
+        in_force = signing.effective(current, now)
+        restore_to = await signing_policy.restore_offer(conn, in_force, strongest)
+    return signing_policy.as_json(in_force, strongest=strongest, owner=runtime.owner, restore_to=restore_to)
 
 
 @router.put("/policy", response_model=SigningPolicy, responses=SIGNED_RESPONSES)
@@ -121,7 +129,8 @@ async def change_policy(
             signed_version=verified.version, signed_kind=verified.kind, device_id=device.id,
         )  # fmt: skip
         strongest = await signing_policy.strongest_enrolled(conn)
-    return signing_policy.as_json(changed, strongest=strongest, owner=runtime.owner)
+        restore_to = await signing_policy.restore_offer(conn, changed, strongest)
+    return signing_policy.as_json(changed, strongest=strongest, owner=runtime.owner, restore_to=restore_to)
 
 
 @router.delete("/policy/pending/{pendingId}", response_model=SigningPolicy, responses=SIGNED_RESPONSES)
@@ -140,4 +149,5 @@ async def cancel_pending(
     async with runtime.pool.connection() as conn:
         kept = await signing_policy.cancel(conn, runtime.owner, now, pendingId.lower(), device_id=device.id)
         strongest = await signing_policy.strongest_enrolled(conn)
-    return signing_policy.as_json(kept, strongest=strongest, owner=runtime.owner)
+        restore_to = await signing_policy.restore_offer(conn, kept, strongest)
+    return signing_policy.as_json(kept, strongest=strongest, owner=runtime.owner, restore_to=restore_to)

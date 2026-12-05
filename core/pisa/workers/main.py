@@ -184,6 +184,11 @@ def gmail_reconcile_workflow(scheduled_at: datetime, context: Any) -> None:
 
 
 @DBOS.workflow()
+def gmail_watchdog_workflow(scheduled_at: datetime, context: Any) -> None:
+    job_step("gmail_watchdog")
+
+
+@DBOS.workflow()
 def perception_workflow(scheduled_at: datetime, context: Any) -> None:
     job_step("perception")
 
@@ -208,6 +213,7 @@ SCHEDULES = (
     Schedule("ledger-ghost-sweep", sweep_ghosts_workflow, "0 */5 * * * *"),
     Schedule("gmail-sync", gmail_workflow, "0 */2 * * * *", feature="google", mcp_cron="0 */10 * * * *"),
     Schedule("gmail-reconcile", gmail_reconcile_workflow, "0 15 4 * * *", feature="google", transport="mcp"),
+    Schedule("gmail-watchdog", gmail_watchdog_workflow, "0 20 * * * *", feature="google", transport="mcp"),
     Schedule(
         "calendar-sync", calendar_workflow, "30 */5 * * * *", feature="google", mcp_cron="30 */10 * * * *"
     ),

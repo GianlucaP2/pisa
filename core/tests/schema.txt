@@ -266,6 +266,7 @@ table approvals column decided_at timestamp with time zone
 table approvals column decided_auth text
 table approvals column decided_key_kind text
 table approvals column decided_origin text
+table approvals column decided_policy text
 table approvals column details jsonb not null default '[]'::jsonb
 table approvals column device_id uuid
 table approvals column end_state text
@@ -298,6 +299,7 @@ table approvals column voice_until timestamp with time zone
 table approvals constraint approvals_decided_auth_check CHECK ((decided_auth = ANY (ARRAY['tap'::text, 'voice'::text, 'signed'::text, 'words'::text, 'autonomy:tell'::text, 'autonomy:silent'::text])))
 table approvals constraint approvals_decided_key_kind_check CHECK ((decided_key_kind = ANY (ARRAY['device'::text, 'presence'::text, 'biometric'::text])))
 table approvals constraint approvals_decided_origin_check CHECK ((decided_origin = ANY (ARRAY['phone'::text, 'watch'::text])))
+table approvals constraint approvals_decided_policy_check CHECK ((decided_policy = ANY (ARRAY['device'::text, 'presence'::text, 'biometric'::text])))
 table approvals constraint approvals_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE SET NULL
 table approvals constraint approvals_end_state_check CHECK ((end_state = ANY (ARRAY['done'::text, 'failed'::text, 'handed_over'::text])))
 table approvals constraint approvals_failure_code_check CHECK ((failure_code = ANY (ARRAY['not_done'::text, 'auth'::text, 'changed'::text, 'outcome_unknown'::text])))
@@ -307,6 +309,7 @@ table approvals constraint approvals_kind_check CHECK ((kind = ANY (ARRAY['calen
 table approvals constraint approvals_origin_check CHECK ((origin = ANY (ARRAY['words'::text, 'proposal'::text, 'held'::text])))
 table approvals constraint approvals_pkey PRIMARY KEY (id)
 table approvals constraint approvals_plan_id_iff_code CHECK (((via = 'code'::text) = (plan_id IS NOT NULL)))
+table approvals constraint approvals_signed_above_device_check CHECK (((decided_policy IS NULL) OR (decided_policy = 'device'::text) OR (status <> ALL (ARRAY['approved'::text, 'done'::text, 'failed'::text])) OR (decided_auth = 'signed'::text)))
 table approvals constraint approvals_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'expired'::text, 'done'::text, 'failed'::text, 'superseded'::text])))
 table approvals constraint approvals_tier_check CHECK ((tier = ANY (ARRAY[0, 1, 2])))
 table approvals constraint approvals_verified_check CHECK ((verified = ANY (ARRAY['verified'::text, 'not_verified'::text])))

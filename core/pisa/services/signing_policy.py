@@ -289,7 +289,13 @@ async def tell_as(
     _log.info("signing_notice", what=what)
 
 
-def as_json(policy: signing.Policy, *, strongest: signing.Kind, owner: Owner) -> dict[str, Any]:
+def as_json(
+    policy: signing.Policy,
+    *,
+    strongest: signing.Kind,
+    owner: Owner,
+    restore_to: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """`GET /v1/signing/policy`."""
     pending = policy.pending
     return {
@@ -308,6 +314,7 @@ def as_json(policy: signing.Policy, *, strongest: signing.Kind, owner: Owner) ->
         },
         "strongest_enrolled": strongest,
         "suggest_raise": policy.minimum == "device" and signing.at_least(strongest, signing.STRONG),
+        "restore_to": restore_to,
     }
 
 
@@ -405,6 +412,7 @@ async def change(
             await tell(conn, owner, now, "raised", device_id, change=words)
             if policy.pending is not None:
                 await tell(conn, owner, now, "cancelled", device_id)
+            await conn.execute("DELETE FROM app_settings WHERE key = %s", (RESTORE_KEY,))
             _log.info("signing_policy_raised", version=raised.version)
             return raised
         if policy.pending is not None:
@@ -442,6 +450,50 @@ async def cancel(
         await tell(conn, owner, now, "cancelled", device_id)
         _log.info("signing_policy_cancelled", version=policy.version)
         return kept
+
+
+RESTORE_KEY = "signing_policy_restore"  # app_settings: the policy `pisa phone-keys reset` lowered (PK-1)
+
+
+def lowered_by_reset(policy: signing.Policy) -> bool:
+    """Whether going back to `device` everywhere lowers anything of this policy."""
+    return any(signing.rank(k) > 0 for k in (policy.minimum, *policy.floors.values()))
+
+
+async def keep_for_restore(conn: AsyncConnection, policy: signing.Policy) -> None:
+    """In the reset's transaction: keep the policy it replaces, so the kept iPhone can be offered the raise
+    back (`restore_offer`). A reset that lowered nothing keeps nothing (and drops an older one)."""
+    if not lowered_by_reset(policy):
+        await conn.execute("DELETE FROM app_settings WHERE key = %s", (RESTORE_KEY,))
+        return
+    await conn.execute(
+        "INSERT INTO app_settings (key, value, updated_at) VALUES (%s, %s, now()) "
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        (RESTORE_KEY, Jsonb({"minimum": policy.minimum, "floors": dict(policy.floors)})),
+    )
+
+
+async def restore_offer(
+    conn: AsyncConnection, policy: signing.Policy, strongest: signing.Kind
+) -> dict[str, Any] | None:
+    """The raise back to the policy a host reset lowered, prefilled, once a key that may sign holds the kind
+    it needs (`strongest`); None before that, for a weaker key, and once the policy is no longer below it.
+    Only an offer: the change is the phone's own signed `PUT /v1/signing/policy`."""
+    row = await (
+        await conn.execute("SELECT value FROM app_settings WHERE key = %s", (RESTORE_KEY,))
+    ).fetchone()
+    if row is None:
+        return None
+    kept = row[0]
+    wanted: dict[str, signing.Kind] = {
+        c: signing.as_kind(dict(kept["floors"]).get(c, kept["minimum"])) for c in signing.FLOORED
+    }
+    wanted["minimum"] = signing.as_kind(kept["minimum"])
+    pairs: signing.Change = tuple(sorted(wanted.items()))
+    needs = signing.highest_needed(pairs)
+    if signing.direction(policy, pairs) != "raise" or not signing.at_least(strongest, needs):
+        return None
+    return {"minimum": wanted["minimum"], "floors": {c: wanted[c] for c in signing.FLOORED}, "needs": needs}
 
 
 async def offer_raise(conn: AsyncConnection, owner: Owner, now: datetime, device_id: uuid.UUID) -> None:

@@ -271,10 +271,18 @@ def interrupt_for(
 
 # --- the server's checks on a resume ------------------------------------------------------------------
 def precheck(
-    *, decided: bool, expired: bool, current_digest: str, requires_biometric: bool, payload: dict[str, Any]
+    *,
+    decided: bool,
+    expired: bool,
+    current_digest: str,
+    requires_biometric: bool,
+    payload: dict[str, Any],
+    signable: bool = False,
 ) -> Precheck:
     """Checks 1 to 4 (CONTRACT-2 §6.4), from the row as it is now: `ok` (a reject, or a yes that needs no
-    a signature), a refusal, or `signature` (the challenge and the signature are checked next)."""
+    a signature), a refusal, or `signature` (the challenge and the signature are checked next). `signable`:
+    the signing policy asks more than `device` for this approval (PK-2), so a card that needs no signature of
+    its own still takes the one the phone sends."""
     if decided:
         return "approval_decided"
     if expired:
@@ -283,7 +291,12 @@ def precheck(
         return "ok"
     if payload.get("digest") != current_digest:
         return "approval_changed"
-    if not requires_biometric and payload.get("auth") in ("tap", "voice", "biometric"):
+    sent = payload.get("auth") == "biometric" and bool(payload.get("signature"))
+    if (
+        not requires_biometric
+        and not (signable and sent)
+        and payload.get("auth") in ("tap", "voice", "biometric")
+    ):
         return "ok"
     if payload.get("auth") != "biometric" or not payload.get("signature"):
         return "biometric_required"

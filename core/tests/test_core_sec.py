@@ -180,7 +180,9 @@ def test_phone_keys_reset_keeps_one_device_and_revokes_the_rest(  # type: ignore
     assert main(["phone-keys", "reset", "--keep", ipad]) == 2, seen  # not an iPhone
     assert db.execute("SELECT count(*) FROM phone_keys").fetchone() == (1,)
     db.execute("UPDATE signing_policy SET minimum = 'presence', version = 7")  # contract 2.8: a raised policy
-    assert main(["phone-keys", "reset", "--keep", phone]) == 0
+    assert main(["phone-keys", "reset", "--keep", phone]) == 1  # PK-1: it will not lower the policy unasked
+    assert db.execute("SELECT count(*) FROM phone_keys").fetchone() == (1,)
+    assert main(["phone-keys", "reset", "--keep", phone, "--lower-policy"]) == 0
     assert db.execute("SELECT count(*) FROM phone_keys").fetchone() == (0,)
     # no key left: the policy goes back to a headless server's, so nothing is locked
     policy = db.execute("SELECT minimum, version, floors FROM signing_policy").fetchone()

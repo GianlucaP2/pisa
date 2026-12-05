@@ -60,6 +60,29 @@ def _safe(text: str, key: str) -> str:
     return redact(text, key)[:400]
 
 
+def gmail_stalled_finding(settings: Settings) -> str | None:
+    """`gmail_sync_stalled`, said in the server's language, when the watchdog's state is set and no mail has
+    been stored since (read live, so it never shows stale); None otherwise, and when the database does not
+    answer (the doctor is offline first: it says nothing it cannot read)."""
+    import psycopg
+
+    from pisa.services.gmail_watchdog import stalled_now
+
+    if settings.google_transport != "mcp":
+        return None
+    try:
+        with psycopg.connect(settings.database_url, connect_timeout=3, autocommit=True) as conn:
+            state = stalled_now(conn)
+    except psycopg.Error:
+        return None
+    if state is None:
+        return None
+    values = {"hours": state["hours"], "count": state["unheld_threads"]}
+    return f"{guide.doctor_text('gmail_sync_stalled', settings.language, **values)} " + guide.doctor_text(
+        "gmail_sync_stalled_hint", settings.language
+    )
+
+
 def app_id_findings(settings: Settings) -> list[str]:
     """The doctor's keys for the iPhone app's App ID (`<PISA_APNS_TEAM_ID>.<PISA_APNS_TOPIC>`, what App Attest
     proves a phone's key against), from the settings alone: `app_id_half`, `app_id_team`, `app_id_topic`,

@@ -501,3 +501,31 @@ def test_a_stored_quiet_span_is_unchanged_by_the_upgrade(
         )
     migrate(own_url)
     assert _quiet_hours(own_url) == {"start": "23:15", "end": "06:45"}
+
+
+def test_0045_leaves_old_approved_rows_alone_and_refuses_an_unsigned_yes_under_a_recorded_policy(
+    own_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PK-2: rows approved before the migration, unsigned, keep `decided_policy` NULL (their policy is
+    unknown: nothing is asserted by a backfill) and the migration applies; once recorded, a policy above
+    `device` refuses an approved row that is not signed."""
+    _migrate_with(own_url, _through("0044_perception_budget.sql"), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        _device(conn)
+        for i, (status, auth) in enumerate([("approved", "tap"), ("done", "voice"), ("done", "signed")]):
+            row = _approval(i, {"status": status, "decided_auth": auth})
+            conn.execute(
+                "INSERT INTO approvals (id, kind, summary, payload, created_at, expires_at, device_id, "
+                "status, "
+                "decided_auth) VALUES (%(id)s, %(kind)s, %(summary)s, %(payload)s, %(created_at)s, "
+                "%(expires_at)s, %(device_id)s, %(status)s, %(decided_auth)s)",
+                row,
+            )
+    assert migrate(own_url)[-1] == "0045_decided_policy.sql"
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        assert conn.execute("SELECT count(*) FROM approvals WHERE decided_policy IS NULL").fetchone() == (3,)
+        for policy in ("presence", "biometric"):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute("UPDATE approvals SET decided_policy = %s WHERE decided_auth = 'tap'", (policy,))
+        conn.execute("UPDATE approvals SET decided_policy = 'presence' WHERE decided_auth = 'signed'")
+        conn.execute("UPDATE approvals SET decided_policy = 'device' WHERE decided_auth = 'tap'")

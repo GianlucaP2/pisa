@@ -580,12 +580,16 @@ class ApprovalsService:
             raise PisaError(
                 "approval_decided", f"This approval was already answered: it is {row['status']}.", ""
             )
-        if not row["requires_biometric"]:
+        async with self._pool.connection() as conn:
+            action = await self._action(conn, row["kind"], row["payload"])
+            # PK-2: above `device` the policy asks every yes for a signature, a card without one of its own
+            # too: the iPhone holds a key and must be able to sign it
+            asked = await self._required(conn, action.face_id, self._clock()) != "device"
+        if not row["requires_biometric"] and not asked:
             raise PisaError(
                 "validation_failed", "This approval doesn't need a signature: approve it with a tap.", ""
             )
-        async with self._pool.connection() as conn:
-            digest = (await self._action(conn, row["kind"], row["payload"])).hash
+        digest = action.hash
         return {
             "approval_id": str(row["id"]),
             "kind": row["kind"],
@@ -917,11 +921,15 @@ class ApprovalsService:
                 raise signing_policy.kind_required(required)
             else:
                 status = "approved" if decision == "approve" else "rejected"
+                # PK-2: what justified the yes (the verified kind, or `device` for an unsigned one, which
+                # counts only at that policy) and the policy in force: the row says what it was decided under
+                kind_used = key_kind if auth == "signed" else ("device" if decision == "approve" else None)
+                in_force = await self._required(conn, action.face_id, now)
                 await conn.execute(
                     "UPDATE approvals SET status = %s, decided_at = %s, decided_auth = %s, "
-                    "decided_key_kind = %s, decided_origin = %s WHERE id = %s",
+                    "decided_key_kind = %s, decided_policy = %s, decided_origin = %s WHERE id = %s",
                     # a Reject on the wrist
-                    (status, now, auth, key_kind if auth == "signed" else None, wrist.current(), key),
+                    (status, now, auth, kind_used, in_force, wrist.current(), key),
                 )
                 if decision == "approve" and send_updates is not None and "send_updates" in row["payload"]:
                     # their own words narrow it ("sì, senza avvisarli"): the record follows them
@@ -993,6 +1001,12 @@ class ApprovalsService:
         now = self._clock()
         async with self._pool.connection() as conn:
             signed = await self.signed(conn, row)
+            asked = (
+                await self._required(
+                    conn, (await self._action(conn, row["kind"], row["payload"])).face_id, now
+                )
+                != "device"
+            )
         status = row["status"]
         if (
             status == "superseded"
@@ -1004,6 +1018,7 @@ class ApprovalsService:
             current_digest=signed["digest"],
             requires_biometric=bool(row["requires_biometric"]),
             payload=payload,
+            signable=asked,
         )
         if verdict not in ("ok", "signature"):
             if verdict == "approval_expired" and status == "pending":
@@ -1042,17 +1057,34 @@ class ApprovalsService:
             device=device_id,
         )
 
-    async def _unsigned_below(
-        self, conn: AsyncConnection, device: uuid.UUID | None, money: bool, now: datetime
-    ) -> signing.Kind | None:
-        """SG-5, inside the decision's transaction: the kind the signing policy asks now for an approval's
-        class (`money`, else `send`) when the deciding device holds no key of at least that kind (its stored
-        keys that may sign, or its own device key); None when its unsigned yes counts."""
+    async def _required(self, conn: AsyncConnection, money: bool, now: datetime) -> signing.Kind:
+        """The kind the signing policy asks now for an approval's class (`money`, else `send`)."""
         policy = await signing_policy.current(conn, now, "share")
-        required = policy.required("money" if money else "send")
-        if required == "device":  # every paired device holds its own device key
+        return policy.required("money" if money else "send")
+
+    async def _unsigned_below(
+        self,
+        conn: AsyncConnection,
+        device: uuid.UUID | None,
+        money: bool,
+        now: datetime,
+        *,
+        held_key_counts: bool = False,
+    ) -> signing.Kind | None:
+        """Inside the decision's transaction: the kind the signing policy asks now for an approval's class
+        (`money`, else `send`) when an unsigned yes does not meet it; None when it counts. PK-2: only at
+        `device` does an unsigned yes count; above it a key held
+        is no key proved, so a tap, a typed yes and a spoken yes are refused, and the app signs. The one
+        exception, `held_key_counts`, is the outward undo (SG-7), which has no signed form yet: there the
+        deciding device's held key (its stored keys that may sign) still counts."""
+        required = await self._required(conn, money, now)
+        if required == "device":
             return None
-        if device is not None and signing.at_least(await signing_policy.signing_kind(conn, device), required):
+        if (
+            held_key_counts
+            and device is not None
+            and signing.at_least(await signing_policy.signing_kind(conn, device), required)
+        ):
             return None
         return required
 
@@ -1326,7 +1358,7 @@ class ApprovalsService:
                     "Ask Pisa to change it back",
                 )
             if rules.outward(row["undo"]) and (
-                required := await self._unsigned_below(conn, device, False, now)
+                required := await self._unsigned_below(conn, device, False, now, held_key_counts=True)
             ):  # SG-7: an undo that emails the attendees is a send: under the send floor
                 _log.info("approval_undo_refused", approval_id=approval_id, required=required)
                 raise signing_policy.kind_required(required)

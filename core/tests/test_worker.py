@@ -19,6 +19,7 @@ def test_schedules() -> None:
         ("ledger-ghost-sweep", "0 */5 * * * *"),  # every 5 minutes
         ("gmail-sync", "0 */2 * * * *"),  # every 2 minutes, then intake
         ("gmail-reconcile", "0 15 4 * * *"),  # daily 04:15, over Google's MCP server only
+        ("gmail-watchdog", "0 20 * * * *"),  # hourly, over Google's MCP server only
         ("calendar-sync", "30 */5 * * * *"),  # every 5 minutes
         ("perception-items", "15 */2 * * * *"),  # the live loop's mail, every 2 minutes (experimental)
         ("prune-history", "0 30 3 * * *"),  # daily: The closed list and their message setting only
