@@ -1,10 +1,16 @@
 """A fake Google Workspace MCP server pair (Gmail and Calendar), as an httpx mock transport.
 
-JSON-RPC 2.0 over HTTP: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`, a session id
-header, a JSON or an event-stream reply. The mailbox and the calendars are in memory, built from the recorded
-shapes in tests/data/google/ and served with the documented limits: 50 threads a page, 250 events a page.
-A counting quota (5,000 requests a day, a search at 10) and switches: a 401 once, a 429 with Retry-After,
-the 403 of an OAuth client that is not an agent's, a session the server forgot. Any host but the two servers
+JSON-RPC 2.0 over HTTP, MCP 2026-07-28 Streamable HTTP, stateless: `tools/list` and `tools/call`, a JSON or
+an event-stream reply. **Strict to the protocol's headers**: every POST must carry `MCP-Protocol-Version:
+2026-07-28` equal to the body's `params._meta["io.modelcontextprotocol/protocolVersion"]`, `Mcp-Method` equal
+to the body's method, for `tools/call` `Mcp-Name` equal to `params.name`, and `Mcp-Param-{X}` for each
+argument whose input schema property has `x-mcp-header: X` (and none for an absent one); a value that is not
+header-safe comes as `=?base64?...?=`. Anything else is refused as Google's server does: HTTP 400, JSON-RPC
+error -32020 "Header mismatch". There is no session: `initialize` is an unknown method (-32601) and a request
+carrying `Mcp-Session-Id` is refused (400). The mailbox and the calendars are in memory, built from the
+recorded shapes in tests/data/google/ and served with the documented limits: 50 threads a page, 250 events
+a page. A counting quota (5,000 requests a day, a search at 10) and switches: a 401 once, a 429 with
+Retry-After, the 403 of an OAuth client that is not an agent's. Any host but the two servers
 (and the token endpoint) raises: a REST call in `mcp` mode fails the test.
 
 **Strict to Google's Gmail MCP tool reference** (developers.google.com/workspace/gmail/api/reference/mcp/
@@ -18,9 +24,13 @@ message ("This tool does not support retrieving draft messages"). Where the refe
 a switch serves each reading: `full_fields` ("listed": FULL_CONTENT gives exactly the fields its enum entry
 lists; "all": also the output-only threadId, historyId, internalDate and sizeEstimate).
 
-The write side: drafts (create, update, get, trash), `send_message` held behind Google's approval prompt (a
-form elicitation answered by a second call carrying `inputResponses` and the `requestState`: the fake holds
-the send until the test's code passes the person's answer on); a sent draft becomes a message of its thread.
+The write side: drafts (create, update, get, trash), `send_message` held behind Google's approval prompt, as
+the owner's server answers it (`resultType: "input_required"`, `inputRequests.approval_choice`: an
+`elicitation/create` form whose one field's `enum` is `approval_enum`, and a `requestState`), answered by the
+same call carrying `requestState` and `inputResponses.approval_choice` (`accept` with one of the enum's
+values; DENY_ONCE, `decline` or `cancel` end in a tool error); a call that needs the prompt from a client that
+did not declare `elicitation.form` in `_meta` is refused with -32021; a sent draft becomes a message of its
+thread.
 A message's RAW bytes with its attachments, and the calendar's get, create, update and delete (no etag, no
 client-chosen id). `reads_ask` makes the background reads ask for approval too; `lost_answer` drops a tool's
 answer after it ran.
@@ -39,6 +49,7 @@ import httpx
 
 from tests.google_fake import DATA, load
 
+SPARSE = (1, 4, 0, 1, 1, 0, 2, 3)  # threads on the sparse server's pages, in turn (12 in 8 pages)
 GMAIL_HOST, CALENDAR_HOST = "gmailmcp.googleapis.com", "calendarmcp.googleapis.com"
 DAILY_LIMIT = 5_000
 GMAIL_TOOLS = (
@@ -48,11 +59,12 @@ GMAIL_TOOLS = (
 )  # fmt: skip
 SEND_TITLE = "Allow Pisa to send an email?"
 SEND_MESSAGE = "Pisa wants to **send** the draft to claudio@x.example."
-CHOICES = [
-    {"const": "allow_once", "title": "Allow once"},
-    {"const": "allow_always", "title": "Always allow"},
-    {"const": "deny", "title": "Don't allow"},
-]
+READ_TITLE = "Allow Pisa to read your mail?"
+# the choices Google's form offers, as the owner's server sent them (2026-12)
+APPROVAL_ENUM = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"]
+PROTOCOL = "2026-07-28"
+META_VERSION = "io.modelcontextprotocol/protocolVersion"
+HEADER_MISMATCH, MISSING_CAPABILITY = -32020, -32021
 CALENDAR_TOOLS = (
     "list_events", "get_event", "list_calendars", "suggest_time", "create_event", "update_event",
     "delete_event", "respond_to_event", "search_events",
@@ -136,7 +148,6 @@ class FakeMcp:
         self.prompts: dict[str, dict[str, Any]] = {}  # request state -> the call it is bound to
         self.prompt_shape = "form"  # "form": a form elicitation; "url": a URL elicitation; "none": no prompt
         self.reads_ask: set[str] = set()  # these read tools ask for approval until one is saved
-        self.read_saved = False
         self.lost_answer: set[str] = set()  # these tools run, then their answer is lost (HTTP 503)
         self._ids = 0
         self.sse = False  # replies as an event stream
@@ -144,18 +155,33 @@ class FakeMcp:
         self.unauthorized = 0  # the next n calls answer 401
         self.throttled = 0  # the next n calls answer 429 with Retry-After
         self.not_agentic = False  # every call answers the 403 of an OAuth client that is not an agent's
-        self.forget_session = False  # the next call with a session answers 404 once
+        self.approval_enum = list(APPROVAL_ENUM)  # the values the approval form offers
+        self.saved_tools: set[str] = set()  # the tools an ALLOW_TOOL_ALWAYS answer saved
+        self.header_args: dict[str, dict[str, str]] = {}  # tool -> {argument: its `x-mcp-header` name}
+        self.mismatches: list[str] = []  # why each request was refused with -32020 (or a session's 400)
         self.page_size = {"search_threads": 50, "list_events": 250}
         self.replies: list[tuple[str, int]] = []  # (the tool or method, the reply's size in bytes)
         self.etag_tools: set[str] = set()  # these tools' input schemas name an `etag` argument
         self.padding = 0  # bytes of filler text added to each tools/call reply (a reply too large)
-        self.session_id = "session-1"
         self.now = datetime(2026, 10, 20, 11, 0, tzinfo=UTC)  # what `newer_than:` counts from
         # `after:<epoch seconds>`, which Google's reference does not document (it gives `after:YYYY/MM/DD`):
         # "epoch" filters by it, "nothing" matches no thread, "ignored" drops the word
         self.search_after = "epoch"
+        # > 0: a server that loops: search_threads ignores pageToken and pageSize, answers the query's first
+        # `ignores_paging` threads and the same nextPageToken every time
+        self.ignores_paging = 0
+        # the owner's server (diagnostics D1-D8, 0.1.15): paging is honoured but the pages are sparse, a few
+        # threads or none beside a nextPageToken (it filters after paging): page n holds SPARSE[n % 8] threads
+        self.sparse = False
         self.search_lag = 0.0  # seconds before a message is searchable (an index that lags)
         self.listing_view = ""  # the view the listing answers in, whatever was asked ("" = the asked one)
+        # each search_threads answer, in turn, carries the next of these as its `omittedContent` (Google's
+        # OmittedContentSummary: threads "omitted from this page due to security or DLP policy filters");
+        # None, or none left: no such field
+        self.omitted_content: list[Any] = []
+        # every listing holds back all its threads (DATA_PROTECTION_POLICY), on one page with no token: the
+        # owner's server while pisa's access did not work
+        self.withhold = False
 
     # --- the mailbox's helpers --------------------------------------------------------------------------
 
@@ -191,21 +217,24 @@ class FakeMcp:
         message = json.loads(request.content)
         method = message.get("method", "")
         self.rpc.append((host, method))
-        if method == "initialize":
-            info = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}}
-            return self._reply(message, info | {"serverInfo": {"name": host, "version": "1"}}, headers=True)
-        if request.headers.get("mcp-session-id") != self.session_id or self.forget_session:
-            self.forget_session = False
-            return httpx.Response(404, json={"error": {"code": -32001, "message": "Session not found"}})
+        if "mcp-session-id" in request.headers:  # a stateless server keeps no session
+            self.mismatches.append("session")
+            return httpx.Response(400, json={"jsonrpc": "2.0", "id": message.get("id"), "error": {
+                "code": -32600, "message": "Sessions are not supported"}})  # fmt: skip
+        if (wrong := self._header_mismatch(request, message)) is not None:
+            self.mismatches.append(wrong)
+            return httpx.Response(400, json={"jsonrpc": "2.0", "id": message.get("id"), "error": {
+                "code": HEADER_MISMATCH, "message": "Header mismatch"}})  # fmt: skip
         if "id" not in message:  # a notification
             return httpx.Response(202)
+        if method not in ("tools/list", "tools/call"):
+            return self._reply(message, error={"code": -32601, "message": "Method not found"})
         if self.throttled > 0:
             self.throttled -= 1
             return httpx.Response(429, headers={"Retry-After": "3"}, json={"error": {"message": "slow down"}})
         if method == "tools/list":
             return self._reply(message, {"tools": [
-                {"name": n, "inputSchema": {"type": "object", "properties": (
-                    {"etag": {"type": "string"}} if n in self.etag_tools else {})}}
+                {"name": n, "inputSchema": {"type": "object", "properties": self._properties(n)}}
                 for n in sorted(self.tools[host])]})  # fmt: skip
         assert method == "tools/call", method
         name, arguments = message["params"]["name"], message["params"].get("arguments") or {}
@@ -229,6 +258,11 @@ class FakeMcp:
         if asked == "url":
             return self._reply(message, error={"code": -32042, "message": "URL elicitation required",
                                                "data": {"elicitations": [{"mode": "url"}]}})  # fmt: skip
+        if isinstance(asked, dict) and "error" in asked:
+            return self._reply(message, error=asked["error"])
+        if isinstance(asked, dict) and asked.get("denied"):
+            return self._reply(message, {"content": [{"type": "text", "text": "The user denied this call."}],
+                                         "isError": True})  # fmt: skip
         if asked is not None:
             body = {"content": [{"type": "text", "text": "approval required"}], **asked}
             return self._reply(message, body)
@@ -255,47 +289,95 @@ class FakeMcp:
     ) -> httpx.Response:  # fmt: skip
         body: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
         body |= {"error": error} if error else {"result": result}
-        extra = {"Mcp-Session-Id": self.session_id} if headers else {}
         if self.sse:
             note = {"jsonrpc": "2.0", "method": "notifications/message", "params": {"level": "info"}}
             text = f"event: message\ndata: {json.dumps(note)}\n\nevent: message\ndata: {json.dumps(body)}\n\n"
-            return httpx.Response(200, text=text, headers={"content-type": "text/event-stream", **extra})
-        return httpx.Response(200, json=body, headers=extra)
+            return httpx.Response(200, text=text, headers={"content-type": "text/event-stream"})
+        return httpx.Response(200, json=body)
+
+    # --- the protocol's headers (MCP 2026-07-28) ----------------------------------------------------------
+
+    def _properties(self, tool: str) -> dict[str, Any]:
+        """A tool's input schema properties as listed: `etag` where switched on, and each argument that has
+        an `x-mcp-header`."""
+        props: dict[str, Any] = {"etag": {"type": "string"}} if tool in self.etag_tools else {}
+        for argument, header in self.header_args.get(tool, {}).items():
+            props[argument] = {"type": "string", "x-mcp-header": header}
+        return props
+
+    def _header_mismatch(self, request: httpx.Request, message: dict[str, Any]) -> str | None:
+        """Why the request's headers don't match its body (-32020), or None."""
+        headers = request.headers
+        raw_params = message.get("params")
+        params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
+        raw_meta = params.get("_meta")
+        meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
+        if headers.get("mcp-protocol-version") != PROTOCOL:
+            return "MCP-Protocol-Version"
+        if meta.get(META_VERSION) != headers.get("mcp-protocol-version"):
+            return "_meta protocolVersion"
+        if headers.get("mcp-method") != message.get("method"):
+            return "Mcp-Method"
+        if "text/event-stream" not in headers.get("accept", "") or "application/json" not in headers.get(
+            "accept", ""
+        ):
+            return "Accept"
+        if message.get("method") != "tools/call":
+            return None
+        name = params.get("name")
+        if _decoded(headers.get("mcp-name")) != name:
+            return "Mcp-Name"
+        raw_arguments = params.get("arguments")
+        arguments: dict[str, Any] = raw_arguments if isinstance(raw_arguments, dict) else {}
+        for argument, header in self.header_args.get(str(name), {}).items():
+            value = arguments.get(argument)
+            sent = headers.get(f"mcp-param-{header}")
+            if value is None:
+                if sent is not None:
+                    return f"Mcp-Param-{header}"
+            elif _decoded(sent) != (value if isinstance(value, str) else json.dumps(value)):
+                return f"Mcp-Param-{header}"
+        return None
 
     # --- Google's approval prompt -------------------------------------------------------------------------
 
     def _asks(self, name: str, arguments: dict[str, Any]) -> Any:
-        """None when the call goes through; the approval request (or "url") when Google holds it. A call
-        carrying the answer goes through only when its request state is the one issued for these exact
-        arguments, and the answer allows."""
-        gated = name == "send_message" or (name in self.reads_ask and not self.read_saved)
+        """None when the call goes through; the approval request (or "url", or an error) when Google holds
+        it. A call carrying the answer goes through only when its request state is the one issued for these
+        exact arguments and the answer allows; a denial or a dismissal ends in a tool error."""
+        gated = name == "send_message" or (name in self.reads_ask and name not in self.saved_tools)
         if not gated or self.prompt_shape == "none":
             return None
         if self.prompt_shape == "url":
             return "url"
         params = self._params
+        caps = (params.get("_meta") or {}).get("io.modelcontextprotocol/clientCapabilities") or {}
+        if not isinstance((caps.get("elicitation") or {}).get("form"), dict):
+            return {"error": {"code": MISSING_CAPABILITY, "message": "Missing required client capability"}}
         state = params.get("requestState")
         if state is not None:
             bound = self.prompts.pop(state, None)
             assert bound == {"name": name, "arguments": arguments}, "the answer must carry the same call"
-            response = next(iter((params.get("inputResponses") or {}).values()), {})
+            response = (params.get("inputResponses") or {}).get("approval_choice") or {}
             choice = (response.get("content") or {}).get("approval_choice")
-            if response.get("action") == "accept" and choice in ("allow_once", "allow_always"):
-                if choice == "allow_always" and name != "send_message":
-                    self.read_saved = True
-                return None
-            raise AssertionError("a declined prompt is never passed on as a call")  # pisa doesn't
+            if response.get("action") == "accept" and choice in self.approval_enum:
+                if choice.startswith("ALLOW_"):
+                    if choice == "ALLOW_TOOL_ALWAYS":
+                        self.saved_tools.add(name)
+                    return None
+            return {"denied": True}
         self._ids += 1
         state = f"state-{self._ids}"
         self.prompts[state] = {"name": name, "arguments": arguments}
         title, said = (SEND_TITLE, SEND_MESSAGE) if name == "send_message" else (
-            "Allow Pisa to read your mail?", "Pisa wants to **search** your Gmail.")  # fmt: skip
+            READ_TITLE, "Pisa wants to **search** your Gmail.")  # fmt: skip
         return {
             "resultType": "input_required",
-            "inputRequests": {"approval": {"method": "elicitation/create", "params": {
-                "mode": "form", "title": title, "message": said,
+            "inputRequests": {"approval_choice": {"method": "elicitation/create", "params": {
+                "mode": "form", "message": said,
                 "requestedSchema": {"type": "object", "properties": {"approval_choice": {
-                    "type": "string", "oneOf": CHOICES}}, "required": ["approval_choice"]},
+                    "type": "string", "title": title, "enum": list(self.approval_enum)}},
+                    "required": ["approval_choice"]},
             }}},
             "requestState": state,
         }  # fmt: skip
@@ -305,14 +387,28 @@ class FakeMcp:
     def tool_search_threads(self, args: dict[str, Any]) -> dict[str, Any]:
         """Google's listing: `threads[]` of `Thread` (id, messages[] in the view's fields; the default view
         THREAD_VIEW_MINIMAL gives each message's MINIMAL fields, THREAD_VIEW_IDS_ONLY the thread id alone,
-        THREAD_VIEW_SUMMARY the newest message and `messageCount`), `nextPageToken`, `resultCountEstimate`."""
+        THREAD_VIEW_SUMMARY the newest message and `messageCount`), `nextPageToken`, `resultCountEstimate`,
+        and `omittedContent` when `omitted_content` has one for this page."""
+        body = self._search_page(args)
+        if self.withhold:  # the owner's server before access worked: every thread held back, one page
+            held = int(body.get("resultCountEstimate") or len(body["threads"]))
+            return {"threads": [], "omittedContent": {"omittedReasonCounts": [
+                {"reason": "DATA_PROTECTION_POLICY", "omittedCount": held}]}}  # fmt: skip
+        omitted = self.omitted_content.pop(0) if self.omitted_content else None
+        if omitted is not None:
+            body["omittedContent"] = omitted
+        return body
+
+    def _search_page(self, args: dict[str, Any]) -> dict[str, Any]:
         query = str(args.get("query", ""))
         size = min(int(args.get("pageSize") or 20), self.page_size["search_threads"])
         now = self.now.timestamp()
-        horizon = 0.0
+        horizon, ceiling = 0.0, float("inf")
         for word in query.split():
             if word.startswith("newer_than:") and word.endswith("d"):
                 horizon = now - int(word[len("newer_than:") : -1]) * 86400
+            if word.startswith("older_than:") and word.endswith("d"):
+                ceiling = now - int(word[len("older_than:") : -1]) * 86400
             if word.startswith("after:"):
                 if self.search_after == "nothing":
                     horizon = float("inf")
@@ -323,15 +419,31 @@ class FakeMcp:
             for t, ms in self.threads.items()
         }
         hits = sorted(((max(m["_epoch"] for m in ms), t) for t, ms in searchable.items() if ms), reverse=True)
-        ids = [t for epoch, t in hits if epoch >= horizon and self._visible(searchable[t], query)]
-        start = int(args.get("pageToken") or 0)
+        # a thread matches when one of its messages does (`older_than:` the reference's own operator)
+        ids = [
+            t for _, t in hits
+            if any(horizon <= m["_epoch"] < ceiling for m in searchable[t])
+            and self._visible(searchable[t], query)
+        ]  # fmt: skip
+        start = 0 if self.ignores_paging else int(args.get("pageToken") or 0)
+        if self.ignores_paging:
+            size = self.ignores_paging
+        elif self.sparse:  # the token is the page's number; its threads follow the earlier pages'
+            number = int(args.get("pageToken") or 0)
+            start, size = sum(SPARSE[n % len(SPARSE)] for n in range(number)), SPARSE[number % len(SPARSE)]
+            page = ids[start : start + size]
+            view = self.listing_view or str(args.get("view") or "THREAD_VIEW_MINIMAL")
+            sparse: dict[str, Any] = {"threads": [self._listed(t, searchable[t], view) for t in page]}
+            if start + size < len(ids):
+                sparse["nextPageToken"] = str(number + 1)
+            return sparse
         page = ids[start : start + size]
         view = self.listing_view or str(args.get("view") or "THREAD_VIEW_MINIMAL")
         body: dict[str, Any] = {
             "threads": [self._listed(t, searchable[t], view) for t in page],
             "resultCountEstimate": len(ids),
         }
-        if start + size < len(ids):
+        if start + size < len(ids) or self.ignores_paging:
             body["nextPageToken"] = str(start + size)
         return body
 
@@ -631,6 +743,13 @@ class FakeMcp:
             event["status"] = "cancelled"
             self.touch(event)
         return {}
+
+
+def _decoded(value: str | None) -> str | None:
+    """A header's value, its `=?base64?...?=` sentinel decoded."""
+    if value is not None and value.startswith("=?base64?") and value.endswith("?="):
+        return base64.b64decode(value[len("=?base64?") : -2]).decode()
+    return value
 
 
 class _NotFound(Exception):

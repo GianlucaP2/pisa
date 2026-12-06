@@ -61,7 +61,7 @@ def test_a_draft_s_attachment_reaches_google_as_its_content_and_the_sent_mail_st
                 sent = await drafts.send(draft_id)
             except ApprovalRequired as held:  # Google asks the person; their answer, passed on
                 assert held.prompt is not None
-                sent = await drafts.answer(PersonAnswer(held.prompt, "allow_once"))
+                sent = await drafts.answer(PersonAnswer(held.prompt, "ALLOW_ONCE"))
             await sync_gmail(pool, google, now=T0)
             return sent
 

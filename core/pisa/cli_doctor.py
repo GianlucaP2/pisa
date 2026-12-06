@@ -60,27 +60,86 @@ def _safe(text: str, key: str) -> str:
     return redact(text, key)[:400]
 
 
-def gmail_stalled_finding(settings: Settings) -> str | None:
-    """`gmail_sync_stalled`, said in the server's language, when the watchdog's state is set and no mail has
-    been stored since (read live, so it never shows stale); None otherwise, and when the database does not
-    answer (the doctor is offline first: it says nothing it cannot read)."""
+def gmail_catchup_note(settings: Settings) -> str | None:
+    """The information line of the one-time catch-up past a withheld period, when some of its windows hit
+    the thread cap (`guide.CATCHUP_CAPPED_WORDS`), for `guide.CATCHUP_NOTE_DAYS` after it ran; else None.
+    Never a finding: it says what already happened. None over REST and when the database does not answer."""
+    from datetime import UTC, datetime, timedelta
+
     import psycopg
 
-    from pisa.services.gmail_watchdog import stalled_now
+    from pisa.connectors.google.gmail_mcp import THREADS_MAX
+    from pisa.domain import locale
+    from pisa.services.google_sync import ACCESS_CATCHUP_KEY
 
     if settings.google_transport != "mcp":
         return None
     try:
         with psycopg.connect(settings.database_url, connect_timeout=3, autocommit=True) as conn:
-            state = stalled_now(conn)
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = %s", (ACCESS_CATCHUP_KEY,)
+            ).fetchone()
     except psycopg.Error:
         return None
-    if state is None:
+    done = row[0] if row is not None else None
+    if not isinstance(done, dict) or not done.get("done") or int(done.get("capped") or 0) <= 0:
         return None
-    values = {"hours": state["hours"], "count": state["unheld_threads"]}
-    return f"{guide.doctor_text('gmail_sync_stalled', settings.language, **values)} " + guide.doctor_text(
-        "gmail_sync_stalled_hint", settings.language
+    try:
+        at = datetime.fromisoformat(str(done.get("at")))
+    except ValueError:
+        return None
+    if datetime.now(UTC) - at > timedelta(days=guide.CATCHUP_NOTE_DAYS):
+        return None
+    return locale.pick(guide.CATCHUP_CAPPED_WORDS, settings.language).format(
+        days=int(done.get("days") or 0),
+        capped=int(done["capped"]),
+        windows=int(done.get("windows") or 0),
+        max=THREADS_MAX,
     )
+
+
+def gmail_stalled_findings(settings: Settings) -> list[str]:
+    """The doctor's `gmail_sync_stalled` lines, in the server's language, while the watchdog's state is set
+    (read live, so it never shows stale): for `withheld`, one line per reason code Gmail held threads back
+    for (`guide.OMITTED_WORDS`, code and count); for `approval_waiting` `guide.APPROVAL_WAITING_WORDS`, then
+    the withheld lines; for the other causes their words and the hint, then the
+    withheld lines when the last whole listing left threads out too. None over REST, and when the database
+    does not answer (the doctor is offline first: it says nothing it cannot read)."""
+    import psycopg
+
+    from pisa.domain import locale
+    from pisa.services.gmail_watchdog import stalled_now
+
+    if settings.google_transport != "mcp":
+        return []
+    try:
+        with psycopg.connect(settings.database_url, connect_timeout=3, autocommit=True) as conn:
+            state = stalled_now(conn)
+    except psycopg.Error:
+        return []
+    if state is None:
+        return []
+    words = locale.pick(guide.OMITTED_WORDS, settings.language)
+    counts: dict[str, int] = state.get("omitted") or {}
+    withheld = [f"{words.get(code, words['OTHER'])} ({code}: {n})" for code, n in sorted(counts.items())]
+    cause = state.get("cause")
+    if cause == "withheld":  # Gmail's own reasons say it: the hint (it reads it later) would not hold
+        return withheld
+    if cause == "approval_waiting":  # a Google question waits in the app: answering it is the way on
+        return [locale.pick(guide.APPROVAL_WAITING_WORDS, settings.language), *withheld]
+    if cause == "short":  # each cause in its own words; the hint is the same
+        said = guide.doctor_text(
+            "gmail_sync_stalled_short", settings.language, n=int(state.get("checks") or 0)
+        )
+    elif cause == "baseline":
+        said = guide.doctor_text(
+            "gmail_sync_stalled_baseline", settings.language,
+            week=int(state.get("week") or 0), expected=int(state.get("expected") or 0),
+        )  # fmt: skip
+    else:
+        values = {"hours": state["hours"], "count": state["unheld_threads"]}
+        said = guide.doctor_text("gmail_sync_stalled", settings.language, **values)
+    return [f"{said} " + guide.doctor_text("gmail_sync_stalled_hint", settings.language), *withheld]
 
 
 def app_id_findings(settings: Settings) -> list[str]:

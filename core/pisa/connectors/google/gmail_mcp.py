@@ -21,8 +21,11 @@ The server has no change feed, no attachment download and no time of day on a me
   Each listed thread has a fingerprint of what its listing said (its messages' ids, else its other fields),
   kept by the sync (`seen`); a thread is read when its fingerprint changed, unless every message it lists is
   held already. It returns the messages Pisa does not hold (`known`). The cursor moves to now only when the
-  whole listing was checked: a listing cut at `SEARCH_PAGES_MAX` pages or more threads to read than
-  `POLL_READS_MAX` keep it (and the unread threads' fingerprints) where it was, and a failed read fails the
+  whole listing was checked, one that ended on a page with no `nextPageToken`. A page may hold few threads
+  or none beside its token (the owner's server filters after paging): that is no end. A listing that met a
+  token it had followed already (the server loops: `gmail_listing_repeat`) or spent `PAGE_BUDGET` pages
+  (`gmail_listing_budget`) or `THREADS_MAX` threads is short; it, or more threads to read than
+  `POLL_READS_MAX`, keep it (and the unread threads' fingerprints) where it was, and a failed read fails the
   poll. A listing of ids only (no message in it) cannot show a new message in a thread already seen: the
   thread is read again only when it leaves the listing and comes back. Once after the upgrade from the
   `after:` poll (`catchup`, the sync's marker), a poll lists `CATCHUP_DAYS`, over as many polls as its
@@ -40,7 +43,14 @@ The server has no change feed, no attachment download and no time of day on a me
 - an attachment's bytes are never fetched here (`attachment` is None): `fetch_attachment` is the one fetch,
   of the one message a task points at, in the RAW format, at most `raw_max_bytes`; the PDFs' names and ids
   are read from the message's metadata and stored;
-- a mail deleted or relabelled in Gmail is seen once a day (`window_threads`, `thread_labels`).
+- a mail deleted or relabelled in Gmail is seen once a day (`window_threads`, `thread_labels`);
+- once Gmail's access works again after a withheld period, the sync reaches back once (`reach_back`): day
+  windows of `REACH_WINDOW_DAYS` (`newer_than:Nd older_than:Md`, the reference's operators), each its own
+  listing within `PAGE_BUDGET` and `THREADS_MAX`, over at most `REACH_BACK_DAYS_MAX` days; a window cut
+  short is counted (`capped` when it hit `THREADS_MAX`);
+- a page may say it left threads out (`omittedContent`: "omitted from this page due to security or DLP
+  policy filters", never to be fetched): a listing sums them per reason code (`omitted_counts`; a code
+  not in `OMISSION_REASONS` is `OTHER`), counts only; the sync keeps a whole listing's (`OMITTED_KEY`).
 """
 
 import asyncio
@@ -71,17 +81,29 @@ OVERLAP = timedelta(
 )  # the poll looks back this far: no change feed, so a late arrival is not missed
 EXPIRES_AFTER = timedelta(days=7)  # a cursor older than this resynchronises from scratch
 PAGE_SIZE = 50  # search_threads' maximum
-SEARCH_PAGES_MAX = 6  # a listing of the 7 days stops here (300 threads)
+# pages a listing follows (10 units each); past it, it is short. Set from the owner's diagnostic: a week's
+# listing ended in 7 pages
+PAGE_BUDGET = 12
+THREADS_MAX = 300  # threads a listing keeps; past it, it is short
 POLL_DAYS = 2  # a poll lists at least these days (`newer_than:`): a message listed late is still listed
 CATCHUP_DAYS = 7  # a catch-up poll lists the week (`catchup`): what an earlier poll may have lost
+REACH_BACK_DAYS_MAX = 14  # the one-time catch-up after a withheld period reaches back at most this far
+REACH_WINDOW_DAYS = 2  # its day windows: each its own listing (14 days of ~38 mails a day pass THREADS_MAX)
 POLL_READS_MAX = 60  # threads a poll reads; the rest, and the cursor, wait for the next poll
-SEEN_MAX = 2 * SEARCH_PAGES_MAX * PAGE_SIZE  # fingerprints kept past a listing cut short
+SEEN_MAX = 2 * THREADS_MAX  # fingerprints kept past a listing cut short
 _READ_PER_SECOND = 2.0  # get_thread costs 110 of the user's 15,000 units a minute: at most 136 reads a minute
 _CONCURRENCY = 2
 _NOT_MAIL = {"DRAFT", "CHAT"}
 RAW_MAX_BYTES = (
     10 * 1024 * 1024
 )  # the one message a task points at, as RFC 822 bytes (PISA_GOOGLE_RAW_MAX_MB)
+# search_threads' `omittedContent.omittedReasonCounts[].reason` (Google's OmissionReason); any other code
+# counts as OTHER
+OMISSION_REASONS = frozenset({
+    "OMISSION_REASON_UNSPECIFIED", "SPAM", "CONFIDENTIAL", "ENCRYPTED", "SUSPICIOUS_SENDER",
+    "SUSPICIOUS_CONTENT", "PROMPT_INJECTION_SUSPECTED", "DATA_PROTECTION_POLICY",
+})  # fmt: skip
+OMITTED_OTHER = "OTHER"
 TOO_LARGE = "This mail is larger than Pisa fetches from Gmail ({mb} MB): open it in Gmail."
 
 
@@ -96,6 +118,25 @@ def _cursor_time(cursor: str) -> datetime | None:
         return datetime.fromtimestamp(int(cursor[len(CURSOR_PREFIX) :]), tz=UTC)
     except (ValueError, OverflowError, OSError):
         return None
+
+
+def omitted_counts(body: Any) -> dict[str, int]:
+    """The threads a search_threads page says it left out, per reason code (`omittedContent`: an
+    OmittedContentSummary, `omittedReasonCounts[]` of {reason, omittedCount}). A code not in
+    `OMISSION_REASONS` counts as `OTHER`; an entry without a string reason and a positive integer count is
+    ignored. Codes and integers only: nothing else of the reply is kept."""
+    summary = body.get("omittedContent") if isinstance(body, dict) else None
+    entries = summary.get("omittedReasonCounts") if isinstance(summary, dict) else None
+    counts: dict[str, int] = {}
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        reason, count = entry.get("reason"), entry.get("omittedCount")
+        if not isinstance(reason, str) or type(count) is not int or count <= 0:
+            continue
+        code = reason if reason in OMISSION_REASONS else OMITTED_OTHER
+        counts[code] = counts.get(code, 0) + count
+    return counts
 
 
 def _text(value: Any) -> str:
@@ -235,6 +276,10 @@ class McpGmailSource:
     seen: dict[str, str]  # thread id -> its last checked listing's fingerprint (`changes_since`)
     catchup: bool  # the poll lists `CATCHUP_DAYS`, not `POLL_DAYS` (set by the sync, once after the upgrade)
     checked: bool  # the last `changes_since` checked its whole listing (its cursor is now)
+    short: bool  # the last `changes_since`'s listing was short: a page was left (the sync counts these)
+    repeated: bool  # the last listing met a token it had followed already (the server loops)
+    omitted: dict[str, int]  # the last `changes_since`'s listing: threads its pages left out, per reason code
+    listed_at: datetime | None  # when the last `changes_since` listed
 
     def __init__(
         self,
@@ -255,6 +300,10 @@ class McpGmailSource:
         self.seen = {}
         self.catchup = False
         self.checked = False
+        self.short = False
+        self.repeated = False
+        self.omitted = {}
+        self.listed_at = None
 
     # --- the MailSource port ------------------------------------------------------------------------------
 
@@ -283,7 +332,11 @@ class McpGmailSource:
         if since is None or now - since > EXPIRES_AFTER:
             raise HistoryExpired(history_point)
         days = max(CATCHUP_DAYS if self.catchup else POLL_DAYS, (now - since + OVERLAP).days + 2)
-        entries, complete = await self._list(f"newer_than:{days}d -in:trash -in:drafts -in:chats")
+        entries, complete, omitted = await self._list(f"newer_than:{days}d -in:trash -in:drafts -in:chats")
+        short = not complete
+        self.omitted, self.listed_at = omitted, now
+        if omitted:
+            _log.info("gmail_listing_omitted", **{code.lower(): n for code, n in omitted.items()})
         seen = dict(self.seen)
         new: list[tuple[str, str]] = []  # threads with no message Pisa holds, read first
         changed: list[tuple[str, str]] = []
@@ -311,14 +364,50 @@ class McpGmailSource:
             seen = {t: m for t, m in seen.items() if t in listed}
         self.seen = seen
         self.checked = complete
+        self.short = short
         if self.catchup:
             _log.info(
                 "gmail_catchup", listed=len(entries), due=len(due), read=len(reading), added=len(added),
-                done=complete,
+                short=int(short), done=complete,
             )  # fmt: skip
         elif not complete:
-            _log.info("gmail_poll_partial", listed=len(entries), due=len(due), read=len(reading))
+            _log.info(
+                "gmail_poll_partial", listed=len(entries), due=len(due), read=len(reading), short=int(short)
+            )
         return MailChanges(history_id=cursor_at(now) if complete else history_point, added=tuple(added))
+
+    async def reach_back(
+        self, days: int, known: frozenset[str] = frozenset()
+    ) -> tuple[list[MailMessage], dict[str, int]]:
+        """The messages pisa lacks of the last `days` days (at most `REACH_BACK_DAYS_MAX`), listed in day
+        windows of `REACH_WINDOW_DAYS`, newest first, each its own listing; every thread a window lists with
+        a message pisa lacks is read. Returns them and the counts: `days`, `windows`, `listed` (threads),
+        `short` (windows cut short), `capped` (windows that hit `THREADS_MAX`), `added`."""
+        days = max(1, min(days, REACH_BACK_DAYS_MAX))
+        now = self._clock()
+        oldest = (now - timedelta(days=days)).astimezone(self._zone).date() - timedelta(days=1)
+        held = set(known)
+        added: list[MailMessage] = []
+        counts = {"days": days, "windows": 0, "listed": 0, "short": 0, "capped": 0}
+        for start in range(0, days, REACH_WINDOW_DAYS):
+            end = min(start + REACH_WINDOW_DAYS, days)
+            older = f" older_than:{start}d" if start else ""
+            limit = THREADS_MAX
+            entries, complete, _ = await self._list(
+                f"newer_than:{end}d{older} -in:trash -in:drafts -in:chats", limit
+            )
+            counts["windows"] += 1
+            counts["listed"] += len(entries)
+            counts["short"] += int(not complete)
+            counts["capped"] += int(len(entries) >= limit)  # it hit the cap: threads past it were not read
+            due = [str(e["id"]) for e in entries if not (ids := listed_ids(e)) or not ids <= held]
+            for message in await self._read_threads(due):  # a failed read fails it: it runs again
+                if message.id not in held and message.sent_at.astimezone(self._zone).date() >= oldest:
+                    added.append(message)
+                    held.add(message.id)
+        counts["added"] = len(added)
+        _log.info("gmail_reach_back", **counts)
+        return added, counts
 
     async def thread(self, thread_id: str, *, skip: frozenset[str], limit: int) -> ThreadFetch:
         messages = await self._read_thread(thread_id)
@@ -382,7 +471,7 @@ class McpGmailSource:
         """Every thread id of the last `days` days. Raises when the listing is cut short, so a partial one
         is never taken for what is left."""
         listed = await self._search(
-            f"newer_than:{days}d -in:trash -in:drafts -in:chats", SEARCH_PAGES_MAX * PAGE_SIZE, complete=True
+            f"newer_than:{days}d -in:trash -in:drafts -in:chats", THREADS_MAX, complete=True
         )
         return listed
 
@@ -398,30 +487,47 @@ class McpGmailSource:
     # --- reads --------------------------------------------------------------------------------------------
 
     async def _search(self, query: str, limit: int, *, complete: bool = False) -> list[str]:
-        entries, whole = await self._list(query, limit)
-        if complete and not whole:  # a page left: the listing is not all there is
+        entries, whole, _ = await self._list(query, limit)
+        if complete and not whole:  # it did not end on its last page: the listing is not all there is
             raise ConnectorError("Gmail listed more threads than Pisa reads in one pass.")
         return [str(e["id"]) for e in entries]
 
     async def _list(
-        self, query: str, limit: int = SEARCH_PAGES_MAX * PAGE_SIZE
-    ) -> tuple[list[dict[str, Any]], bool]:
-        """The threads the query lists (each its listing entry), newest first, and whether that is all of
-        them (False: `SEARCH_PAGES_MAX` pages, or `limit` threads, left a next page)."""
+        self, query: str, limit: int = THREADS_MAX
+    ) -> tuple[list[dict[str, Any]], bool, dict[str, int]]:
+        """The threads the query lists (each its listing entry), newest first, whether that is all of them,
+        and the threads its pages left out per reason code (`omitted_counts`, summed over the pages read).
+        All of them: True only when the last page had no `nextPageToken`. A page with few threads or none
+        beside its token is followed (a server may filter after paging). Short (False): a token followed
+        already came back (the server loops: `repeated`), or `PAGE_BUDGET` pages or `limit` threads left
+        one."""
         found: dict[str, dict[str, Any]] = {}
+        omitted: dict[str, int] = {}
         page: str | None = None
-        for _ in range(SEARCH_PAGES_MAX):
+        followed: set[str] = set()
+        self.repeated = False
+        for pages in range(1, PAGE_BUDGET + 1):
             arguments: dict[str, Any] = {"query": query, "pageSize": PAGE_SIZE, "includeTrash": False}
             if page:
                 arguments["pageToken"] = page
+                followed.add(page)
             body = await self._client.call("search_threads", arguments)
             for thread in body.get("threads") or []:
                 if isinstance(thread, dict) and thread.get("id"):
                     found.setdefault(str(thread["id"]), thread)
-            page = body.get("nextPageToken") or None
-            if not page or len(found) >= limit:
-                break
-        return list(found.values())[:limit], not page
+            for code, count in omitted_counts(body).items():
+                omitted[code] = omitted.get(code, 0) + count
+            page = str(body.get("nextPageToken") or "") or None
+            if page is None:
+                return list(found.values())[:limit], True, omitted
+            if page in followed:  # the server loops: following it brings nothing more
+                _log.info("gmail_listing_repeat", pages=pages, listed=len(found))
+                self.repeated = True
+                return list(found.values())[:limit], False, omitted
+            if len(found) >= limit:
+                return list(found.values())[:limit], False, omitted
+        _log.info("gmail_listing_budget", pages=PAGE_BUDGET, listed=len(found))
+        return list(found.values())[:limit], False, omitted
 
     async def _read_threads(self, thread_ids: list[str]) -> list[MailMessage]:
         gate = asyncio.Semaphore(_CONCURRENCY)

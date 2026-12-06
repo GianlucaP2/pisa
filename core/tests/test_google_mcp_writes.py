@@ -133,7 +133,7 @@ def test_the_user_approves_googles_prompt_and_the_email_is_sent_once(client, db,
     (draft_id,) = fake.drafts
     assert fake.sent == [draft_id]  # sent once
     assert [next(iter(a.values())) for a in fake.answers] == [
-        {"action": "accept", "content": {"approval_choice": "allow_once"}}
+        {"action": "accept", "content": {"approval_choice": "ALLOW_ONCE"}}
     ]  # the person's one answer, "allow once" (never Google's "always" for a send)
     assert db.execute("SELECT sent_at IS NOT NULL FROM email_drafts").fetchone() == (True,)
     assert {h for h in fake.hosts} <= {GMAIL_HOST, CALENDAR_HOST, "oauth2.googleapis.com"}  # MCP only
@@ -659,7 +659,9 @@ def test_a_background_read_that_asks_pauses_the_sync_until_the_user_answers(db, 
     assert out["waiting"][0]["title"] == "Allow Pisa to read your mail?"
     assert out["waiting"][0]["choices"] == ["once", "saved", "no"]
     assert out["answer"]["status"] == "allowed" and out["third"] is None  # syncing goes on
-    assert [next(iter(a.values()))["content"] for a in fake.answers] == [{"approval_choice": "allow_always"}]
+    assert [next(iter(a.values()))["content"] for a in fake.answers] == [
+        {"approval_choice": "ALLOW_TOOL_ALWAYS"}
+    ]
     assert len([n for n in notices(db) if n == gp.NOTICE_PAUSED["it-IT"].format(name="Gmail")]) == 1  # once
     granted, expires, paused = db.execute(
         "SELECT granted_at, expires_at, paused_at FROM google_saved_approvals WHERE product = 'gmail'"
@@ -668,9 +670,11 @@ def test_a_background_read_that_asks_pauses_the_sync_until_the_user_answers(db, 
     assert db.execute("SELECT status, message FROM connector_accounts").fetchone() == ("connected", None)
 
 
-def test_a_saved_approval_is_reminded_before_it_ends_and_its_end_pauses_the_sync(
+def test_a_saved_calendar_approval_gets_no_recheck_and_its_end_pauses_the_sync(
     db, secrets_key, clock
 ) -> None:  # type: ignore[no-untyped-def]
+    """A Calendar read can't be saved any more (`mcp.SAVED_TOOLS`): one saved earlier gets no re-check, and
+    its end pauses the sync as before."""
     fake = FakeMcp()
     granted = T0 - timedelta(days=84)
     db.execute(
@@ -683,9 +687,8 @@ def test_a_saved_approval_is_reminded_before_it_ends_and_its_end_pauses_the_sync
         async with mcp_env(db, secrets_key, fake, clock) as (google, _):
             return await google.prompts.tick()
 
-    assert run_async(lambda: go(T0 - timedelta(days=2))) == 0  # 8 days before: nothing yet
-    assert run_async(lambda: go(T0)) == 1 and run_async(lambda: go(T0 + timedelta(hours=1))) == 0  # once
-    assert notices(db) == [gp.NOTICE_REMIND["it-IT"].format(name="Google Calendar", day="26 ott")]
+    assert run_async(lambda: go(T0)) == 0 and notices(db) == []  # no re-check, no reminder
+    assert db.execute("SELECT count(*) FROM google_prompts").fetchone() == (0,)
     assert run_async(lambda: go(granted + timedelta(days=90, minutes=1))) == 1  # it ended
     assert notices(db)[-1] == gp.NOTICE_PAUSED["it-IT"].format(name="Google Calendar")
     assert db.execute("SELECT status, message FROM connector_accounts").fetchone() == (
@@ -702,7 +705,7 @@ def test_a_saved_approval_is_reminded_before_it_ends_and_its_end_pauses_the_sync
         gp.PAUSED.format(name="Google Calendar"),
     )
     assert db.execute("SELECT count(*) FROM google_prompts WHERE answered_at IS NULL").fetchone() == (1,)
-    assert len(notices(db)) == 2  # no second notice for the same pause
+    assert len(notices(db)) == 1  # no second notice for the same pause
 
 
 # --- attachments --------------------------------------------------------------------------------------
@@ -775,14 +778,14 @@ def test_only_the_persons_answer_reaches_google() -> None:
 
 def _waiting(db: psycopg.Connection, fake: FakeMcp, tool: str, product: str = "gmail") -> str:
     """One of Google's prompts waiting for the user, as a background read (or a write) met it."""
-    from tests.mcp_fake import CHOICES
+    from tests.mcp_fake import APPROVAL_ENUM
 
     prompt_id = uuid.uuid4()
     arguments = {"query": "after:1"} if tool == "search_threads" else {"draftId": "d-1"}
     fake.prompts["state-w"] = {"name": tool, "arguments": arguments}
-    data = {"tool": tool, "arguments": arguments, "key": "approval", "request_state": "state-w",
+    data = {"tool": tool, "arguments": arguments, "key": "approval_choice", "request_state": "state-w",
             "title": "Allow Pisa?", "message": "", "field": "approval_choice",
-            "choices": [[c["const"], c["title"]] for c in CHOICES]}  # fmt: skip
+            "choices": [[v, v] for v in APPROVAL_ENUM]}  # fmt: skip
     db.execute(
         "INSERT INTO google_prompts (id, product, prompt, created_at) VALUES (%s, %s, %s, now())",
         (prompt_id, product, Jsonb(data)),
@@ -812,7 +815,9 @@ def test_saving_google_s_approval_is_signed_always_and_never_from_the_watch(clie
     signed = device_headers(client, auth, private, "google_saved_approval", target)
     allowed = client.post(route, headers=signed, json={"choice": "saved"})
     assert allowed.status_code == 200 and allowed.json()["status"] == "allowed", allowed.text
-    assert [next(iter(a.values()))["content"] for a in fake.answers] == [{"approval_choice": "allow_always"}]
+    assert [next(iter(a.values()))["content"] for a in fake.answers] == [
+        {"approval_choice": "ALLOW_TOOL_ALWAYS"}
+    ]
     assert db.execute("SELECT tool FROM google_saved_approvals WHERE product = 'gmail'").fetchone() == (
         "search_threads",
     )
@@ -835,7 +840,7 @@ def test_a_write_s_prompt_is_never_saved_nor_relayed_as_saved(client, db, fake, 
     assert data is not None
     mcp = client.app.state.runtime.google._mcp_client("Gmail")
     with pytest.raises(ConnectorError):  # the one place an answer reaches Google refuses it too
-        client.portal.call(mcp.relay, PersonAnswer(GooglePrompt.from_json(data[0]), "allow_always"))
+        client.portal.call(mcp.relay, PersonAnswer(GooglePrompt.from_json(data[0]), "ALLOW_TOOL_ALWAYS"))
     assert not fake.answers and not fake.sent
 
 

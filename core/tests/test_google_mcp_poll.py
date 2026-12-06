@@ -114,7 +114,7 @@ def test_the_cursor_waits_when_the_listing_could_not_be_checked_whole(  # type: 
     start = box.cursor()
     assert start == cursor_at(T0)
     # a listing longer than the poll pages through: the threads past it are unchecked
-    monkeypatch.setattr(gmail_mcp, "SEARCH_PAGES_MAX", 1)
+    monkeypatch.setattr(gmail_mcp, "PAGE_BUDGET", 1)
     box.fake.page_size["search_threads"] = 2
     new_mail(box, 5)
     box.poll()
@@ -183,7 +183,7 @@ def test_a_steady_poll_is_one_search_page_and_no_read_and_the_day_fits(db, secre
     box.fake.calls.clear()
     box.reconcile()
     reconcile_cost = sum(COSTS.get(t, 1) for _, t, _ in box.fake.calls)
-    day = POLLS_A_DAY * 2 * poll_cost + gmail_mcp.SEARCH_PAGES_MAX * COSTS["search_threads"] + reconcile_cost
+    day = POLLS_A_DAY * 2 * poll_cost + gmail_mcp.PAGE_BUDGET * COSTS["search_threads"] + reconcile_cost
     assert poll_cost == COSTS["search_threads"]
     assert day + 500 <= DAILY_REQUESTS * READ_SHARE  # 500 thread reads of new mail a day still fit
 

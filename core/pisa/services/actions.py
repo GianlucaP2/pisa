@@ -855,8 +855,7 @@ class ActionsService:
             )  # fmt: skip
         except PisaError as err:
             if err.code == "signature_kind_required":  # SG-5: this device's keys are below the policy's
-                await self._approvals.sign_now(str(row["id"]))
-                return rules.word(lang, "face_id")
+                return rules.word(lang, "face_id")  # the refusal opened the card's signing sheet
             return err.message
         sentence = outcome_sentence(view["status"], view["result"], row["lang"]) or ""
         if view["status"] == "done" and view["verified"] != "not_verified":  # read back

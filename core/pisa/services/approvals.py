@@ -918,6 +918,8 @@ class ApprovalsService:
                 _log.info(
                     "approval_refused", approval_id=approval_id, why="device below policy", required=required
                 )
+                # the card's device opens its signing sheet now (as `sign_now`), then the 403 as before
+                await self._state(key, row["device_id"], "signature_needed", "server", required=required)
                 raise signing_policy.kind_required(required)
             else:
                 status = "approved" if decision == "approve" else "rejected"

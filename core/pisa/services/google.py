@@ -39,7 +39,7 @@ from pisa.domain.owner import Owner
 from pisa.infra import locks
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
-from pisa.services.google_prompts import GooglePrompts
+from pisa.services.google_prompts import STOPPED_KEY, GooglePrompts
 from pisa.services.intake_purge import purge_derived
 from pisa.services.people import forget_google
 
@@ -558,6 +558,8 @@ class GoogleService:
                 "SET value = EXCLUDED.value, updated_at = now()",
                 (TRANSPORT_KEY, Jsonb(self.transport)),
             )  # the grant is this transport's
+            # connected again: the background reads a "no" to pisa's re-check stopped go on
+            await conn.execute("DELETE FROM app_settings WHERE key = %s", (STOPPED_KEY,))
         _log.info("google_connected")
         if self.on_connected is not None:
             self.on_connected()

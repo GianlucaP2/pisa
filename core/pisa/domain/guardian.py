@@ -163,7 +163,7 @@ PATHS: dict[str, Path] = dict(
         _p("approval.request", "approval", "pisa", "nice", "services/approvals.py (Pisa's proposal)"),
         _p("approval.lapsing", "approval", "pisa", "nice", "services/approvals.py"),
         _p("approval.outcome", "info", "his_words", "nice", "services/approvals.py"),
-        # Google over MCP: a send's draft handed to Gmail, a saved approval's reminder, a paused sync
+        # Google over MCP: a send's draft handed to Gmail, a paused sync
         _p(
             "google.draft_handoff",
             "info",
@@ -171,7 +171,6 @@ PATHS: dict[str, Path] = dict(
             "nice",
             "services/actions.py (Google's prompt closed)",
         ),
-        _p("google.approval_reminder", "info", "pisa", "clock", "services/google_prompts.py"),
         _p("google.paused", "alert", "pisa", "nice", "services/google_prompts.py"),
         # contract 2.8: a change of the signing policy or of a device's keys, told to every device
         _p("signing.notice", "alert", "pisa", "nice", "services/signing_policy.py"),

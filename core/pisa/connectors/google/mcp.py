@@ -1,23 +1,32 @@
-"""A client for Google's Workspace MCP servers (Streamable HTTP, JSON-RPC 2.0): `initialize`, `tools/list`,
-`tools/call`, with the bearer token, one retry with a fresh token on 401, waits on the rate limits, the daily
-request count, and the same named `ConnectorError`s as the REST client.
+"""A client for Google's Workspace MCP servers (MCP 2026-07-28, Streamable HTTP, JSON-RPC 2.0, stateless):
+`tools/list`, `tools/call`, with the bearer token, one retry with a fresh token on 401, waits on the rate
+limits, the daily request count, and the same named `ConnectorError`s as the REST client.
 
-The replies come as one JSON body or as a server-sent event stream; the session id the server gives at
-`initialize` is carried on every call, and a session the server forgot (404) is opened again once.
-A tool the server does not offer is a named error, never an empty result.
+**Stateless** (D-122: no compatibility path for the older protocol): no `initialize`, no session id. Every
+POST carries `MCP-Protocol-Version: 2026-07-28` (equal to the body's `_meta` protocol version), `Mcp-Method`
+(the body's method), for `tools/call` `Mcp-Name` (the tool), and `Mcp-Param-{X}` for each argument whose
+input schema property has `x-mcp-header: X` (read from `tools/list`); a value that is not header-safe goes
+as `=?base64?...?=` (`header_value`). Every request's `params._meta` names the protocol version, pisa
+(`clientInfo`) and its one capability, form elicitation. A header the server refuses is HTTP 400 with
+-32020 (HeaderMismatch); a missing capability -32021: both are failed calls, never a reconnect.
+The replies come as one JSON body or as a server-sent event stream. A tool the server does not offer is a
+named error, never an empty result.
 
-**Google's approval prompt** (MCP form elicitation; Google's guide: the server answers a call that needs the
-user's confirmation with an approval request, and the client calls again with the person's answer and the
-request's `requestState`). UNVERIFIED against the server (no test account yet): the shape read here is the
-multi-round-trip one, a result with `inputRequests` (an `elicitation/create` form whose one field is the
-choice, `approval_choice`) and `requestState`, answered by the same `tools/call` with `inputResponses` and
-`requestState`. Any call can meet one; it raises `ApprovalRequired`. **Pisa never answers it by itself**: only
-`relay` sends an answer, and only the person's (the caller passes their tap). A prompt of another shape (a URL
-elicitation, a server request inside the event stream, which can't be held open while the person decides) is
-`ApprovalRequired` with no prompt: never answered, the caller falls back.
+**Google's approval prompt** (as the owner's Gmail server sends it, 2026-12): a `tools/call` result with
+`resultType: "input_required"`, `inputRequests.approval_choice` (an `elicitation/create` form whose one
+field, `approval_choice`, is an `enum` of Google's choices: ALLOW_ONCE, ALLOW_TOOL_ALWAYS,
+ALLOW_RESOURCE_ALWAYS, ALLOW_AUDIENCE_ALWAYS, ALLOW_OWNER_ALWAYS, DENY_ONCE) and an opaque `requestState`.
+It raises `ApprovalRequired`. The answer is the same `tools/call` (same name and arguments) with
+`requestState` and `inputResponses.approval_choice = {action: accept, content: {approval_choice: <value>}}`.
+**pisa never answers it by itself**: only `relay` sends an answer, and only the person's (the caller passes
+their tap). Of Google's choices pisa passes on ALLOW_ONCE, DENY_ONCE, and ALLOW_TOOL_ALWAYS for the two
+background reads only (`SAVED_TOOLS`), each only when Google's form offers it. A prompt of another shape
+(a URL elicitation, a server request inside the event stream) is `ApprovalRequired` with no prompt: never
+answered, the caller falls back.
 """
 
 import asyncio
+import base64
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -43,20 +52,23 @@ from pisa.logging import get_logger
 
 GMAIL_ENDPOINT = "https://gmailmcp.googleapis.com/mcp/v1"
 CALENDAR_ENDPOINT = "https://calendarmcp.googleapis.com/mcp/v1"
-PROTOCOL_VERSION = "2025-06-18"
+PROTOCOL_VERSION = "2026-07-28"
+META_VERSION = "io.modelcontextprotocol/protocolVersion"
+META_CLIENT = "io.modelcontextprotocol/clientInfo"
+META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+HEADER_MISMATCH = -32020  # a header missing or not matching the body (HTTP 400)
+MISSING_CAPABILITY = -32021  # a capability the call needs that the client did not declare
 RECONNECT = "Connect Google again to keep mail and calendar in sync."  # the OAuth client is not an agent's
 APPROVAL_NEEDED = "Google asks for the user's approval before this call."
-CHOICE_FIELD = "approval_choice"  # the form's one field (Google's elicitation guide; UNVERIFIED)
-URL_ELICITATION_REQUIRED = -32042  # MCP's error for a URL elicitation: never followed by Pisa
-# the exact values of Google's choices (UNVERIFIED: Google's elicitation guide; a prompt offering neither is
-# shown without that choice, and one Pisa can't place is never answered with it)
-ONCE: frozenset[str] = frozenset({"allow_once"})
-SAVED: frozenset[str] = frozenset({"allow_always"})
-# the only calls a saved approval (Google keeps it 90 days) may cover: the reads Pisa's background sync and
-# reconcile make. Never a write or a send: those need the person's fresh answer every time.
-READ_TOOLS: frozenset[str] = frozenset({
-    "search_threads", "get_thread", "list_calendars", "list_events",
-})  # fmt: skip
+CHOICE_FIELD = "approval_choice"  # the form's one field, as Google's server sends it
+URL_ELICITATION_REQUIRED = -32042  # MCP's error for a URL elicitation: never followed by pisa
+# the values of Google's choices pisa may pass on, exactly as its form's enum names them
+ALLOW_ONCE = "ALLOW_ONCE"
+ALLOW_TOOL_ALWAYS = "ALLOW_TOOL_ALWAYS"  # Google keeps it 90 days
+DENY_ONCE = "DENY_ONCE"
+# the only calls a saved approval may cover: the reads pisa's background mail sync makes. Never a write or a
+# send: those need the person's fresh answer every time.
+SAVED_TOOLS: frozenset[str] = frozenset({"search_threads", "get_thread"})
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024  # any reply larger than this is refused before it is parsed
 TOOLS_PAGES_MAX = 10  # `tools/list` pages: a cursor that never ends stops here
 # Google's refusal of the client itself (an OAuth client not marked for an agent, the MCP API not enabled in
@@ -82,16 +94,14 @@ class GooglePrompt:
     choices: tuple[tuple[str, str], ...]
     field: str = CHOICE_FIELD
 
-    def choice(self, kind: Literal["once", "saved"]) -> str | None:
-        """The value of Google's "allow once" choice, or of the one that saves the approval (Google: saved
-        approvals expire after 90 days), matched exactly against the values Google's form offers (`ONCE`,
-        `SAVED`), never by a word in a label. None when the prompt offers none, offers two, or the kind is
-        `saved` and the prompt's call is not one of the reads a saved approval may cover (`READ_TOOLS`)."""
-        known = ONCE if kind == "once" else SAVED
-        if kind == "saved" and self.tool not in READ_TOOLS:
+    def choice(self, kind: Literal["once", "saved", "no"]) -> str | None:
+        """Google's value for the person's choice, only when Google's form offers it: "once" ALLOW_ONCE,
+        "no" DENY_ONCE, "saved" ALLOW_TOOL_ALWAYS (Google keeps it 90 days) and only for a prompt whose call
+        is one of `SAVED_TOOLS`. Matched exactly against the form's values, never by a word in a label."""
+        if kind == "saved" and self.tool not in SAVED_TOOLS:
             return None
-        found = [value for value, _ in self.choices if value in known]
-        return found[0] if len(found) == 1 else None
+        value = {"once": ALLOW_ONCE, "saved": ALLOW_TOOL_ALWAYS, "no": DENY_ONCE}[kind]
+        return value if value in {v for v, _ in self.choices} else None
 
     def as_json(self) -> dict[str, Any]:
         return {"tool": self.tool, "arguments": self.arguments, "key": self.key,
@@ -110,7 +120,8 @@ class GooglePrompt:
 
 @dataclass(frozen=True)
 class PersonAnswer:
-    """The person's own answer to a prompt: `choice` is one of the prompt's values, or None for their "no".
+    """The person's own answer to a prompt: `choice` is one of the prompt's values (DENY_ONCE their "no"),
+    or None to dismiss it (`decline`, no content).
     Made only where the person answered (a tap on the card, the app's prompt route), never by code."""
 
     prompt: GooglePrompt
@@ -119,7 +130,7 @@ class PersonAnswer:
 
 
 class ApprovalRequired(ConnectorError):
-    """Google holds the call until the person answers its approval prompt. `prompt` None: a prompt Pisa can't
+    """Google holds the call until the person answers its approval prompt. `prompt` None: a prompt pisa can't
     show and hold (another shape): never answered, the caller falls back."""
 
     def __init__(self, prompt: GooglePrompt | None, service: str) -> None:
@@ -162,10 +173,10 @@ class McpClient:
         self._service = service  # "Gmail" | "Google Calendar", for messages
         self._budget = budget
         self._sleep = sleep
-        self._session: str | None = None
         self._tools: frozenset[str] | None = None
         self._inputs: dict[str, frozenset[str]] = {}  # a tool's argument names, from its input schema
-        self._lock = asyncio.Lock()  # one initialize at a time
+        # a tool's arguments that go as headers: {argument: X of `Mcp-Param-X`} (`x-mcp-header`)
+        self._headers: dict[str, dict[str, str]] = {}
         self._next_id = 0
 
     # --- the tools the server offers ----------------------------------------------------------------------
@@ -182,9 +193,13 @@ class McpClient:
                         names.add(str(tool["name"]))
                         schema = tool.get("inputSchema")
                         props = schema.get("properties") if isinstance(schema, dict) else None
-                        self._inputs[str(tool["name"])] = (
-                            frozenset(props) if isinstance(props, dict) else frozenset()
-                        )
+                        props = props if isinstance(props, dict) else {}
+                        self._inputs[str(tool["name"])] = frozenset(props)
+                        self._headers[str(tool["name"])] = {
+                            str(arg): spec["x-mcp-header"]
+                            for arg, spec in props.items()
+                            if isinstance(spec, dict) and _token(spec.get("x-mcp-header"))
+                        }
                 cursor = result.get("nextCursor")
                 if not cursor:
                     break
@@ -222,12 +237,11 @@ class McpClient:
         prompt = answer.prompt
         if answer.choice is not None and answer.choice not in {v for v, _ in prompt.choices}:
             raise ConnectorError("That is not one of the choices Google offered.")
-        if (
-            answer.choice is not None
-            and answer.choice not in ONCE
-            and answer.choice != prompt.choice("saved")
-        ):
-            raise ConnectorError("Pisa passes on only Google's allow once, or a saved approval for a read.")
+        passed = {ALLOW_ONCE, DENY_ONCE} | ({ALLOW_TOOL_ALWAYS} if prompt.choice("saved") else set())
+        if answer.choice is not None and answer.choice not in passed:
+            raise ConnectorError(
+                "pisa passes on only Google's allow once, its no, or a saved approval for a read."
+            )
         response: dict[str, Any] = (
             {"action": "accept", "content": {prompt.field: answer.choice}}
             if answer.choice is not None
@@ -297,56 +311,41 @@ class McpClient:
 
     # --- the protocol -------------------------------------------------------------------------------------
 
-    async def _ensure(self) -> None:
-        async with self._lock:
-            if self._session is not None:
-                return
-            await self._initialize()
-
-    async def _initialize(self) -> None:
-        body = {
-            "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {},
-            "clientInfo": {"name": "pisa", "version": __version__},
-        }
-        response = await self._exchange(self._message("initialize", body), session=False)
-        # a server that keeps no session sends no id: the calls then carry none
-        self._session = response.headers.get("Mcp-Session-Id") or ""
-        self._read(response, self._next_id)
-        await self._exchange({"jsonrpc": "2.0", "method": "notifications/initialized"})
-
     def _message(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         self._next_id += 1
-        return {"jsonrpc": "2.0", "id": self._next_id, "method": method, "params": params}
+        meta = {
+            META_VERSION: PROTOCOL_VERSION,
+            META_CLIENT: {"name": "pisa", "version": __version__},
+            META_CAPABILITIES: {"elicitation": {"form": {}}},
+        }
+        return {"jsonrpc": "2.0", "id": self._next_id, "method": method, "params": {**params, "_meta": meta}}
 
     async def _rpc(self, method: str, params: dict[str, Any], *, limit: int | None = None) -> dict[str, Any]:
-        await self._ensure()
         message = self._message(method, params)
         response = await self._exchange(message, limit=limit)
         return self._read(response, message["id"])
 
-    async def _exchange(
-        self, message: dict[str, Any], *, session: bool = True, limit: int | None = None
-    ) -> httpx.Response:
-        """One POST with the token refresh, the rate-limit waits and the named errors; a forgotten session is
-        opened again once."""
+    async def _exchange(self, message: dict[str, Any], *, limit: int | None = None) -> httpx.Response:
+        """One POST with the token refresh, the rate-limit waits and the named errors."""
         cap = MAX_RESPONSE_BYTES if limit is None else limit
-        response = await self._post(message, force=False, session=session, limit=cap)
+        response = await self._post(message, force=False, limit=cap)
         for wait in RATE_LIMIT_WAITS_S:
             if not rate_limited(response):
                 break
             await self._sleep(retry_wait(response, wait))
-            response = await self._post(message, force=False, session=session, limit=cap)
+            response = await self._post(message, force=False, limit=cap)
         if response.status_code == 401:
-            response = await self._post(message, force=True, session=session, limit=cap)
+            response = await self._post(message, force=True, limit=cap)
             if response.status_code == 401:
                 raise ConnectorError(
                     f"Google rejected Pisa's access to {self._service} (HTTP 401).", 401, auth=True
                 )
-        if response.status_code == 404 and session and self._session:
-            self._session = None  # the server forgot it: open one again, then the same call
-            await self._ensure()
-            response = await self._post(message, force=False, session=session, limit=cap)
+        if response.status_code == 400 and (code := _rpc_code(response)) in (
+            HEADER_MISMATCH,
+            MISSING_CAPABILITY,
+        ):  # the protocol's own refusal: a failed call, its code only
+            _log.warning("google_mcp_protocol_refused", service=self._log_name, code=code)
+            raise ConnectorError(f"The {self._service} call failed (code {code}).", 400)
         if response.status_code in (400, 403):
             reason, error_status = api_error_codes(response)  # Google's codes; its message is never logged
             _log.warning(
@@ -359,18 +358,32 @@ class McpClient:
             raise status_error(response, self._service, reason=False)
         return response
 
+    def _protocol_headers(self, message: dict[str, Any]) -> dict[str, str]:
+        """MCP 2026-07-28's headers for this request, each matching its body."""
+        headers = {"MCP-Protocol-Version": PROTOCOL_VERSION, "Mcp-Method": str(message["method"])}
+        if message["method"] == "tools/call":
+            params = message["params"]
+            tool = str(params["name"])
+            headers["Mcp-Name"] = header_value(tool)
+            arguments = params.get("arguments") or {}
+            for argument, name in self._headers.get(tool, {}).items():
+                value = arguments.get(argument)
+                if value is not None:
+                    headers[f"Mcp-Param-{name}"] = header_value(
+                        value if isinstance(value, str) else json.dumps(value)
+                    )
+        return headers
+
     async def _post(
-        self, message: dict[str, Any], *, force: bool, session: bool, limit: int = MAX_RESPONSE_BYTES
+        self, message: dict[str, Any], *, force: bool, limit: int = MAX_RESPONSE_BYTES
     ) -> httpx.Response:
         token = await self._token(force)
         headers = {
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
-            "MCP-Protocol-Version": PROTOCOL_VERSION,
+            **self._protocol_headers(message),
         }
-        if session and self._session:
-            headers["Mcp-Session-Id"] = self._session
         try:
             async with self._http.stream(
                 "POST", self._endpoint, json=message, headers=headers, timeout=60
@@ -411,6 +424,40 @@ class McpClient:
             )
         result = reply.get("result")
         return result if isinstance(result, dict) else {}
+
+
+_SENTINEL = ("=?base64?", "?=")
+
+
+def header_value(value: str) -> str:
+    """A value as an HTTP header carries it: as is when it is header-safe (printable ASCII, no space at
+    either end, not itself sentinel-shaped), else `=?base64?<base64 of its UTF-8>?=`."""
+    safe = (
+        value == value.strip()
+        and all(0x20 <= ord(c) <= 0x7E for c in value)
+        and not (value.startswith(_SENTINEL[0]) and value.endswith(_SENTINEL[1]))
+    )
+    if safe:
+        return value
+    return _SENTINEL[0] + base64.b64encode(value.encode()).decode() + _SENTINEL[1]
+
+
+def _token(name: Any) -> bool:
+    """An `x-mcp-header` name usable in `Mcp-Param-{name}` (an HTTP token's letters, digits and hyphens)."""
+    return (
+        isinstance(name, str) and bool(name) and all(c.isascii() and (c.isalnum() or c == "-") for c in name)
+    )
+
+
+def _rpc_code(response: httpx.Response) -> int | None:
+    """The JSON-RPC error code of a refused request's body, if it has one."""
+    try:
+        body: Any = response.json()
+    except ValueError:
+        return None
+    error = body.get("error") if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, int) and not isinstance(code, bool) else None
 
 
 def _client_refused(response: httpx.Response, reason: str | None, error_status: str | None) -> bool:
@@ -479,7 +526,7 @@ def _asks(result: Any) -> bool:
 
 
 def _prompt(tool: str, arguments: dict[str, Any], result: dict[str, Any]) -> GooglePrompt | None:
-    """The approval request read as a prompt Pisa can show: one form elicitation with a choice field and a
+    """The approval request read as a prompt pisa can show: one form elicitation with a choice field and a
     request state. None for any other shape (never guessed at)."""
     body = result if result.get("inputRequests") else result.get("structuredContent") or result
     state = body.get("requestState")
@@ -509,7 +556,8 @@ def _prompt(tool: str, arguments: dict[str, Any], result: dict[str, Any]) -> Goo
                 choices.append((value, str(names[i]) if i < len(names) else value))
     if not choices:
         return None
-    title = str(params.get("title") or schema.get("title") or "")
+    spec_title = spec.get("title") if isinstance(spec, dict) else None
+    title = str(params.get("title") or spec_title or schema.get("title") or "")
     message = str(params.get("message") or "")
     return GooglePrompt(
         tool, arguments, str(key), state, title[:300], message[:2000], tuple(choices), str(name)

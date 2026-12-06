@@ -671,6 +671,10 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "PISA_APNS_TOPIC and restart pisa.",
         "gmail_sync_stalled": "Gmail is connected, but pisa has stored no new mail for {hours} hours while "
         "Gmail lists {count} newer conversations.",
+        "gmail_sync_stalled_short": "Gmail is connected, but its listing came back cut short in the last {n} "
+        "checks, so pisa may be missing new mail.",
+        "gmail_sync_stalled_baseline": "Gmail is connected, but pisa stored {week} mails in the last 7 days, "
+        "against about {expected} a week before, so it may be missing new mail.",
         "gmail_sync_stalled_hint": "Nothing is lost in Gmail: pisa reads it once sync works again. "
         "Report the code gmail_sync_stalled.",
         "perception_store_unavailable": "pisa's second reading of your mail is on, but pisa cannot read or "
@@ -722,6 +726,10 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "Imposta PISA_APNS_TEAM_ID e PISA_APNS_TOPIC e riavvia pisa.",
         "gmail_sync_stalled": "Gmail è collegato, ma pisa non ha salvato nuova posta da {hours} ore mentre "
         "Gmail elenca {count} conversazioni più recenti.",
+        "gmail_sync_stalled_short": "Gmail è collegato, ma il suo elenco è arrivato incompleto negli "
+        "ultimi {n} controlli, quindi pisa potrebbe perdere posta nuova.",
+        "gmail_sync_stalled_baseline": "Gmail è collegato, ma pisa ha salvato {week} mail negli ultimi 7 "
+        "giorni, contro circa {expected} a settimana prima, quindi potrebbe perdere posta nuova.",
         "gmail_sync_stalled_hint": "In Gmail non si perde nulla: pisa la legge quando la sincronizzazione "
         "torna a funzionare. Segnala il codice gmail_sync_stalled.",
         "perception_store_unavailable": "La seconda lettura della tua posta è attiva, ma pisa non riesce a "
@@ -731,6 +739,73 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "riavvia pisa.",
     },
 }
+
+# The doctor's note per reason Gmail's listing left conversations out
+# (`omittedContent`, security or DLP filters: they can never be fetched), keyed by the reason code
+# (`gmail_mcp.OMISSION_REASONS`, and OTHER for a code pisa does not know). The doctor prints each with its
+# code and count: "<words> (<CODE>: <n>)". Approved EN/IT (A1, 6 Dec).
+OMITTED_WORDS: dict[str, dict[str, str]] = {
+    "en": {
+        "PROMPT_INJECTION_SUSPECTED": (
+            "Gmail held these conversations back from pisa because they may contain instructions aimed at an "
+            "AI."
+        ),
+        "SPAM": "Gmail kept these conversations from pisa because it filed them as spam.",
+        "SUSPICIOUS_SENDER": "Gmail held these conversations back from pisa because it doubts who sent them.",
+        "SUSPICIOUS_CONTENT": (
+            "Gmail held these conversations back from pisa because their content looks like phishing."
+        ),
+        "CONFIDENTIAL": "These conversations use Gmail's confidential mode, so pisa can't read them.",
+        "ENCRYPTED": "These conversations are encrypted, so pisa can't read them.",
+        "DATA_PROTECTION_POLICY": (
+            "Gmail held these conversations back from pisa under a data-protection or access rule. If a "
+            "Google question is waiting in the app, answering it lets pisa read them."
+        ),
+        "OMISSION_REASON_UNSPECIFIED": "Gmail held these conversations back from pisa without saying why.",
+        "OTHER": "Gmail held these conversations back from pisa without saying why.",
+    },
+    "it": {
+        "PROMPT_INJECTION_SUSPECTED": (
+            "Gmail ha trattenuto queste conversazioni perché potrebbero contenere istruzioni rivolte a un'AI."
+        ),
+        "SPAM": "Gmail ha tenuto queste conversazioni lontano da pisa perché le ha messe nello spam.",
+        "SUSPICIOUS_SENDER": "Gmail ha trattenuto queste conversazioni perché dubita di chi le ha inviate.",
+        "SUSPICIOUS_CONTENT": (
+            "Gmail ha trattenuto queste conversazioni perché il loro contenuto sembra phishing."
+        ),
+        "CONFIDENTIAL": (
+            "Queste conversazioni usano la modalità riservata di Gmail, quindi pisa non può leggerle."
+        ),
+        "ENCRYPTED": "Queste conversazioni sono crittografate, quindi pisa non può leggerle.",
+        "DATA_PROTECTION_POLICY": (
+            "Gmail ha trattenuto queste conversazioni per una regola di protezione o di accesso ai dati. Se "
+            "nell'app ti aspetta una domanda di Google, rispondendo pisa potrà leggerle."
+        ),
+        "OMISSION_REASON_UNSPECIFIED": "Gmail ha trattenuto queste conversazioni senza dire perché.",
+        "OTHER": "Gmail ha trattenuto queste conversazioni senza dire perché.",
+    },
+}
+
+# The doctor's note while a Google question (Google's approval prompt, or pisa's 90-day re-check) waits
+# unanswered in the app (`gmail_watchdog` cause `approval_waiting`). Approved EN/IT (A1).
+APPROVAL_WAITING_WORDS: dict[str, str] = {
+    "en": "A Google question is waiting in the app: open Settings → Connections → Health and other sources "
+    "→ Google and answer it. Until then pisa can't read new mail.",
+    "it": "Nell'app ti aspetta una domanda di Google: apri Impostazioni → Collegamenti → Salute e altre "
+    "fonti → Google e rispondi. Fino ad allora pisa non può leggere la posta nuova.",
+}
+
+# The doctor's information line after the one-time catch-up past a withheld period (`google_sync`'s
+# `gmail_mcp_access_catchup`), shown for `CATCHUP_NOTE_DAYS` when some of its windows hit the thread cap. A
+# note, never a finding: it says what already happened. Approved EN/IT (A1, 6 Dec).
+CATCHUP_CAPPED_WORDS: dict[str, str] = {
+    "en": "The catch-up after Gmail held mail back read {days} days of mail; {capped} of its {windows} "
+    "windows reached the limit of {max} conversations, so some of that mail wasn't read.",
+    "it": "Il recupero dopo che Gmail ha trattenuto la posta ha letto {days} giorni di posta; {capped} delle "
+    "sue {windows} finestre hanno raggiunto il limite di {max} conversazioni, quindi parte di quella posta "
+    "non è stata letta.",
+}
+CATCHUP_NOTE_DAYS = 14
 
 
 CONSENT_TEXT: dict[str, dict[str, str]] = {

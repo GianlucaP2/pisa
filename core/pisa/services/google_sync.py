@@ -15,6 +15,7 @@ connector (status error + the real cause) and never raised to the scheduler.
 """
 
 import contextlib
+import math
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
@@ -50,6 +51,21 @@ LISTING_KEY = "gmail_mcp_listing"
 # {"account"}: the MCP poll has listed the whole week once (`McpGmailSource.catchup`), or a first sync did.
 # Without it, the poll lists the week: the mail the `after:` poll of 0.1.14 lost comes back (once).
 CATCHUP_KEY = "gmail_mcp_catchup_done"
+# {"streak"}: the MCP polls in a row whose listing was short (`McpGmailSource.short`); 0 after a whole one.
+# The watchdog says `gmail_stalled` at `gmail_watchdog.SHORT_IN_A_ROW`. A count only.
+SHORT_KEY = "gmail_mcp_short"
+# {"omitted": {reason code: count}, "at"}: the threads the MCP poll's last whole listing said it left out
+# (`McpGmailSource.omitted`, security or DLP filters: never fetched), replaced by each whole listing; the
+# doctor and the watchdog's `stalled_now` say them. Codes and counts only.
+OMITTED_KEY = "gmail_mcp_omitted"
+# {"from"}: armed at the first listing that left threads out (or Google's first held read); then, once
+# `reach_back` ran, {"from", "done": true, "at", and its counts: days, windows, listed, short, capped,
+# added}. The one-time catch-up after a withheld period: once a whole listing leaves nothing out and no
+# Google question for Gmail waits, the poll reaches back to `from` (or the watchdog's withheld or
+# approval_waiting stall's start, the earlier), at most `gmail_mcp.REACH_BACK_DAYS_MAX` days. Once done, a
+# later withheld period does not arm it again. Counts and times only.
+ACCESS_CATCHUP_KEY = "gmail_mcp_access_catchup"
+STALL_KEY = "gmail_stalled"  # the watchdog's state (`gmail_watchdog.STATE_KEY`, which imports this module)
 THREAD_MESSAGES_MAX = 20  # messages fetched per thread in one run (the newest unknown ones)
 THREADS_PER_SYNC = 50  # threads read per run (the newest first); the rest wait for the next run
 WINDOW_DAYS_BEFORE = 1
@@ -91,9 +107,13 @@ async def _record_failure(
     google: GoogleService,
     source: Literal["gmail", "calendar"],
     exc: ConnectorError | PisaError,
+    now: datetime | None = None,
 ) -> None:
     if isinstance(exc, ApprovalRequired):  # Google's prompt for a background read: paused, never answered
         await google.prompts.held(source, exc)
+        if source == "gmail":
+            async with pool.connection() as conn:
+                await _arm_access_catchup(conn, now or datetime.now(UTC))
         return
     async with pool.connection() as conn:
         if isinstance(exc, ConnectorError) and exc.auth:
@@ -212,7 +232,7 @@ async def sync_gmail(
         async with pool.connection() as conn:
             account = await google.account(conn)
             off = await is_off(conn)  # switched off in Settings: no sync
-        if account is None or account.needs_reconnect or off:
+        if account is None or account.needs_reconnect or off or await google.prompts.reads_stopped("gmail"):
             return SyncResult(ran=False)
         mail = source or google.gmail()
         try:
@@ -221,8 +241,9 @@ async def sync_gmail(
                 pool, mail, account.gmail_history_id, account.account or "", touched=touched
             )
             await sync_threads(pool, mail, touched, account.account or "")
+            changed += await _access_catchup(pool, google, mail, account.account or "", now)
         except (ConnectorError, PisaError) as exc:
-            await _record_failure(pool, google, "gmail", exc)
+            await _record_failure(pool, google, "gmail", exc, now)
             _log.warning("gmail_sync_failed", **_cause(exc))
             return SyncResult(ran=True, error=exc.message)
         async with pool.connection() as conn:
@@ -233,6 +254,57 @@ async def sync_gmail(
         await google.prompts.resumed("gmail")
         _log.info("gmail_synced", changed=changed)
         return SyncResult(ran=True, changed=changed)
+
+
+async def _arm_access_catchup(conn: AsyncConnection, at: datetime) -> None:
+    """The one-time catch-up's start: the first withheld listing (kept once set, and never once done)."""
+    await conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+        (ACCESS_CATCHUP_KEY, Jsonb({"from": at.isoformat()})),
+    )
+
+
+async def _access_catchup(
+    pool: AsyncConnectionPool, google: GoogleService, mail: MailSource, account: str, now: datetime
+) -> int:
+    """Once access works again (this round's listing whole, nothing left out, no Google question for Gmail
+    waiting): the catch-up back to the withheld period's start, once (`ACCESS_CATCHUP_KEY`). Returns how
+    many messages it stored."""
+    if (
+        not isinstance(mail, McpGmailSource)
+        or mail.listed_at is None
+        or mail.short
+        or any(n > 0 for n in mail.omitted.values())
+    ):
+        return 0
+    async with pool.connection() as conn:
+        armed = await get_setting(conn, ACCESS_CATCHUP_KEY)
+        if not isinstance(armed, dict) or armed.get("done") or not armed.get("from"):
+            return 0
+        if await google.prompts.waiting(conn, "gmail"):
+            return 0
+        stall = await get_setting(conn, STALL_KEY)
+        known = frozenset(
+            r[0] for r in await (await conn.execute("SELECT id FROM email_messages")).fetchall()
+        )
+    starts = [_when(armed["from"], now)]
+    if isinstance(stall, dict) and stall.get("cause") in ("withheld", "approval_waiting"):
+        starts.append(_when(stall.get("since"), now))
+    days = math.ceil((now - min(starts)).total_seconds() / 86400) + 1  # a day's margin: dates are days
+    added, counts = await mail.reach_back(days, known)
+    async with pool.connection() as conn, conn.transaction():
+        await _upsert_messages(conn, added, account)
+        done = {"from": armed["from"], "done": True, "at": now.isoformat()} | counts
+        await set_setting(conn, ACCESS_CATCHUP_KEY, Jsonb(done))
+    _log.info("gmail_access_catchup", **counts)
+    return len(added)
+
+
+def _when(raw: object, default: datetime) -> datetime:
+    try:
+        return datetime.fromisoformat(str(raw))
+    except ValueError:
+        return default
 
 
 RECONCILE_THREADS_MAX = 40  # threads whose labels a reconcile reads again (one request each)
@@ -258,7 +330,7 @@ async def reconcile_gmail(
         async with pool.connection() as conn:
             account = await google.account(conn)
             off = await is_off(conn)
-        if account is None or account.needs_reconnect or off:
+        if account is None or account.needs_reconnect or off or await google.prompts.reads_stopped("gmail"):
             return SyncResult(ran=False)
         mail = source or google.gmail()
         if not isinstance(mail, McpGmailSource):
@@ -367,6 +439,16 @@ async def _gmail_round(
                     await set_setting(conn, LISTING_KEY, Jsonb({"account": account, "threads": mail.seen}))
                     if mail.catchup and mail.checked:
                         await set_setting(conn, CATCHUP_KEY, Jsonb({"account": account}))
+                    streak = await get_setting(conn, SHORT_KEY) if mail.short else None
+                    count = (
+                        int(streak.get("streak") or 0) + 1 if isinstance(streak, dict) else int(mail.short)
+                    )
+                    await set_setting(conn, SHORT_KEY, Jsonb({"streak": count}))
+                    if not mail.short and mail.listed_at is not None:  # a whole listing's counts
+                        omitted = {"omitted": mail.omitted, "at": mail.listed_at.isoformat()}
+                        await set_setting(conn, OMITTED_KEY, Jsonb(omitted))
+                    if mail.listed_at is not None and any(n > 0 for n in mail.omitted.values()):
+                        await _arm_access_catchup(conn, mail.listed_at)
             if touched is not None:
                 touched.update(m.thread_id for m in changes.added if m.thread_id)
             return len(changes.added) + len(changes.relabelled) + len(changes.deleted)
@@ -400,7 +482,8 @@ async def _first_sync_round(
         if len(messages) < FIRST_SYNC_BATCH:  # all in (a message deleted meanwhile may end it early)
             await _set_history(conn, point)
             await delete_setting(conn, FIRST_SYNC_KEY)
-            if isinstance(mail, McpGmailSource):  # the week is in: no catch-up to make
+            # the week is in: no catch-up to make (unless the server looped on a token: it is not in)
+            if isinstance(mail, McpGmailSource) and not mail.repeated:
                 await set_setting(conn, CATCHUP_KEY, Jsonb({"account": account}))
     return len(messages)
 
@@ -490,7 +573,8 @@ async def sync_calendar(
         async with pool.connection() as conn:
             account = await google.account(conn)
             off = await is_off(conn)  # switched off in Settings: no sync
-        if account is None or account.needs_reconnect or off:
+        stopped = await google.prompts.reads_stopped("calendar")
+        if account is None or account.needs_reconnect or off or stopped:
             return SyncResult(ran=False)
         calendar = source or google.calendar()
         try:

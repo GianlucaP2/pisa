@@ -130,7 +130,7 @@ def client_for(
 # --- the client -----------------------------------------------------------------------------------------
 
 
-def test_the_client_opens_a_session_lists_the_tools_once_and_calls() -> None:
+def test_the_client_lists_the_tools_once_and_calls_with_no_handshake() -> None:
     fake = FakeMcp()
 
     async def go() -> None:
@@ -141,9 +141,7 @@ def test_the_client_opens_a_session_lists_the_tools_once_and_calls() -> None:
             assert first["messages"][0]["id"] == "m-parcel"
 
     run(go)
-    assert [m for _, m in fake.rpc] == ["initialize", "notifications/initialized", "tools/list"] + [
-        "tools/call"
-    ] * 2  # the session and the tool list once
+    assert [m for _, m in fake.rpc] == ["tools/list"] + ["tools/call"] * 2  # stateless: the tool list once
     assert set(fake.tokens) == {ACCESS_TOKEN}
 
 
@@ -194,7 +192,7 @@ def test_a_429_waits_and_retries() -> None:
         async with http:
             await client.call(
                 "get_thread", {"threadId": "t-1", "messageFormat": "MINIMAL"}
-            )  # opens the session
+            )  # lists the tools
             fake.throttled = 1
             await client.call("get_thread", {"threadId": "t-1", "messageFormat": "MINIMAL"})
             fake.throttled = 9
@@ -221,21 +219,6 @@ def test_a_missing_tool_is_a_named_error_never_an_empty_result() -> None:
         run(go)
     assert raised.value.message == "Google's Gmail server no longer offers `search_threads`."
     assert not raised.value.auth and fake.count(GMAIL_HOST) == 0  # nothing was called, nothing counted
-
-
-def test_a_forgotten_session_is_opened_again_once() -> None:
-    fake = FakeMcp()
-
-    async def go() -> None:
-        client, http = client_for(fake)
-        async with http:
-            await client.call("get_thread", {"threadId": "t-1", "messageFormat": "MINIMAL"})
-            fake.forget_session = True
-            await client.call("get_thread", {"threadId": "t-1", "messageFormat": "MINIMAL"})
-
-    run(go)
-    assert [m for _, m in fake.rpc].count("initialize") == 2
-    assert fake.count(GMAIL_HOST, "get_thread") == 2
 
 
 def test_a_client_that_is_not_an_agent_s_sends_the_user_to_connect_again(db, secrets_key, clock) -> None:  # type: ignore[no-untyped-def]
@@ -902,15 +885,14 @@ def test_a_choice_is_matched_exactly_never_by_a_word_in_its_label() -> None:
     from pisa.connectors.google.mcp import GooglePrompt
 
     def prompt(tool: str, *choices: tuple[str, str]) -> GooglePrompt:
-        return GooglePrompt(tool, {}, "approval", "state-1", "Allow?", "", tuple(choices))
+        return GooglePrompt(tool, {}, "approval_choice", "state-1", "Allow?", "", tuple(choices))
 
     tricky = prompt(
-        "search_threads", ("allow_always", "Allow always, not only once"), ("allow_once", "Allow once")
+        "search_threads", ("ALLOW_TOOL_ALWAYS", "Allow always, not only once"), ("ALLOW_ONCE", "Allow once")
     )
-    assert tricky.choice("once") == "allow_once" and tricky.choice("saved") == "allow_always"
-    unknown = prompt("search_threads", ("yes_once", "Allow once"), ("remember", "Save for 90 days"))
+    assert tricky.choice("once") == "ALLOW_ONCE" and tricky.choice("saved") == "ALLOW_TOOL_ALWAYS"
+    unknown = prompt("search_threads", ("allow_once", "Allow once"), ("remember", "Save for 90 days"))
     assert unknown.choice("once") is None and unknown.choice("saved") is None  # fails closed
-    twice = prompt("search_threads", ("allow_once", "Once"), ("allow_once", "Once again"))
-    assert twice.choice("once") is None
-    send = prompt("send_message", ("allow_once", "Allow once"), ("allow_always", "Always allow"))
-    assert send.choice("once") == "allow_once" and send.choice("saved") is None  # a send is never saved
+    assert unknown.choice("no") is None
+    send = prompt("send_message", ("ALLOW_ONCE", "Allow once"), ("ALLOW_TOOL_ALWAYS", "Always allow"))
+    assert send.choice("once") == "ALLOW_ONCE" and send.choice("saved") is None  # a send is never saved

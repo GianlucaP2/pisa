@@ -7,6 +7,18 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.15.1
+
+Contract stays 2.9, no migration.
+
+- **pisa reads your Gmail again over Google's MCP server.** Google now asks for your approval before pisa reads mail in the background. Answer it once in the app: Settings → Connections → Health and other sources → Google, "Allow for 90 days". After 90 days pisa asks whether to keep reading. Saying no is always possible.
+- pisa's connection to Google's MCP servers (Gmail and Calendar) now speaks Google's current protocol version.
+- **After your approval, pisa catches up** on the mail Google held back, up to 14 days.
+- **`pisa doctor` says when Gmail holds mail back from pisa**, with Google's reason and the count, and fails until it stops. It also says when a Google question is waiting in the app.
+- **pisa warns when Gmail brings far less mail than before**, until it recovers.
+- A Gmail listing is now followed to its end, however sparse its pages.
+- **Approving a card above device keys** now asks for Face ID on the card's iPhone, instead of failing.
+
 ### 0.1.15
 
 Contract stays 2.9 (additive: `restore_to` on the signing policy). Migration 0045; the second reading's store gains one table.

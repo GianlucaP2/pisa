@@ -22,7 +22,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     """`pisa doctor`: what in this server's configuration weakens it, each with what to do. Offline: it reads
     the settings only. 0 when nothing is found, 1 with a warning per finding. `--live`: also opens a real
     session with natural mode's talker (`cli_doctor`), which spends a little."""
-    from pisa.cli_doctor import app_id_findings, app_id_note, gmail_stalled_finding
+    from pisa.cli_doctor import app_id_findings, app_id_note, gmail_catchup_note, gmail_stalled_findings
     from pisa.domain import executor, experimental, guide
     from pisa.infra.keys import KeyStore
 
@@ -37,9 +37,10 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     findings.extend(app_id_findings(settings))
     for key in findings:
         print(f"warning: {guide.doctor_text(key, settings.language)}", file=sys.stderr)
-    if stalled := gmail_stalled_finding(settings):  # read live from the database, when it answers
+    if stalled := gmail_stalled_findings(settings):  # read live from the database, when it answers
         findings.append("gmail_sync_stalled")
-        print(f"warning: {stalled}", file=sys.stderr)
+        for line in stalled:
+            print(f"warning: {line}", file=sys.stderr)
     live_ok = True
     if getattr(args, "live", False):
         from pisa.cli_doctor import live_lines
@@ -71,6 +72,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         print(guide.doctor_text("executor_off", settings.language))
     if app_id_note(settings):
         print(guide.doctor_text("app_id_unset", settings.language))
+    if catchup := gmail_catchup_note(settings):  # a note, not a finding: it already happened
+        print(catchup)
     return 1 if findings or not live_ok else 0
 
 
