@@ -7,6 +7,12 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.17
+
+Contract stays 2.10, no new migration. 0.1.17 is 0.1.16 with a build fix; install 0.1.17 (the v0.1.15.1 and v0.1.16 tags have no build).
+
+- **The build no longer depends on a voice model's upstream download.** One of the voice models' upstream release files changed after it was pinned, so it no longer matched its checksum. pisa now ships the same verified copy it already shipped in 0.1.15, still checked against the same pinned checksum.
+
 ### 0.1.16
 
 Contract 2.10 (additive: apps before 2.10 see what they saw). Migrations 0046 and 0047; the second reading's store gains one change (0026). Use it with the pisa app build 77. With build 76, Undo above device keys no longer works; update the app.
