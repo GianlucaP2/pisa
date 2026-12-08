@@ -105,10 +105,10 @@ def _outcomes(db: psycopg.Connection) -> None:
         approval_id = uuid.uuid4()
         db.execute(
             "INSERT INTO approvals (id, kind, summary, payload, status, created_at, expires_at, decided_at, "
-            "decided_auth, executed_at, origin, undone_at) "
-            "VALUES (%s, %s, 's', '{}', %s, %s, %s, %s, %s, %s, %s, %s)",
+            "decided_auth, executed_at, origin, undone_at, undone_auth) "
+            "VALUES (%s, %s, 's', '{}', %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (approval_id, kind, status, at, at, at, auth, at if status == "done" else None, origin,
-             at if undone else None),
+             at if undone else None, "device" if undone else None),
         )  # fmt: skip
         return approval_id
 

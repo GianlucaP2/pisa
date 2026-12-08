@@ -376,9 +376,8 @@ def test_an_undo_within_two_minutes_is_a_candidate_once(client, db, clock) -> No
         db.execute(
             "INSERT INTO approvals (id, kind, summary, details, payload, status, lang, created_at, "
             "expires_at, "
-            "executed_at, undone_at, origin) VALUES (gen_random_uuid(), 'calendar_move', '«Cena» alle 21', "
-            "'[]', "
-            "%s, 'done', 'it-IT', %s, %s, %s, %s, 'words')",
+            "executed_at, undone_at, undone_auth, origin) VALUES (gen_random_uuid(), 'calendar_move', "
+            "'«Cena» alle 21', '[]', %s, 'done', 'it-IT', %s, %s, %s, %s, 'device', 'words')",
             (Jsonb({"owner_words": "sposta la cena alle 21"}), executed, executed, executed, undone),
         )
 

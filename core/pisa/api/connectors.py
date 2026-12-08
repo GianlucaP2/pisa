@@ -160,9 +160,11 @@ async def google_prompts(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
 async def google_prompt_answer(
     prompt_id: str, body: cs.GooglePromptAnswer, _: DeviceDep, runtime: RuntimeDep, signed: SignedDep
 ) -> dict[str, Any]:
-    """The user's own answer to one of Google's prompts (their tap; Pisa never answers one), passed on to
-    Google. `saved`: Google keeps the approval 90 days; Pisa reminds them 7 days before it ends. It is
-    offered (in `choices`) only for a background read, and it is signed by the phone, always, a fresh install
+    """The user's own answer to one of Google's prompts (their tap; pisa never answers one), passed on to
+    Google. `saved`: pisa keeps the approval 90 days; 7 days before it ends, pisa's own re-check appears in
+    `GET /v1/connectors/google/prompts` (choices `saved` and `no`), and `no` stops the background reads until
+    Google is connected again. `no` is always offered. `saved` is offered (in `choices`) only for a
+    background Gmail read, and it is signed by the phone, always, a fresh install
     too (`device` challenge, op `google_saved_approval`, target `<product>:<prompt id>`, e.g.
     `gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10`), by a key of this device that the signing policy accepts
     for `saved_approval` (contract 2.8); never from the watch. `once` and `no` need no signature. 404

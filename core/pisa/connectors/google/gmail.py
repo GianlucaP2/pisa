@@ -14,6 +14,7 @@ Calls (base https://gmail.googleapis.com/gmail/v1/users/me):
 
 import asyncio
 import base64
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -54,6 +55,18 @@ def _header(headers: list[dict[str, Any]], name: str) -> str:
         if isinstance(h, dict) and str(h.get("name", "")).lower() == name.lower():
             return str(h.get("value", ""))
     return ""
+
+
+_RFC_ID = re.compile(r"<([^<>\s]+)>")
+
+
+def rfc_ids(value: str) -> tuple[str, ...]:
+    """The message ids a header names (`Message-ID`, `In-Reply-To`, `References`), each without its angle
+    brackets, in order. A value with no bracketed id is read as whitespace-separated bare ids."""
+    found = _RFC_ID.findall(value)
+    if found:
+        return tuple(found)
+    return tuple(t.strip("<>") for t in value.split() if t.strip("<>"))
 
 
 def _addresses(value: str) -> tuple[Address, ...]:
@@ -282,9 +295,16 @@ def parse_message(
     owner_addresses: frozenset[str] = frozenset(),
     *,
     lang: str = "",
+    threading: bool = True,
 ) -> MailMessage:
+    """`threading`: the message's own Message-ID, In-Reply-To and References are kept. False for a message
+    rebuilt from fields that lack them (the MCP read), whose headers are not the sender's: all three stay
+    None."""
     payload = body.get("payload") or {}
     headers = payload.get("headers") or []
+    own = rfc_ids(_header(headers, "Message-ID")) if threading else ()
+    parent = rfc_ids(_header(headers, "In-Reply-To")) if threading else ()
+    refs = rfc_ids(_header(headers, "References")) if threading else ()
     senders = _addresses(_header(headers, "From"))
     millis = int(body.get("internalDate") or 0)
     text, hidden = plain_body(payload)
@@ -309,6 +329,9 @@ def parse_message(
         hidden=hidden + in_subject,
         attachments=pdf_parts(payload),
         invites=invite_uids(payload, fetched),
+        rfc_message_id=own[0] if own else None,
+        in_reply_to=parent[0] if parent else None,
+        references=refs or None,
         new_text=result.new_text if result else None,
         quoted=result.quoted if result else None,
         cut_version=result.cut_version if result else 0,

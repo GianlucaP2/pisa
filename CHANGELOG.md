@@ -7,6 +7,23 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.16
+
+Contract 2.10 (additive: apps before 2.10 see what they saw). Migrations 0046 and 0047; the second reading's store gains one change (0026). Use it with the pisa app build 77. With build 76, Undo above device keys no longer works; update the app.
+
+- **Above device keys, a change you ask for in words becomes a card you sign,** also for changes that only affect you and can be undone. A retry is checked against your current signing policy.
+- **Above device keys, Undo is signed on your iPhone** (Face ID or your passcode). Every Undo in the app asks for it; Undo from the computer or by voice is refused at those policies.
+- **The second reading shows its questions** in the app (build 77), at most three a day.
+- **A new, optional setting lets pisa mark a final step done on its own** when a source you connected reports it and the same order or tracking number confirms it, never for anything that moves money. It is off until you turn it on, and turning it on or off is signed. Each step it marks shows as a card you can undo for two days.
+- **A courier mail that arrived before its purchase now joins it** once the purchase's mail comes in.
+- **You can export what the second reading worked out:** `pisa data export perception` prints matters, steps, people and things as JSON, never the mail's text.
+- **Erasing your mail is complete even while new mail arrives,** and finished intake records are deleted after 30 days.
+- **Saving Google's approval for pisa's background reads always asks for Face ID or your passcode.**
+- Drawings are checked against the app's limits the way the app counts them, and a provider outage after a refused drawing is shown, not hidden.
+- Phone keys can be listed, and registering the same key again succeeds.
+- `export.sh` runs on macOS's bash 3.2.
+- Includes 0.1.15.1.
+
 ### 0.1.15.1
 
 Contract stays 2.9, no migration.

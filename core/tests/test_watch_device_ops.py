@@ -10,6 +10,7 @@ import psycopg
 import pytest
 
 from pisa.db.pool import open_pool
+from pisa.domain import signing
 from pisa.domain.errors import PisaError
 from pisa.services import phone_keys
 from pisa.services.phone_keys import DeviceOp, PhoneKeys, device_subject
@@ -55,6 +56,14 @@ def test_a_watch_s_own_key_signs_no_device_op(db: psycopg.Connection, op: str) -
     watch_id, _, watch_key = pair_v2_key(db, "Watch", "watchos")
     assert _refused(_guard(db, op, watch_id, watch_key))
     cli_id, _, cli_key = pair_v2_key(db, "Laptop", "cli")
+    if (
+        op in signing.OP_FLOORS
+    ):  # an op with its own floor (Google's saved approval: presence) refuses a client key too
+        with pytest.raises(PisaError) as weaker:  # the op's floor refuses a client's device key
+            asyncio.run(_guard(db, op, cli_id, cli_key))
+        assert weaker.value.code == "signature_kind_required"
+        assert (weaker.value.extra or {}).get("required") == signing.OP_FLOORS[op]
+        return
     asyncio.run(_guard(db, op, cli_id, cli_key))  # the same op, signed by another client's own key, holds
 
 

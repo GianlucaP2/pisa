@@ -153,9 +153,13 @@ async def _upsert_messages(
         await cur.executemany(
             "INSERT INTO email_messages (id, thread_id, from_name, from_address, to_addresses, "
             "subject, sent_at, "
-            "labels, snippet, body, owner_authored, intake_status) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-            "ON CONFLICT (id) DO UPDATE SET labels = EXCLUDED.labels",
+            "labels, snippet, body, owner_authored, intake_status, rfc_message_id, in_reply_to, "
+            '"references") '
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (id) DO UPDATE SET labels = EXCLUDED.labels, "
+            "rfc_message_id = coalesce(EXCLUDED.rfc_message_id, email_messages.rfc_message_id), "
+            "in_reply_to = coalesce(EXCLUDED.in_reply_to, email_messages.in_reply_to), "
+            '"references" = coalesce(EXCLUDED."references", email_messages."references")',
             [
                 (
                     m.id,
@@ -170,6 +174,9 @@ async def _upsert_messages(
                     m.body,
                     _own(owner, m),
                     "skipped" if context and not _own(owner, m) else "pending",
+                    m.rfc_message_id,
+                    m.in_reply_to,
+                    list(m.references) if m.references is not None else None,
                 )
                 for m in messages
             ],

@@ -275,6 +275,17 @@ def at(part: Part | Provenance, before: date, tz: str, now: datetime) -> date | 
     return cut
 
 
+def reaches(part: Provenance, before: date, tz: str, now: datetime, sense: str, when: datetime) -> bool:
+    """Whether a provenance erase asked at `now` takes an observation of `sense` captured at `when`: the sense
+    is one of its senses, and `when` is before its cutoff, or the cutoff is "all of it, up to now" (which
+    takes every observation, a later one too)."""
+    if part.senses is not None and sense not in part.senses:
+        return False
+    cut = at(part, before, tz, now)
+    assert isinstance(cut, datetime)  # a provenance part counts in instants, never in days
+    return cut >= now + ASKED or when < cut
+
+
 def future(before: date, tz: str, now: datetime) -> bool:
     """A date after tomorrow in their zone: refused. Tomorrow is "all of it": every row up to the moment they
     asked (today's too), never one written after it (a resumed job keeps the moment it was asked)."""

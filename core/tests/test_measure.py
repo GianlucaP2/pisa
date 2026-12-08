@@ -109,9 +109,9 @@ def test_the_ledger_counts_the_k19_types_as_autonomy_does(client, db, clock) -> 
         at = clock.now - timedelta(days=1 + n)
         db.execute(
             "INSERT INTO approvals (id, kind, summary, details, payload, status, lang, created_at, "
-            "expires_at, executed_at, undone_at, origin) VALUES (gen_random_uuid(), 'calendar_move', 'x', "
-            "'[]', '{}', 'done', 'it-IT', %s, %s, %s, %s, 'words')",
-            (at, at, at, at + timedelta(minutes=1) if undone else None),
+            "expires_at, executed_at, undone_at, undone_auth, origin) VALUES (gen_random_uuid(), "
+            "'calendar_move', 'x', '[]', '{}', 'done', 'it-IT', %s, %s, %s, %s, %s, 'words')",
+            (at, at, at, at + timedelta(minutes=1) if undone else None, "device" if undone else None),
         )
     autonomy = rt(client).autopilot.autonomy
 
@@ -253,9 +253,9 @@ def test_outcome_error_is_signed_against_the_slow_trust_before_it(client, db, cl
         at = clock.now - timedelta(days=2 - n)
         db.execute(
             "INSERT INTO approvals (id, kind, summary, details, payload, status, lang, created_at, "
-            "expires_at, executed_at, undone_at, origin) VALUES (gen_random_uuid(), 'calendar_create', 'x', "
-            "'[]', '{}', 'done', 'it-IT', %s, %s, %s, %s, 'words')",
-            (at, at, at, at if undone else None),
+            "expires_at, executed_at, undone_at, undone_auth, origin) VALUES (gen_random_uuid(), "
+            "'calendar_create', 'x', '[]', '{}', 'done', 'it-IT', %s, %s, %s, %s, %s, 'words')",
+            (at, at, at, at if undone else None, "device" if undone else None),
         )
     errors = [r[0] for r in db.execute(
         "SELECT value FROM pisa_signals WHERE signal = 'outcome_error' AND source = 'type:calendar_create' "

@@ -116,15 +116,18 @@ SQUARE = {  # a square filled cell by cell: far past the 12 marks a turn that re
 }
 
 
-def _then_fails(draws: bool) -> Any:
-    """A model that (when `draws`) asks for the square once, then ends in a model error."""
-    from pydantic_ai.exceptions import UnexpectedModelBehavior
+def _then_fails(draws: bool, outage: bool = False) -> Any:
+    """A model that (when `draws`) asks for the square once, then ends in a model error (`outage`: the
+    provider's own, a `ModelAPIError`, not the model's behaviour)."""
+    from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior
 
     async def reply(messages, info):  # type: ignore[no-untyped-def]
         returns = [p for m in messages for p in m.parts if isinstance(p, (ToolReturnPart, RetryPromptPart))]
         if draws and not returns:
             yield {0: DeltaToolCall(name="show_glyph_matrix", json_args=json.dumps(SQUARE))}
             return
+        if outage:
+            raise ModelAPIError("research-model", "provider down")
         raise UnexpectedModelBehavior("Tool 'show_glyph_matrix' exceeded max retries count of 1")
         yield  # pragma: no cover
 
@@ -145,6 +148,20 @@ def test_an_error_after_a_refused_drawing_answers_with_the_fixed_line(db, secret
         "Start a new conversation and ask me again."
     )
     assert NO_DRAWING_HERE["it-IT"].startswith("Qui non posso disegnare, perché questa conversazione")
+
+
+def test_a_provider_outage_after_a_refused_drawing_is_a_provider_error_not_the_fixed_line(
+    db, secrets_key, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    import pytest
+
+    from pisa.brain import history
+    from pisa.domain.errors import PisaError
+
+    monkeypatch.setattr(history, "outside_kinds", lambda past, foreign: ["email"])
+    with pytest.raises(PisaError) as caught:
+        _draw(db, secrets_key, SQUARE, model=_then_fails(True, outage=True))
+    assert caught.value.code == "provider_error"
 
 
 def test_a_model_error_with_no_refused_drawing_before_it_is_a_provider_error_as_ever(db, secrets_key) -> None:  # type: ignore[no-untyped-def]

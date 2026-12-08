@@ -179,7 +179,9 @@ ROUTE_CLASSES: dict[tuple[str, str], frozenset[str]] = {
     ("PATCH", "/v1/settings"): frozenset({"erase", "caps_raise", "account"}),
     ("POST", "/v1/data/erase"): frozenset({"erase"}),
     # contract 2.9: perception's opt-in (on: egress; off: account; off and delete: the erase) and its answers
-    ("POST", "/v1/perception"): frozenset({"egress", "account", "erase"}),
+    ("POST", "/v1/perception"): frozenset(
+        {"egress", "account", "erase", "saved_approval"}
+    ),  # 2.10: key promotion
     ("POST", "/v1/questions/{question_id}/answer"): frozenset({"account"}),
     ("POST", "/v1/questions/{question_id}/undo"): frozenset({"account"}),
     ("DELETE", "/v1/conversations/{thread_id}"): frozenset({"erase"}),
@@ -224,6 +226,15 @@ def _classes(action: str, op: str | None) -> frozenset[str]:
     return frozenset({signing.class_of(action, op)})
 
 
+def _constant(name: str, scope: dict[str, Any]) -> Any:
+    """A module constant a route signs with: a global (`OP`) or an imported module's (`promotion.OP`)."""
+    head, *rest = name.split(".")
+    value = scope[head]
+    for part in rest:
+        value = getattr(value, part)
+    return value
+
+
 def test_every_route_that_signs_has_its_class(client: Any) -> None:
     """Every REST route whose body verifies a signature (a `guard`, a signed level, a key, a skill, an
     approval's resume) is in `ROUTE_CLASSES`, and its op's class is the table's: a new signing route, or an op
@@ -244,7 +255,7 @@ def test_every_route_that_signs_has_its_class(client: Any) -> None:
                 op = (
                     first.value
                     if isinstance(first, ast.Constant)
-                    else route.endpoint.__globals__[ast.unparse(first)]  # a module constant (`OP`)
+                    else _constant(ast.unparse(first), route.endpoint.__globals__)  # `OP`, or `module.OP`
                 )
             classes |= _classes(action, str(op) if op is not None else None)
         if classes:
@@ -257,7 +268,7 @@ def test_every_route_that_signs_has_its_class(client: Any) -> None:
 def test_every_device_op_and_signed_action_has_one_class() -> None:
     assert set(get_args(DeviceOp)) == set(signing.DEVICE_OP_CLASSES)
     for action in get_args(phone_keys.Action):
-        if action in ("device", "approval", "attest"):
+        if action in ("device", "approval", "undo", "attest"):  # an undo has its approval's class
             continue
         assert signing.ACTION_CLASSES[action] in signing.CLASSES
     with pytest.raises(KeyError):
@@ -1054,7 +1065,7 @@ def test_a_device_key_cannot_add_a_model_server_under_the_default_floors(
     assert add(phone_token, face, "face").status_code in (200, 201)
 
 
-def test_an_autonomy_level_is_a_send_and_google_s_saved_read_stays_at_the_minimum(
+def test_an_autonomy_level_is_a_send_and_google_s_saved_read_is_floored_at_presence(
     client: Any, db: psycopg.Connection
 ) -> None:
     """SG-4: a standing yes to act includes sends, so an autonomy level needs the `send` floor; Google's
@@ -1074,7 +1085,29 @@ def test_an_autonomy_level_is_a_send_and_google_s_saved_read_stays_at_the_minimu
     saved = challenge(
         client, auth(cli_token), action="device", op="google_saved_approval", target="gmail:p-1"
     )
-    assert saved["floor"] == "device"
+    assert saved["floor"] == "presence"  # Google's saved approval alone is floored at presence (below)
+    promotion = challenge(
+        client, auth(cli_token), action="device", op="perception_key_promotion", target="on"
+    )
+    assert promotion["floor"] == "device"  # the class shares `saved_approval`, and keeps the minimum
+
+
+def test_google_s_saved_approval_needs_presence_whatever_the_policy_and_the_promotion_does_not(
+    client: Any, db: psycopg.Connection
+) -> None:
+    """Only the op `google_saved_approval` asks at least `presence`, even with every value at `device`; the
+    class `saved_approval` is not raised, so `perception_key_promotion` keeps the minimum."""
+    _, cli_token, _ = pair_v2_key(db, "Laptop", "cli")
+    set_policy(db, "device")
+    for op, target, floor in (
+        ("google_saved_approval", "gmail:p-1", "presence"),
+        ("perception_key_promotion", "on", "device"),
+    ):
+        made = challenge(client, auth(cli_token), action="device", op=op, target=target)
+        assert made["floor"] == floor, op
+    assert signing.class_of("device", "google_saved_approval") == "saved_approval"
+    assert signing.class_of("device", "perception_key_promotion") == "saved_approval"
+    assert signing.OP_FLOORS == {"google_saved_approval": "presence"}
 
 
 # --- every new key is told -----------------------------------------------------------------------------

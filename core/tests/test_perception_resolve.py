@@ -7,7 +7,6 @@ import json
 import os
 import shutil
 import subprocess
-import tempfile
 from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
@@ -502,13 +501,13 @@ def _load(blob: Mapping[str, Any], root: Path) -> bytes | None:
 
 
 @pytest.fixture(scope="module")
-def rendered() -> Path:
+def rendered(tmp_path_factory: pytest.TempPathFactory) -> Path:
     given = os.environ.get("PISA_SIM_RENDERED")
     if given:
         return Path(given)
     if not (SIM / "pyproject.toml").exists():
         pytest.skip("the private simulator is not beside this checkout")
-    out = Path(tempfile.mkdtemp(prefix="perception-resolve-"))
+    out = tmp_path_factory.mktemp("perception-resolve")
     packs = sorted((SIM / "packs" / PACK).glob("*.toml"))
     uv = shutil.which("uv")
     assert uv is not None

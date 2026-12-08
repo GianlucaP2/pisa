@@ -246,37 +246,61 @@ def test_on_an_association_only_join_is_never_promoted(conn: psycopg.Connection,
     assert replay.promotable(conn, matter, [r[0] for r in edges], TYPES) == frozenset()
 
 
-# --- 0.1.13 ships it off, and nothing in the product can turn it on ---------------------------------------
+# --- the owner's signed setting (contract 2.10): off on a fresh install, only a signature turns it on ------
 
 
-def test_nothing_in_the_release_can_turn_the_promotion_on(
+def test_a_fresh_install_reads_off_and_only_a_signed_post_turns_the_promotion_on(
     client: Any, db: Any, conn: psycopg.Connection
 ) -> None:
-    """A1 ruled (c): the store knows the rule and reads `off`; no route, signed op or setting writes it."""
-    from typing import get_args
-
+    """Fresh install: off, in the store's own database and in the product's. `POST /v1/perception` with
+    `key_promotion` is signed (op `perception_key_promotion`, target `on` or `off`): unsigned, or signed for
+    the other value, it is refused and nothing changes. PATCH /v1/settings cannot set it, and a PATCH of
+    another setting keeps it."""
     from pisa.domain import signing
-    from pisa.services import phone_keys
-    from tests.conftest import pair_v2_key
-    from tests.phone_signing import register
+    from tests.test_perception_api import Fake, sign
+    from tests.test_signing_policy import auth, code, stored_key
 
-    # a fresh install reads off, in the store's own database and in the product's
     assert not policy.key_promotion(conn) and not policy.key_promotion(db)
-    # no signed op is named for it, so nothing can be signed for it
-    assert policy.OP not in signing.DEVICE_OP_CLASSES and policy.OP not in get_args(phone_keys.DeviceOp)
-    # the settings object has no such key: PATCH refuses it or ignores it, and the store still reads off
-    _, token, _ = pair_v2_key(db, "iPhone", "ios")
-    auth = {"Authorization": f"Bearer {token}"}
-    register(client, auth)
-    attempt = client.patch("/v1/settings", headers=auth, json={"perception": {"key_promotion": "on"}})
-    assert attempt.status_code >= 400 or "perception" not in attempt.json()
-    assert "perception" not in client.get("/v1/settings", headers=auth).json()
-    assert not policy.key_promotion(db)
-    # and no module of the product writes the path: only the store reads it
-    root = Path(__file__).resolve().parents[1] / "pisa"
-    named = sorted(
-        str(p.relative_to(root))
-        for p in root.rglob("*.py")
-        if "key_promotion" in p.read_text(encoding="utf-8")
+    assert signing.DEVICE_OP_CLASSES[policy.OP] == "saved_approval"
+    runtime = client.app.state.runtime
+    runtime.enabled = frozenset({"perception"})
+    runtime.perception = Fake()
+    from tests.conftest import pair_v2_key
+
+    device_id, token, _ = pair_v2_key(db)
+    phone = (device_id, token, stored_key(db, device_id, "k-bio", "biometric"), "k-bio")
+    headers = auth(token)
+    assert client.get("/v1/perception", headers=headers).json()["key_promotion"] is False
+
+    unsigned = client.post("/v1/perception", headers=headers, json={"key_promotion": True})
+    assert (unsigned.status_code, code(unsigned)) == (403, "biometric_required")
+    other = client.post(
+        "/v1/perception", headers=sign(client, phone, policy.OP, policy.OFF), json={"key_promotion": True}
     )
-    assert named == ["perception/store/policy.py", "perception/store/replay.py"]
+    assert (other.status_code, code(other)) == (403, "biometric_required")
+    on_op = sign(client, phone, "perception_on", policy.ON)
+    another_op = client.post("/v1/perception", headers=on_op, json={"key_promotion": True})
+    assert (another_op.status_code, code(another_op)) == (403, "biometric_required")
+    assert not policy.key_promotion(db)
+
+    done = client.post(
+        "/v1/perception", headers=sign(client, phone, policy.OP, policy.ON), json={"key_promotion": True}
+    )
+    assert done.status_code == 200 and done.json()["key_promotion"] is True
+    assert policy.key_promotion(db)
+    assert client.get("/v1/perception", headers=headers).json()["key_promotion"] is True
+    assert ("turn_on",) not in [c[:1] for c in runtime.perception.calls]  # the opt-in is another setting
+
+    # PATCH /v1/settings cannot set it (no such setting), and does not show it; another PATCH keeps it
+    attempt = client.patch("/v1/settings", headers=headers, json={"perception": {"key_promotion": "off"}})
+    assert attempt.status_code == 400 and code(attempt) == "validation_failed"
+    assert "perception" not in client.get("/v1/settings", headers=headers).json()
+    kept = client.patch("/v1/settings", headers=headers, json={"reminders": {"event_lead_min": 20}})
+    assert kept.status_code == 200 and "perception" not in kept.json()
+    assert policy.key_promotion(db)
+
+    off = client.post(
+        "/v1/perception", headers=sign(client, phone, policy.OP, policy.OFF), json={"key_promotion": False}
+    )
+    assert off.status_code == 200 and off.json()["key_promotion"] is False
+    assert not policy.key_promotion(db)

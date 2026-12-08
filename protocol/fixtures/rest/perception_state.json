@@ -1,5 +1,6 @@
 {
   "enabled": true,
+  "key_promotion": false,
   "since": "2026-12-14T09:00:00Z",
   "ready": {
     "model": true,

@@ -331,7 +331,7 @@ def test_an_undo_after_a_re_raise_of_an_earlier_action_still_demotes(client, db,
     verdict = client.portal.call(lambda: autonomy.verdict("calendar_create", outside=False, others=False))
     assert verdict == "tell"  # kept: nothing to demote
     db.execute(
-        "UPDATE approvals SET undone_at = %s", (clock.now - timedelta(hours=1),)
+        "UPDATE approvals SET undone_at = %s, undone_auth = 'device'", (clock.now - timedelta(hours=1),)
     )  # undone after the raise
     verdict = client.portal.call(lambda: autonomy.verdict("calendar_create", outside=False, others=False))
     assert verdict == "ask"

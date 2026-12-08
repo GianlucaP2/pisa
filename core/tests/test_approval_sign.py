@@ -16,11 +16,13 @@ from pisa_conformance.validate import EXT_ID, errors
 from pisa.domain.approval_sign import (
     ApprovalVerifier,
     canonical,
+    canonical_undo,
     digest,
     interrupt_for,
     jcs,
     normalise_recipients,
     parse_canonical,
+    undo_interrupt_id_for,
 )
 
 V2 = data_root()
@@ -275,3 +277,57 @@ def test_the_app_hashes_the_payload_as_sent(case: dict[str, Any]) -> None:
 def test_every_payload_as_sent_vector_runs() -> None:
     cases = VECTORS["payloadAsSent"]["cases"]
     assert len(cases) >= 9 and any(not c["matchesTheServer"] for c in cases)
+
+
+# --- contract 2.10: the signed undo, `pisa-undo/1` (a vector of its own; the approval vectors are unchanged)
+UNDO_VECTOR = {
+    "fields": {
+        "server": "srv-a41d77c0e5f3a41d77c0e5",
+        "device": "11111111-2222-4333-8444-555555555555",
+        "interrupt_id": "undo-0d4c1f0a-5b1e-4f6a-9a37-2f5e7c1b8d90",
+        "digest_hex": "7d1c1d3b6b0a1f0a8e2d0a4e9a1f5c3b2d7e6f8091a2b3c4d5e6f708192a3b4c",
+        "policy": 3,
+        "floor": "biometric",
+        "nonce": "n0nce-undo-example",
+        "expires_at": "2026-12-05T10:05:00Z",
+    },
+    "text": "pisa-undo/1\n"
+    "server=srv-a41d77c0e5f3a41d77c0e5\n"
+    "device=11111111-2222-4333-8444-555555555555\n"
+    "interrupt_id=undo-0d4c1f0a-5b1e-4f6a-9a37-2f5e7c1b8d90\n"
+    "digest=7d1c1d3b6b0a1f0a8e2d0a4e9a1f5c3b2d7e6f8091a2b3c4d5e6f708192a3b4c\n"
+    "policy=3\n"
+    "floor=biometric\n"
+    "nonce=n0nce-undo-example\n"
+    "expires_at=2026-12-05T10:05:00Z",
+}
+
+
+def test_the_undo_canonical_is_byte_for_byte_the_vector() -> None:
+    assert canonical_undo(**UNDO_VECTOR["fields"]) == UNDO_VECTOR["text"]  # type: ignore[arg-type]
+    assert (
+        undo_interrupt_id_for("0d4c1f0a-5b1e-4f6a-9a37-2f5e7c1b8d90") == UNDO_VECTOR["fields"]["interrupt_id"]
+    )  # type: ignore[index]
+
+
+def test_the_undo_canonical_binds_the_digest_the_policy_and_the_floor() -> None:
+    base = dict(UNDO_VECTOR["fields"])  # type: ignore[arg-type]
+    for key, other in (("digest_hex", "0" * 64), ("policy", 4), ("floor", "presence"), ("device", "x")):
+        assert canonical_undo(**{**base, key: other}) != UNDO_VECTOR["text"]  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"interrupt_id": "int-0d4c1f0a"},  # an approval's interrupt is not an undo's
+        {"interrupt_id": "undo-"},
+        {"digest_hex": "ABC"},
+        {"floor": "root"},
+        {"policy": 0},
+        {"nonce": "a\nb"},
+        {"server": "a=b"},
+    ],
+)
+def test_the_undo_canonical_refuses_what_is_not_this_shape(bad: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        canonical_undo(**{**UNDO_VECTOR["fields"], **bad})  # type: ignore[arg-type]

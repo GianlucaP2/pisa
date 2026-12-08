@@ -560,7 +560,9 @@ class McpGmailSource:
             message.setdefault("threadId", thread_id)
             shaped = gmail_shape(message, index=index, previous=previous, zone=self._zone)
             try:
-                messages.append(await asyncio.to_thread(parse_message, shaped, None, lang=self._lang))
+                messages.append(
+                    await asyncio.to_thread(parse_message, shaped, None, lang=self._lang, threading=False)
+                )
             except (KeyError, ValueError, TypeError):
                 raise ConnectorError(
                     f"Gmail returned a message Pisa could not read ({message['id']})."

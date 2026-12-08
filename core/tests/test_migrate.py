@@ -7,6 +7,7 @@ baseline reproduces it. A reviewed schema change regenerates it:
 `uv run python -m tests.test_migrate postgresql://.../a_migrated_database`.
 """
 
+import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -71,8 +72,17 @@ FROM model_slots
 """
 
 
+# Migration 0047 fixes the time it ran in a constraint (`legacy` undos predate it): one schema whenever.
+_MIGRATED_AT = re.compile(r"'\d{4}-\d\d-\d\d \d\d:\d\d:[\d.]+[+-][\d:]+'::timestamp with time zone")
+
+
+def at_migration(definition: str) -> str:
+    """A constraint's text with the migration time it holds put as `<migrated at>`."""
+    return _MIGRATED_AT.sub("'<migrated at>'::timestamp with time zone", definition)
+
+
 def schema_fingerprint(conn: psycopg.Connection) -> list[str]:
-    return sorted(str(row[0]) for row in conn.execute(_FINGERPRINT).fetchall())
+    return sorted(at_migration(str(row[0])) for row in conn.execute(_FINGERPRINT).fetchall())
 
 
 @pytest.fixture

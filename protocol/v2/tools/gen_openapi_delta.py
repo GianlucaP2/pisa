@@ -64,12 +64,16 @@ def op(summary: str, tag: str, responses: dict[str, Any], *, op_id: str, auth: b
 # (v0.1.4's Connections: the user's OK of a paid maps or web provider and its monthly cap, target
 # '<provider>:<cap in cents>'), plus conversation (v0.1.4: a device deletes its own conversation, target its thread
 # 'conversation:<deviceId>'), plus alias_confirm (v0.1.6, contract 2.5: an address confirmed as the user's own, its mail
-# then their words; target the address in lowercase).
+# then their words; target the address in lowercase), plus perception_on, perception_off and perception_answer (v1's
+# contract 2.9: the second reading of their mail turned on or off, and an answer to one of its questions; ruling A1,
+# v2 mirrors v1's signed ops), plus perception_key_promotion (v1's contract 2.10: pisa may apply a step on its own
+# from a key it can stand behind; target `on` or `off`).
 DEVICE_OPS = ["revoke_device", "provider_key", "google_connect", "google_disconnect", "place_key",
               "google_credentials", "messages_retention", "erase", "connector", "connector_credential", "connector_consent",
               "model_server", "pairing_offer", "pairing_confirm", "paid_ack",
               "conversation", "alias_confirm", "google_ai_tier", "ai_slot", "voice_budget_guard", "ai_caps_raise",
-              "google_saved_approval", "signing_policy", "signing_policy_cancel"]
+              "google_saved_approval", "signing_policy", "signing_policy_cancel", "perception_on", "perception_off", "perception_answer",
+              "perception_key_promotion"]
 PAIRING_OPS = ["pairing_offer", "pairing_confirm"]  # pairing a new device from an already-paired phone (§4.3.1)
 CAPS = ["tools", "json_schema", "json_object", "tool_choice", "vision", "audio", "embeddings"]
 CREF = lambda name: {"$ref": f"#/components/schemas/{name}"}  # noqa: E731

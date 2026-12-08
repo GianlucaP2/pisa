@@ -103,7 +103,11 @@ from pisa.perception.store import party
 
 QUESTIONS_FILE = BUILTIN_ROOT / "questions.toml"
 FORMAT = "questions-1"
-KINDS = ("confirm_step", "confirm_matter", "identity", "contradiction", "overdue", "lookalike")
+KINDS = ("confirm_step", "confirm_matter", "identity", "contradiction", "overdue", "lookalike", "applied")
+# a step the owner's key promotion applied with no question (`replay.BY_KEY_PROMOTION`): a card that asks
+# nothing, released at once outside the day's budget, whose one reply is `undo` (`APPLIED_REPLY`)
+APPLIED = "applied"
+APPLIED_REPLY = "undo"
 # the kinds with a template: `identity` is never shown (D15)
 SHOWN = tuple(k for k in KINDS if k != "identity")
 SLOTS = ("when", "amount")  # the facets a contradiction may be asked about (a date, an amount): D15
@@ -160,7 +164,11 @@ def load_config(path: Path = QUESTIONS_FILE) -> Config:
     notes = {k: dict(v) for k, v in doc.get("note", {}).items()}
     slot_names = {k: dict(v) for k, v in doc.get("slot", {}).items()}
     kinds, slots = tuple(doc.get("kinds", KINDS)), tuple(doc.get("slots", SLOTS))
-    if set(templates) != set(SHOWN) or set(replies) != {*REPLIES, "neither"} or set(notes) != set(NOTES):
+    if (
+        set(templates) != set(SHOWN)
+        or set(replies) != {*REPLIES, "neither", APPLIED_REPLY}
+        or set(notes) != set(NOTES)
+    ):
         raise ValueError("questions_texts")
     if not set(kinds) <= set(SHOWN) or len(set(kinds)) != len(kinds) or set(slots) != set(slot_names):
         raise ValueError("questions_kinds")
@@ -816,8 +824,12 @@ def refresh(conn: psycopg.Connection, types: GraphTypes, table: cal.Table, confi
     }
     found = [c for c in candidates(conn, types, table, config) if (c.kind, _matter(c.about)) not in silenced]
     ids = [c.id for c in found]
-    # the merge proposals' questions written at proposal time (tools.run) give way to the manager's own
-    conn.execute("DELETE FROM perception.question WHERE state = 'candidate' AND NOT (id = ANY(%s))", (ids,))
+    # the merge proposals' questions written at proposal time (tools.run) give way to the manager's own; an
+    # `applied` card is the replay's (`replay.write`), never a candidate of the doubts
+    conn.execute(
+        "DELETE FROM perception.question WHERE state = 'candidate' AND kind <> %s AND NOT (id = ANY(%s))",
+        (APPLIED, ids),
+    )
     for c in found:
         value = sum(c.doubts.values())
         conn.execute(
@@ -838,7 +850,8 @@ class Released:
     released: tuple[UUID, ...]
     expired: tuple[UUID, ...]
     day: date
-    before: int  # questions already released that day
+    before: int  # questions already released that day (`applied` cards never count)
+    applied: tuple[UUID, ...] = ()  # the `applied` cards released at once, outside the budget
 
 
 def _doubts(about: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str], float]:
@@ -873,26 +886,32 @@ def release(
     from pisa.perception.store import overdue  # overdue reads this module's claims
 
     expired = expire(conn, now)
+    applied = tuple(
+        r[0]
+        for r in conn.execute(
+            "UPDATE perception.question SET state = 'released', released_at = %s, expires_at = %s "
+            "WHERE kind = %s AND state = 'candidate' RETURNING id",
+            (now, now + config.expire_after, APPLIED),
+        ).fetchall()
+    )  # at once and outside the budget: an applied card asks nothing, so it takes no question's place
     tz = ZoneInfo(zone)
     day = now.astimezone(tz).date()
     start = datetime.combine(day, datetime.min.time(), tz)
-    row = conn.execute(
-        "SELECT count(*) FROM perception.question WHERE released_at >= %s AND released_at < %s",
-        (start, start + timedelta(days=1)),
-    ).fetchone()
-    before = int(row[0]) if row is not None else 0
+    before = released_on(conn, start)
     left = config.budget - before
     if left <= 0:
-        return Released((), tuple(expired), day, before)
+        return Released((), tuple(expired), day, before, applied)
     covered: set[tuple[str, str]] = set()
-    for (about,) in conn.execute("SELECT about FROM perception.question WHERE state = 'released'").fetchall():
+    for (about,) in conn.execute(
+        "SELECT about FROM perception.question WHERE state = 'released' AND kind <> %s", (APPLIED,)
+    ).fetchall():
         covered |= set(_doubts(about))
     rows = [
         r
         for r in conn.execute(
             "SELECT id, kind, about, options FROM perception.question WHERE state = 'candidate' "
-            "AND (ask_window IS NULL OR ask_window @> %s::timestamptz)",
-            (now,),
+            "AND kind <> %s AND (ask_window IS NULL OR ask_window @> %s::timestamptz)",
+            (APPLIED, now),
         ).fetchall()
         if askable(conn, r[1], r[2], config, zone)
     ]
@@ -909,7 +928,18 @@ def release(
             "ask_window = NULL WHERE id = %s",
             (now, now + config.expire_after, qid),
         )
-    return Released(tuple(chosen), tuple(expired), day, before)
+    return Released(tuple(chosen), tuple(expired), day, before, applied)
+
+
+def released_on(conn: psycopg.Connection, start: datetime) -> int:
+    """The questions released in the user's day that starts at `start`: what the day's budget counts. An
+    `applied` card is outside the budget, so it never counts."""
+    row = conn.execute(
+        "SELECT count(*) FROM perception.question WHERE released_at >= %s AND released_at < %s "
+        "AND kind <> %s",
+        (start, start + timedelta(days=1), APPLIED),
+    ).fetchone()
+    return int(row[0]) if row is not None else 0
 
 
 def _cover(
@@ -1257,6 +1287,8 @@ def snooze_window(now: datetime, config: Config) -> Range[datetime]:
 
 
 __all__ = [
+    "APPLIED",
+    "APPLIED_REPLY",
     "DOUBT_KINDS",
     "HELD_REASONS",
     "KINDS",
@@ -1286,6 +1318,7 @@ __all__ = [
     "question_id",
     "refresh",
     "release",
+    "released_on",
     "sender",
     "snooze_window",
     "stray",

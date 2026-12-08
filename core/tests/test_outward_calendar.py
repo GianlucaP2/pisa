@@ -3,7 +3,8 @@ calendar change Google tells other people about (`send_updates` other than "none
 never runs on the user's words or on a choice alone, whatever path asks for it and from whichever device. It
 becomes one approval card in class `send`, under the send floor and D-166 (one yes, the latch, at most once):
 a qualifying device's one tap or word yes runs it, anything else gets the signing sheet (SG-5). A quiet change
-to the owner's own calendar (`send_updates` "none") runs on their words as before.
+to the owner's own calendar (`send_updates` "none") runs on their words at `device` policy; above it (PK-3) it
+is a card too.
 
 The option chosen with its invited named and the direct `act()` fail on the line before it: both ran the
 change, attendees emailed, with no card."""
@@ -139,17 +140,16 @@ def test_at_presence_the_phone_s_words_with_attendees_are_a_card_signed_yes_runs
 # --- a quiet change: unchanged ------------------------------------------------------------------------------
 
 
-def test_at_presence_a_quiet_change_on_the_computer_s_words_runs_at_once(  # type: ignore[no-untyped-def]
+def test_at_presence_a_quiet_change_on_the_computer_s_words_waits_as_a_card(  # type: ignore[no-untyped-def]
     client, db, google, phone, cli
 ) -> None:
-    """The owner's own event, no one to tell: the computer's words move it at once, as before (a quiet
-    change's floor is LATER)."""
+    """The owner's own event, no one to tell: at `device` the words move it at once; above it (PK-3) the
+    words decide nothing and it waits as a card (see test_act_above_device)."""
     set_policy(db, "presence")
     cli_id, _ = cli
     call(google, db)
     move_call(client, cli_id)
-    ((_, _, params, _),) = patches(google)
-    assert params["sendUpdates"] == ["none"] and row(db)[1:3] == ("done", "words")
+    assert not patches(google) and row(db)[1:3] == ("pending", "words")
 
 
 # --- act() itself never runs an outward change -------------------------------------------------------------

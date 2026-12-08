@@ -69,6 +69,11 @@ DENY_ONCE = "DENY_ONCE"
 # the only calls a saved approval may cover: the reads pisa's background mail sync makes. Never a write or a
 # send: those need the person's fresh answer every time.
 SAVED_TOOLS: frozenset[str] = frozenset({"search_threads", "get_thread"})
+# the tools pisa calls that only read; any other tool is a write for the daily budget (matched exactly)
+READ_TOOLS: frozenset[str] = frozenset(
+    {"list_calendars", "list_events", "get_event", "search_threads", "get_thread", "get_message", "get_draft",
+     "list_drafts"}
+)  # fmt: skip
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024  # any reply larger than this is refused before it is parsed
 TOOLS_PAGES_MAX = 10  # `tools/list` pages: a cursor that never ends stops here
 # Google's refusal of the client itself (an OAuth client not marked for an agent, the MCP API not enabled in
@@ -231,9 +236,10 @@ class McpClient:
         (`MAX_RESPONSE_BYTES` by default); a larger one is refused (`TooLarge`) before it is read whole."""
         return await self._call(tool, {"name": tool, "arguments": arguments}, write=write, limit=limit)
 
-    async def relay(self, answer: PersonAnswer, *, write: bool = True) -> dict[str, Any]:
+    async def relay(self, answer: PersonAnswer) -> dict[str, Any]:
         """The same call again, carrying the person's answer to Google's prompt (their choice, or their no as
-        `decline`). The only place an answer reaches Google: it is never made up here."""
+        `decline`). The only place an answer reaches Google: it is never made up here. It is counted by the
+        prompt's own tool: a read tool is a read, any other a write."""
         prompt = answer.prompt
         if answer.choice is not None and answer.choice not in {v for v, _ in prompt.choices}:
             raise ConnectorError("That is not one of the choices Google offered.")
@@ -253,7 +259,7 @@ class McpClient:
             "inputResponses": {prompt.key: response},
             "requestState": prompt.request_state,
         }
-        return await self._call(prompt.tool, params, write=write)
+        return await self._call(prompt.tool, params, write=prompt.tool not in READ_TOOLS)
 
     async def _call(
         self, tool: str, params: dict[str, Any], *, write: bool, limit: int | None = None
@@ -493,8 +499,9 @@ def _agentic(text: str) -> bool:
 
 
 def _reply(response: httpx.Response, rid: int) -> dict[str, Any] | None:
+    """The reply to request `rid`: the result or error of that id, else a request asked inside the stream;
+    a reply of another id is no answer (None)."""
     if "text/event-stream" in response.headers.get("content-type", ""):
-        found: dict[str, Any] | None = None
         asked: dict[str, Any] | None = None
         for block in response.text.replace("\r\n", "\n").split("\n\n"):
             data = "\n".join(line[5:].lstrip() for line in block.split("\n") if line.startswith("data:"))
@@ -503,19 +510,18 @@ def _reply(response: httpx.Response, rid: int) -> dict[str, Any] | None:
             except ValueError:
                 continue
             if isinstance(event, dict) and ("result" in event or "error" in event):
-                found = event
                 if event.get("id") == rid:
                     return event
-            elif isinstance(event, dict) and event.get("method") == "elicitation/create" and found is None:
+            elif isinstance(event, dict) and event.get("method") == "elicitation/create":
                 asked = event  # a server request, never answered by Pisa (unless the result follows)
-        return found if found is not None else asked
+        return asked
     try:
         body: Any = response.json()
     except ValueError:
         return None
     if isinstance(body, list):  # a batch: the answer to this request
         body = next((b for b in body if isinstance(b, dict) and b.get("id") == rid), None)
-    return body if isinstance(body, dict) else None
+    return body if isinstance(body, dict) and body.get("id") == rid else None
 
 
 def _asks(result: Any) -> bool:

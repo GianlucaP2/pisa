@@ -6,9 +6,11 @@ from typing import Any
 from fastapi import APIRouter, Response
 
 from pisa.api import autopilot_schemas as s
+from pisa.api import schemas
 from pisa.api.deps import DeviceDep, LangDep, RuntimeDep
 from pisa.api.rest import ERROR_RESPONSES
 from pisa.services import guardian_tick, phone_keys
+from pisa.services.approval_runs import ApprovalUndoIn
 
 router = APIRouter(prefix="/v1", tags=["autopilot"], responses=ERROR_RESPONSES)
 
@@ -40,12 +42,28 @@ async def guardian_holding(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
         return {"holding": await guardian_tick.holding(conn)}
 
 
-@router.post("/ledger/{line_id}/undo", response_model=s.LedgerLine)
-async def ledger_undo(line_id: str, device: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+@router.post(
+    "/ledger/{line_id}/undo",
+    response_model=s.LedgerLine,
+    responses={403: {"model": schemas.ErrorResponse, "description": "signature_kind_required"}},
+)
+async def ledger_undo(
+    line_id: str,
+    device: DeviceDep,
+    runtime: RuntimeDep,
+    body: ApprovalUndoIn | None = None,
+) -> dict[str, Any]:
     """The line's own Undo while it lasts (409 `undo_expired` after, or when it never had one). Contract 2.8:
     a calendar change's undo Google tells the attendees about is a send: 403 `signature_kind_required` from a
-    device that holds no key of the kind the signing policy asks for `send`, and nothing is sent."""
-    return await runtime.autopilot.ledger.undo(line_id, device=device.id)
+    device that holds no key of the kind the signing policy asks for `send`, and nothing is sent. Contract
+    2.10 (A1): an approval-backed line (`approval_id`) takes the optional body of `POST
+    /v1/approvals/{approval_id}/undo` (`ApprovalUndoIn`) and is undone as that is, checked the same way:
+    unsigned above `device` is 403 `signature_kind_required`. A body on any other line is 400
+    `validation_failed`."""
+    signature = None if body is None else body.model_dump(exclude_none=True)
+    return await runtime.autopilot.ledger.undo(
+        line_id, device=device.id, signature=signature, verify=runtime.autopilot.keys.verify_undo
+    )
 
 
 # --- stop everything ----------------------------------------------------------------------------------------
@@ -157,17 +175,56 @@ async def phone_challenge(body: s.ChallengeIn, device: DeviceDep, runtime: Runti
         device.id,
         skill=runtime.autopilot.skills.challenge,
         approval_subject=runtime.approvals.challenge_subject,
+        undo_subject=runtime.approvals.undo_subject,
     )
 
 
-@router.post("/phone/keys", status_code=201, response_model=s.PhoneKey)
-async def phone_key(body: s.PhoneKeyIn, device: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+@router.get(
+    "/phone-keys",
+    response_model=s.PhoneKeyList,
+    responses={501: {"model": schemas.ErrorResponse, "description": "not_implemented"}},
+)
+async def phone_keys_list(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+    """Contract 2.10: this server's phone keys, oldest first: `key_id`, `device_id`, `kind`, `created_at` and
+    the device's `platform`. No public key and no secret. Any paired device may read it."""
+    return {"keys": await runtime.autopilot.keys.listed()}
+
+
+@router.post(
+    "/phone/keys",
+    status_code=201,
+    response_model=s.PhoneKey,
+    responses={
+        200: {
+            "model": s.PhoneKey,
+            "description": "The identical registration again (the same key id, public key, device and kind): "
+            "the key as it was registered",
+        },
+        409: {
+            "model": schemas.ErrorResponse,
+            "description": "phone_key_taken (contract 2.10): this key id is held by another key on this "
+            "server; make a new key on the iPhone and register it",
+        },
+    },
+)
+async def phone_key(
+    body: s.PhoneKeyIn, device: DeviceDep, runtime: RuntimeDep, response: Response, lang: LangDep
+) -> dict[str, Any]:
     """Register this device's P-256 key with the kind it proves (contract 2.8): `presence` or `biometric` by
     App Attest (`attestation`) or by a vouch over an `add_key` challenge naming the key, its kind and this
     device, by a key at least as strong; with no proof, `device`. While no presence-or-better key exists, a
     host-paired iPhone registers without a vouch; then every new key needs one. The exception: a device that
     holds a Face ID key from before 0.1.10 (`proof` `migrated`) registers one attested key without a vouch,
-    once, in place of it, at a kind no higher than the old key's and no lower than the policy asks."""
+    once, in place of it, at a kind no higher than the old key's and no lower than the policy asks.
+    Contract 2.10: a key id another key already holds on this server is 409 `phone_key_taken`
+    (`message`: "This
+    key id is already in use on this server: make a new key on the iPhone and register it."); the app makes a
+    new key and registers that. The identical registration again (the same key id, public key, device and
+    kind) answers 200 with the key as it was registered."""
+    again = await runtime.autopilot.keys.existing(body.key_id, body.public_key, device.id, body.kind)
+    if again is not None:
+        response.status_code = 200
+        return again
     return await runtime.autopilot.keys.register(
         body.key_id,
         body.public_key,
@@ -181,6 +238,7 @@ async def phone_key(body: s.PhoneKeyIn, device: DeviceDep, runtime: RuntimeDep) 
         attestation=body.attestation,
         attest_key_id=body.attest_key_id,
         attest_nonce=body.attest_nonce,
+        lang=lang,
     )
 
 

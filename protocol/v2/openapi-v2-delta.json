@@ -1613,7 +1613,11 @@
               "ai_caps_raise",
               "google_saved_approval",
               "signing_policy",
-              "signing_policy_cancel"
+              "signing_policy_cancel",
+              "perception_on",
+              "perception_off",
+              "perception_answer",
+              "perception_key_promotion"
             ],
             "x-pisa-pairing-ops": [
               "pairing_offer",

@@ -27,6 +27,9 @@ reachability test, no orphan.
 **Selectors** keep their positions and fragments but lose the text they quote (`exact`, `prefix`,
 `suffix`): the segment's id is a hash and does not change.
 
+**The live queue** (`perception.intake`, source ids and codes, no text): a done or skipped row is deleted 30
+days after it finished (`purge_intake`, in batches); pending and failed rows are never purged by age.
+
 **Not done here** (later rulings, under `knowledge` and `google-addendum`): the pointer layer (`proof_ref`,
 `thread_ref`) is never nulled; a re-fetch is never made.
 
@@ -54,7 +57,10 @@ from pisa.perception.store.grade import Corroboration
 from pisa.perception.store.graph import Op, Target
 
 AGENT = "perception.expire"
+BATCH = 25  # observations per transaction (and per hold of the lock)
 KEY_AFTER_CLOSE = timedelta(days=30)  # a hard key of a matter stays shown this long after the matter closed
+INTAKE_KEPT = timedelta(days=30)  # a done or skipped queue row stays this long after it finished
+INTAKE_BATCH = 500
 
 
 @dataclass(frozen=True)
@@ -384,7 +390,38 @@ def _lapsed_keys(conn: psycopg.Connection, now: datetime, tally: Counter[str]) -
     _expire_graph_text(conn, [], [r[0] for r in rows], now, tally)
 
 
+def purge_intake(conn: psycopg.Connection, now: datetime) -> int:
+    """The live queue's rows (`perception.intake`) that are done or skipped and finished more than 30 days
+    ago: they hold a source id and a code, no text, and go with their mail. Pending and failed rows stay at
+    any age. One transaction per batch; returns the count, never a ref."""
+    total = 0
+    while True:
+        with conn.transaction():
+            cur = conn.execute(
+                "DELETE FROM perception.intake WHERE (sense, source_ref) IN ("
+                "SELECT sense, source_ref FROM perception.intake WHERE state IN ('done', 'skipped') "
+                "AND coalesce(done_at, enqueued_at) < %s ORDER BY coalesce(done_at, enqueued_at) LIMIT %s)",
+                (now - INTAKE_KEPT, INTAKE_BATCH),
+            )
+            n = max(cur.rowcount, 0)
+        total += n
+        if n < INTAKE_BATCH:
+            return total
+
+
 # -- the job -------------------------------------------------------------------------------------------------
+
+
+def _take(conn: psycopg.Connection, lock: int | None, wait_s: float) -> None:
+    """Inside a transaction: the lock for this batch, released at its commit or rollback."""
+    if lock is None:
+        return
+    conn.execute("SELECT set_config('lock_timeout', %s, true)", (f"{int(wait_s * 1000)}ms",))
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (lock,))
+
+
+def _still_there(conn: psycopg.Connection, o: _Observation) -> bool:
+    return conn.execute("SELECT 1 FROM perception.observation WHERE id = %s", (o.id,)).fetchone() is not None
 
 
 def run(
@@ -397,25 +434,57 @@ def run(
     rule: Corroboration,
     blobs: BlobStore,
     disconnected: frozenset[str],
+    lock: int | None = None,
+    lock_wait_s: float = 120.0,
 ) -> Expired:
-    """Apply the retention decisions at `now`: expire what has run out, erase what the profile purges. One
-    transaction per observation; the files of destroyed blobs are removed after each commit."""
+    """Apply the retention decisions at `now`: expire what has run out, erase what the profile purges.
+
+    One transaction per batch of at most `BATCH` observations. With `lock` (the PERCEPTION advisory lock) each
+    batch takes it as its transaction's first step and releases it at the commit, so a long run does not hold
+    ingest and erase off for its whole length; a batch waits at most `lock_wait_s` for it
+    (`psycopg.errors.LockNotAvailable` after that). An observation is decided inside the batch's lock, so an
+    erase that ran between two batches is seen: a row that is gone is skipped. The files of destroyed blobs
+    are removed after each commit."""
     tally: Counter[str] = Counter()
     purge: list[bytes] = []
     expired = 0
-    for o in _candidates(conn, profile, disconnected):
-        decided = _decisions(conn, o, now, profile=profile, retention=retention, disconnected=disconnected)
-        if any(d.fate == "purged" for d in decided.values()):
-            purge.append(o.id)
-            continue
+    todo = _candidates(conn, profile, disconnected)
+    for i in range(0, len(todo), BATCH):
         with conn.transaction():
-            expired += _apply(conn, o, now, decided, types=types, rule=rule, blobs=blobs, tally=tally)
+            _take(conn, lock, lock_wait_s)
+            for o in todo[i : i + BATCH]:
+                if not _still_there(conn, o):
+                    continue
+                decided = _decisions(
+                    conn, o, now, profile=profile, retention=retention, disconnected=disconnected
+                )
+                if any(d.fate == "purged" for d in decided.values()):
+                    purge.append(o.id)
+                    continue
+                expired += _apply(conn, o, now, decided, types=types, rule=rule, blobs=blobs, tally=tally)
         if conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
             blobs.drain_pending(conn)
     with conn.transaction():
+        _take(conn, lock, lock_wait_s)
         _lapsed_keys(conn, now, tally)
-    gone = erase.erase(conn, purge, types=types, rule=rule, blobs=blobs) if purge else erase.NOTHING
+    tally["intake.purged"] += purge_intake(conn, now)
+    gone = erase.NOTHING
+    for i in range(0, len(purge), erase.BATCH):
+        with conn.transaction():  # the eraser's own transaction nests as a savepoint inside this one
+            _take(conn, lock, lock_wait_s)
+            gone += erase.erase(conn, purge[i : i + erase.BATCH], types=types, rule=rule, blobs=blobs)
+        if conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
+            blobs.drain_pending(conn)
     return Expired(expired, gone.observations, dict(tally), tally["blob"], tally["edge.retracted"])
 
 
-__all__ = ["AGENT", "KEY_AFTER_CLOSE", "Expired", "run"]
+__all__ = [
+    "AGENT",
+    "BATCH",
+    "INTAKE_BATCH",
+    "INTAKE_KEPT",
+    "KEY_AFTER_CLOSE",
+    "Expired",
+    "purge_intake",
+    "run",
+]

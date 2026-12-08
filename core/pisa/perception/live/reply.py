@@ -14,6 +14,12 @@ already answered is 409 `question_decided`; an expired one is 410 `question_expi
 question is `released` again until its `expires_at`. After 24 hours, or with no answer to take back, 409
 `undo_expired`.
 
+**An `applied` card** (contract 2.10: a step the owner's key promotion applied with no question) has one
+reply, its undo: the card is decided (`answered`, reply `undo`, with the signed undo's op id) and the matter
+is replayed, so the step is held as if the promotion had not applied it, and stays held (`replay.undone`).
+The same undo again (the same op id) answers the first result; another is 409 `question_decided`; after the
+card expired, 409 `undo_expired`. An answer to it is 400 `validation_failed`.
+
 Nothing here logs; results carry ids, codes and times.
 """
 
@@ -28,7 +34,7 @@ import psycopg
 from pisa.catalog.graph import GraphTypes
 from pisa.catalog.loader import Catalog
 from pisa.domain.errors import PisaError
-from pisa.perception.store import answers, questions
+from pisa.perception.store import answers, questions, replay
 from pisa.perception.store import erase as eraser
 from pisa.perception.store.blobs import BlobStore
 from pisa.perception.store.grade import Corroboration
@@ -119,6 +125,8 @@ def answer(
         if row is None or row[2] is None:
             raise _unknown()
         kind, state, _, expires_at, current, said = row
+        if kind == questions.APPLIED:  # its one reply is its undo (`undo`)
+            raise _no_reply(reply)
         source = f"pisa:app/{device}"
         stored = conn.execute(
             "SELECT id, t_captured FROM perception.observation WHERE source = %s AND subject = %s",
@@ -169,6 +177,12 @@ def _no_option(choice: str | None) -> PisaError:
     )
 
 
+def _no_reply(reply: str) -> PisaError:
+    return PisaError(
+        "validation_failed", f"There is no option {reply!r} in these options.", "Check the request"
+    )
+
+
 def _unknown() -> PisaError:
     return PisaError("not_found", "There is no question with that id.", "Check the id")
 
@@ -181,20 +195,27 @@ def undo(
     now: datetime,
     lock: int,
     after: Callable[[psycopg.Connection], None],
+    op_id: str = "",
 ) -> dict[str, Any]:
     """Take the question's answer back within 24 hours: the answer's observation is erased and the question is
-    `released` again until its `expires_at` (`{"question", "state": "released"}`). Raises `Busy`, and a
-    `PisaError`: 404 `not_found`, 409 `undo_expired`, 410 `question_expired`."""
+    `released` again until its `expires_at` (`{"question", "state": "released"}`). An `applied` card's undo
+    takes back the promoted step instead (see the module docstring; `op_id` the signed undo's). Raises
+    `Busy`, and a `PisaError`: 404 `not_found`, 409 `undo_expired` or `question_decided`, 410
+    `question_expired`."""
     with conn.transaction():
         take(conn, lock)
         row = conn.execute(
-            "SELECT released_at, expires_at, answer_observation FROM perception.question "
-            "WHERE id = %s FOR UPDATE",
+            "SELECT released_at, expires_at, answer_observation, kind, state, reply, undone_by, about "
+            "FROM perception.question WHERE id = %s FOR UPDATE",
             (question,),
         ).fetchone()
         if row is None:
             raise _unknown()
-        released_at, expires_at, current = row
+        released_at, expires_at, current, kind, state, said, undone_by, about = row
+        if kind == questions.APPLIED:
+            return _undo_applied(
+                conn, kit, question, state, said, undone_by, released_at, expires_at, about, now, op_id, after
+            )
         taken = (
             conn.execute(
                 "SELECT t_captured FROM perception.observation WHERE id = %s", (bytes(current),)
@@ -215,6 +236,32 @@ def undo(
         )
         after(conn)
         return {"question": str(question), "state": "released"}
+
+
+def _undo_applied(
+    conn: psycopg.Connection, kit: Kit, question: UUID, state: str, said: str | None, undone_by: str | None,
+    released_at: datetime | None, expires_at: datetime | None, about: Any, now: datetime, op_id: str,
+    after: Callable[[psycopg.Connection], None],
+) -> dict[str, Any]:  # fmt: skip
+    """An `applied` card's undo, inside the caller's transaction (see the module docstring)."""
+    done = {"question": str(question), "state": "released"}
+    if said == questions.APPLIED_REPLY:
+        if op_id and undone_by == op_id:
+            return done  # the same undo again: the first result
+        raise kit.error("question_decided")
+    if released_at is None:
+        raise _unknown()
+    if state != "released" or (expires_at is not None and expires_at <= now):
+        raise PisaError("undo_expired", "This can't be undone any more.", "Change it by hand")
+    conn.execute(
+        "UPDATE perception.question SET state = 'answered', reply = %s, answered_at = %s, undone_by = %s "
+        "WHERE id = %s",
+        (questions.APPLIED_REPLY, now, op_id or None, question),
+    )
+    matters = [UUID(a["id"]) for a in about if a["kind"] == "matter"]
+    replay.run(conn, matters, kit.types)  # the step is held again, and asked about as V14 says
+    after(conn)
+    return done
 
 
 __all__ = ["LOCK_WAIT_MS", "STATES", "UNDO_FOR", "Busy", "Kit", "answer", "take", "undo"]

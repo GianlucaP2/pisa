@@ -9,21 +9,25 @@ token, when it has a TLS pin to show), and only the revision of its AI disclosur
 provider names or anything of the user's.
 """
 
+import hashlib
 import ipaddress
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, Request
 
 from pisa import __version__
 from pisa.api import schemas
-from pisa.api.deps import RuntimeDep
+from pisa.api.deps import DeviceDep, RuntimeDep
 from pisa.api.perception import perception_on
 from pisa.api.rest import ERROR_RESPONSES
+from pisa.catalog.digest import canonical_json
 from pisa.db.errors import UNREACHABLE, database_unreachable
 from pisa.db.migrate import latest_version
 from pisa.domain import experimental
 from pisa.domain import protocol_versions as versions
 from pisa.logging import get_logger
+from pisa.perception.store.questions import load_labels
 from pisa.services import a2ui, disclosure, endpoints
 from pisa.services.phone_notify import phone_notify_on
 from pisa.services.push import APNS_SECRET
@@ -268,6 +272,20 @@ async def discovery(runtime: Any, scheme: str, host: str) -> dict[str, Any]:
     if runtime.settings.docs_url:  # contract 2.6: set by the operator (PISA_DOCS_URL)
         doc["docsUrl"] = runtime.settings.docs_url
     return doc
+
+
+def texts_digest(texts: Mapping[str, Mapping[str, str]]) -> str:
+    """SHA-256 (hex) of the canonical JSON (`pisa.catalog.digest.canonical_json`, UTF-8) of a text table."""
+    return hashlib.sha256(canonical_json(texts).encode("utf-8")).hexdigest()
+
+
+@router.get("/texts/digest", response_model=schemas.TextsDigest)
+async def texts_digest_route(_: DeviceDep) -> dict[str, Any]:
+    """Contract 2.10: the digest of the user-visible text table (`sha256`, over `pisa.catalog.digest.
+    canonical_json` of every key in both languages) and its number of `keys`. The app pins it instead of
+    digests of its own; one changed word changes it. It is not part of discovery (`GET /v1/server`)."""
+    texts = load_labels().texts
+    return {"sha256": texts_digest(texts), "keys": len(texts)}
 
 
 @router.get(

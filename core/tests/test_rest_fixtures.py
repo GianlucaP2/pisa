@@ -93,3 +93,58 @@ def test_the_perception_fixtures_match_the_api_models() -> None:
     assert len(late.items) <= 3 and late.items[0].event == "shipped"
     answered = schemas.QuestionAnswered.model_validate_json(load("question_answered.json"))
     assert answered.state == "answered" and answered.question == listed.questions[0].id
+
+
+def test_the_contract_2_10_rest_fixtures_match_the_api_models() -> None:
+    """Contract 2.10, for the app's mocks: questions with an `applied` card, the phone keys, the signed undo
+    (its challenge request, the challenge and the body, the signature verifying over the canonical) and
+    the perception export."""
+    import base64
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from pisa.api import autopilot_schemas as ap
+    from pisa.api import schemas
+    from pisa.domain.approval_sign import canonical_undo, undo_interrupt_id_for
+    from pisa.services.approval_runs import ApprovalUndoIn
+
+    def load(name: str) -> str:
+        return (PROTOCOL_DIR / "fixtures" / "rest" / name).read_text()
+
+    listed = schemas.QuestionList.model_validate_json(load("questions_2_10.json"))
+    applied, ordinary = listed.questions
+    assert applied.kind == "applied" and [r.code for r in applied.replies] == ["undo"]
+    assert ordinary.kind == "confirm_step" and "undo" not in [r.code for r in ordinary.replies]
+    assert listed.budget.released_today == 1  # the applied card is outside the budget
+
+    keys = ap.PhoneKeyList.model_validate_json(load("phone_keys.json"))
+    assert len(keys.keys) == 2
+
+    export = schemas.PerceptionExport.model_validate_json(load("perception_export.json"))
+    (matter,) = export.matters
+    (entity,) = export.entities
+    assert len(matter.events) == 1 and len(matter.events[0].sources) == 1 and len(matter.parties) == 1
+    assert matter.parties[0].entity_id == entity.id and len(entity.facets) == 1
+
+    parts = json.loads(load("approval_undo_in.json"))
+    request = ap.ChallengeIn.model_validate(parts["challenge_request"])
+    challenge = ap.Challenge.model_validate(parts["challenge"])
+    body = ApprovalUndoIn.model_validate(parts["undo_body"])
+    assert request.action == "undo" and request.approval_id is not None
+    assert request.interrupt_id == undo_interrupt_id_for(request.approval_id)
+    assert challenge.action == "undo" and body.nonce == challenge.nonce
+    # The canonical is the pisa-undo/1 vector of test_approval_sign.py, and the signature verifies over it.
+    assert challenge.canonical == canonical_undo(
+        server="srv-a41d77c0e5f3a41d77c0e5",
+        device="11111111-2222-4333-8444-555555555555",
+        interrupt_id=request.interrupt_id or "",
+        digest_hex=body.digest or "",
+        policy=challenge.policy,
+        floor=challenge.floor,
+        nonce=challenge.nonce,
+        expires_at="2026-12-05T10:05:00Z",
+    )
+    public = serialization.load_der_public_key(base64.b64decode(parts["signing_public_key_der_b64"]))
+    assert isinstance(public, ec.EllipticCurvePublicKey)
+    public.verify(base64.b64decode(body.signature), challenge.canonical.encode(), ec.ECDSA(hashes.SHA256()))

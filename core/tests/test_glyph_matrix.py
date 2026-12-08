@@ -3,6 +3,7 @@ the talk's data channel. core:3 (PixelMatrix, `show_pixels`) is gone: no release
 
 import asyncio
 import json
+import re
 import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pisa.api.live import HelloFrame, negotiate
 from pisa.api.runs import HTTP_NEGOTIATED
+from pisa.brain import glyph_tools
 from pisa.brain.conversation import TurnContext, build_agent
 from pisa.brain.glyph_tools import GlyphProgram
 from pisa.brain.history import kept
@@ -201,6 +203,13 @@ def _dense_rows(count: int) -> list[dict[str, Any]]:
     return [{"x": 0, "y": n % 216, "text": "é" * 119 + "Z", "brightness": 1} for n in range(count)]
 
 
+def _frames(count: int) -> dict[str, Any]:
+    """`count` frames of 34 dense rows (4,080 marks, under the cap of 4,096 a frame): a program of the
+    tool's size, built the only way left now that a frame cannot fill the canvas."""
+    frame = {"phase": "ready", "motion": "step", "durationMs": 0, "runs": _dense_rows(34)}
+    return {"summary": "A dense drawing.", "frames": [frame] * count}
+
+
 def _sized(rows: int) -> dict[str, Any]:
     frame = {"phase": "ready", "motion": "step", "durationMs": 0, "runs": _dense_rows(rows)}
     return {"summary": "A dense drawing.", "frames": [frame]}
@@ -213,8 +222,7 @@ def _wire_bytes(frame: dict[str, Any]) -> int:
 def test_the_talk_channel_s_limit_is_below_the_largest_program_plus_its_envelope() -> None:
     """The finding the cap rests on: the tool allows 256 KiB of program, and the channel carries 64 KiB a
     message (RFC 8841's default, and the value pisa's own peer advertises), so the talk path caps lower."""
-    program = _sized(216)
-    program["frames"] = program["frames"] * 4
+    program = _frames(16)
     assert _valid(program)  # a legal program of the tool ...
     assert _wire_bytes(program) > CHANNEL_MESSAGE_MAX  # ... that no channel message could hold
     assert 256 * 1024 > CHANNEL_MESSAGE_MAX
@@ -229,8 +237,8 @@ def _valid(program: dict[str, Any]) -> bool:
 
 
 def _with_cells(count: int) -> dict[str, Any]:
-    """One dense frame and `count` tracked cells: a program that grows a few dozen bytes a step."""
-    program = _sized(216)
+    """One frame of `count` tracked cells: a program that grows a few dozen bytes a step."""
+    program = _sized(0)
     program["frames"][0]["cells"] = [
         {"id": f"c{n}", "x": n % 120, "y": n // 120, "symbol": "x", "brightness": 0.5} for n in range(count)
     ]
@@ -249,12 +257,12 @@ def test_a_program_just_under_the_cap_goes_on_the_talk_whole_and_one_step_over_i
         content = a2ui.glyph_matrix_content("glyph-matrix:x", GlyphProgram.model_validate(_with_cells(count)))
         return len(json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode())
 
-    low, high = 0, 400  # the most cells that still fit (the size only grows with them)
+    low, high = 0, 4096  # the most cells that still fit (the size only grows with them)
     while high - low > 1:
         middle = (low + high) // 2
         low, high = (middle, high) if size(middle) <= CAP - FRAME_ENVELOPE_MAX else (low, middle)
     fits = low
-    assert 0 < fits < 399
+    assert 0 < fits < 4095
     device = session(_negotiated(CORE_4))
     _, link, _, _ = _talk(device, _with_cells(fits))
     (frame,) = _sent(link)  # sent, whole: the cells are all there
@@ -277,8 +285,7 @@ def test_a_program_just_under_the_cap_goes_on_the_talk_whole_and_one_step_over_i
 def test_a_program_the_talk_channel_cannot_carry_is_refused_with_a_retry_never_cut() -> None:
     from pisa.brain.glyph_tools import TOO_LARGE_ON_TALK
 
-    program = _sized(216)
-    program["frames"] = program["frames"] * 2  # about 120 KiB: a legal program, two channel messages long
+    program = _frames(12)  # about 120 KiB: a legal program, two channel messages long
     assert _valid(program)
     device = session(_negotiated(CORE_4))
     _, link, offered, messages = _talk(device, program)
@@ -290,13 +297,12 @@ def test_a_program_the_talk_channel_cannot_carry_is_refused_with_a_retry_never_c
 
 
 def test_the_same_large_program_goes_whole_over_the_live_socket() -> None:
-    """The socket has no 64 KiB message limit: a program near the tool's 256 KiB goes as it is, uncut."""
+    """The socket has no 64 KiB message limit: a program far past 64 KiB goes as it is, uncut."""
     device = session(_negotiated(CORE_4))
     frames: list[dict[str, Any]] = []
     device.live.attach(lambda line: frames.append(json.loads(line)))
     device.live.start_run(device.thread, "run-text")
-    program = _sized(216)
-    program["frames"] = program["frames"] * 4
+    program = _frames(16)
     assert _valid(program)
     _call(device.turn_senders(None), program)
     (frame,) = [f for f in frames if f.get("event", {}).get("activityType") == "a2ui-surface"]
@@ -349,9 +355,124 @@ def test_show_glyph_matrix_refuses_invalid_data_before_emitting(invalid) -> None
     assert kept(messages) is None
 
 
-def test_a_dense_frame_can_address_every_slot_and_respects_the_wire_budget() -> None:
-    rows = [run(y=y, text="é" * 119 + "Z") for y in range(216)]
-    full = ready(runs=rows, cells=[cell(x=119, y=215, symbol="👩🏽‍💻")])
-    assert GlyphProgram.model_validate(dict(PROGRAM, frames=[full])).wire_component()["frames"] == [full]
+def _marks(count: int, symbol: str = "a") -> list[dict[str, Any]]:
+    """`count` marks as runs of 120 columns, one row each."""
+    rows, rest = divmod(count, 120)
+    runs = [run(y=y, text=symbol * 120) for y in range(rows)]
+    return runs + ([run(y=rows, text=symbol * rest)] if rest else [])
+
+
+def test_a_frame_holds_at_most_4096_marks() -> None:
+    """The server refuses what the app refuses (D-176: the catalog is not edited): 4,096 marks is the edge."""
+    bare = dict(PROGRAM, background=[])  # the sample's own background counts in every frame (as the app's)
+    ok = GlyphProgram.model_validate(dict(bare, frames=[ready(runs=_marks(4096))]))
+    assert ok.frames[0].runs
+    with pytest.raises(ValidationError, match=re.escape(glyph_tools.TOO_MANY_MARKS)):
+        GlyphProgram.model_validate(dict(bare, frames=[ready(runs=_marks(4097))]))
+    # the background counts with a frame's runs
+    with pytest.raises(ValidationError, match=re.escape(glyph_tools.TOO_MANY_MARKS)):
+        GlyphProgram.model_validate(
+            dict(
+                PROGRAM,
+                background=_marks(4000),
+                frames=[ready(runs=[run(y=100, text="b" * 97)])],
+            )
+        )
+    # a blank draws nothing
+    blanks = [run(y=y, text=" " * 120) for y in range(40)]
+    assert GlyphProgram.model_validate(dict(bare, frames=[ready(runs=_marks(4096) + blanks)]))
+
+
+def test_the_caps_are_said_in_the_approved_words() -> None:
+    assert glyph_tools.TOO_MANY_MARKS == (
+        "Not shown: a frame may hold at most 4,096 marks. Draw fewer, larger shapes (one mark at scale 3 "
+        "or 4 fills more), then try once more."
+    )
+    assert glyph_tools.TOO_MANY_SYMBOLS == (
+        "Not shown: a drawing may use at most 128 different symbols. Use fewer kinds of symbol, then try "
+        "once more."
+    )
+
+
+def test_a_program_holds_at_most_128_distinct_symbols() -> None:
+    def symbols(count: int) -> list[dict[str, Any]]:
+        return [run(y=n // 100, x=n % 100, text=chr(0x4E00 + n)) for n in range(count)]
+
+    assert GlyphProgram.model_validate(
+        dict(PROGRAM, glyphs=[], background=[], frames=[ready(runs=symbols(128))])
+    )
+    with pytest.raises(ValidationError, match=re.escape(glyph_tools.TOO_MANY_SYMBOLS)):
+        GlyphProgram.model_validate(
+            dict(PROGRAM, glyphs=[], background=[], frames=[ready(runs=symbols(129))])
+        )
+    # a symbol repeated, or the same one in a cell and a run, counts once
+    again = [*symbols(128), run(y=5, text=chr(0x4E00))]
+    assert GlyphProgram.model_validate(dict(PROGRAM, glyphs=[], background=[], frames=[ready(runs=again)]))
+
+
+def test_the_wire_budget_still_holds_with_marks_under_the_cap() -> None:
+    full = ready(cells=[cell(id=f"m{n}", x=n % 120, y=n // 120, symbol="é") for n in range(4096)])
+    assert GlyphProgram.model_validate(
+        dict(PROGRAM, glyphs=[], background=[], frames=[full])
+    ).wire_component()["frames"] == [full]
     with pytest.raises(ValidationError, match="256 KiB"):
-        GlyphProgram.model_validate(dict(PROGRAM, frames=[full] * 8))
+        GlyphProgram.model_validate(dict(PROGRAM, glyphs=[], background=[], frames=[full] * 8))
+
+
+# --- the server counts as the app does (A1: GlyphMatrixProgram.isWithinDrawingLimits, build 77) -------------
+
+
+def _app_counts(program: dict[str, Any]) -> tuple[int, int]:
+    """The app's rule, written from `GlyphMatrixSurface.marks(runs:cells:)` and `isWithinDrawingLimits`:
+    each layer (the background; a frame's runs then cells) is one mark per place, the last written wins, and
+    a run's ASCII space is no mark (any other character is, whitespace included); a frame draws
+    `background.count + frame.marks.count`; symbols are the glyph keys, every background mark and every
+    surviving frame mark, equal when canonically equivalent (NFC). Returns (the most marks a frame draws,
+    the distinct symbols)."""
+    import unicodedata
+
+    def layer(runs: list[dict[str, Any]], cells: list[dict[str, Any]]) -> dict[tuple[int, int], str]:
+        marks: dict[tuple[int, int], str] = {}
+        for r in runs:
+            for offset, grapheme in enumerate(glyph_tools.graphemes(r["text"])):
+                if grapheme != " ":
+                    marks[(r["x"] + offset, r["y"])] = grapheme
+        for c in cells:
+            marks[(c["x"], c["y"])] = c["symbol"]
+        return marks
+
+    behind = layer(program.get("background", []), [])
+    symbols = {unicodedata.normalize("NFC", g["symbol"]) for g in program.get("glyphs", [])}
+    symbols |= {unicodedata.normalize("NFC", s) for s in behind.values()}
+    most = 0
+    for frame in program["frames"]:
+        marks = layer(frame.get("runs", []), frame.get("cells", []))
+        most = max(most, len(behind) + len(marks))
+        symbols |= {unicodedata.normalize("NFC", s) for s in marks.values()}
+    return most, len(symbols)
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        # a mark on a background place: the app counts both
+        {"background": [run(x=5, y=5, text="a")], "frames": [ready(runs=[run(x=5, y=5, text="b")])]},
+        # a cell on a run's place: the cell replaces the run, one mark
+        {"frames": [ready(runs=[run(x=7, y=7, text="a")], cells=[cell(x=7, y=7, symbol="b")])]},
+        # two cells on one place: one mark
+        {"frames": [ready(cells=[cell(id="one", x=3, y=3), cell(id="two", x=3, y=3, symbol="b")])]},
+        # whitespace that is not an ASCII space is a mark with a symbol; the run's own spaces are not
+        {"frames": [ready(runs=[run(text="a\u00a0b\u3000 c"), run(y=1, text="\u200b")])]},
+        # symbols equal when canonically equivalent are one (U+00E9, e + U+0301), across a run and a cell
+        {"frames": [ready(runs=[run(text="\u00e9")], cells=[cell(x=9, symbol="e\u0301")])]},
+        # a replaced run's symbol is no symbol of the program (the frame keeps the cell)
+        {"frames": [ready(runs=[run(x=2, y=2, text="x")], cells=[cell(x=2, y=2, symbol="y")])]},
+        # the background's symbols stay even where a frame mark covers them
+        {"background": [run(x=2, y=2, text="x")], "frames": [ready(cells=[cell(x=2, y=2, symbol="y")])]},
+    ],
+    ids=["mark_on_background", "cell_on_run", "two_cells", "whitespace", "nfc_equal", "replaced", "behind"],
+)
+def test_the_server_counts_marks_and_symbols_as_the_app_does(program: dict[str, Any]) -> None:
+    model = GlyphProgram.model_validate(dict(PROGRAM, glyphs=[], background=[]) | program)
+    marks = max(glyph_tools._frame_marks(model, frame) for frame in model.frames)
+    assert (marks, len(glyph_tools._symbols(model))) == _app_counts(dict(program))

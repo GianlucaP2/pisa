@@ -60,12 +60,13 @@ from pisa.domain import app_attest, approval_sign, signing
 from pisa.domain import autonomy as autonomy_rules
 from pisa.domain import pairing as pairing_rules
 from pisa.domain.errors import PisaError
+from pisa.domain.locale import Tag
 from pisa.domain.owner import Owner
 from pisa.logging import get_logger
 from pisa.services import pairing as pairing_service
 from pisa.services import signing_policy
 
-Action = Literal["autonomy", "add_key", "skill", "approval", "device", "attest"]
+Action = Literal["autonomy", "add_key", "skill", "approval", "undo", "device", "attest"]
 DeviceOp = Literal[
     "revoke_device",
     "provider_key",
@@ -94,10 +95,17 @@ DeviceOp = Literal[
     "perception_on",  # reading their mail a second time turned on (2.9), target `on`
     "perception_off",  # turned off (2.9), target `off`
     "perception_answer",  # an answer to a question (2.9), target `<id>:<reply>[:<choice>]` or `<id>:undo`
+    "perception_key_promotion",  # pisa may apply a step on its own from a key (2.10), target `on` or `off`
 ]
 # a `device` signature travels in headers (the routes keep their bodies; DELETE has none)
 NONCE_HEADER, SIGNATURE_HEADER, KEY_ID_HEADER = "x-pisa-nonce", "x-pisa-signature", "x-pisa-key-id"
 CHALLENGE_TTL = timedelta(minutes=5)
+# contract 2.10, the message of 409 `phone_key_taken` (a key id another key holds already, on this server)
+PHONE_KEY_TAKEN: dict[Tag, str] = {
+    "en-US": "This key id is already in use on this server: make a new key on the iPhone and register it.",
+    "it-IT": "Questo identificativo di chiave è già in uso su questo server: crea una nuova chiave "
+    "sull'iPhone e registrala.",
+}
 DEVICE: signing.Kind = "device"
 ATTEST_PER_HOUR = 10  # attest challenges per device per hour (App Attest's rate limit on our side)
 _log = get_logger("pisa.phone_keys")
@@ -149,7 +157,9 @@ class Verified:
 
 # what a watch may never sign, whatever the key (a watch only rejects)
 # a skill too: a skill can enable acts, so it is no reject; and every device op
-WATCH_REFUSED: frozenset[str] = frozenset({"approval", "autonomy", "add_key", "skill", "device", "attest"})
+WATCH_REFUSED: frozenset[str] = frozenset(
+    {"approval", "undo", "autonomy", "add_key", "skill", "device", "attest"}
+)
 
 
 def _refusal(key: _Key, action: Action, requester: uuid.UUID | None, platform: str | None) -> str | None:
@@ -169,7 +179,7 @@ def _refusal(key: _Key, action: Action, requester: uuid.UUID | None, platform: s
         return None
     if requester is None or key.device != requester:  # SG-2: every key, stored ones too
         return "a key signs for its own device only"
-    if action == "approval" and key.platform == "watchos":
+    if action in ("approval", "undo") and key.platform == "watchos":
         return "a watch only rejects an approval"
     return None
 
@@ -297,10 +307,12 @@ class PhoneKeys:
         *,
         skill: Callable[[str], Awaitable[dict[str, Any]]],
         approval_subject: Callable[[str, str, uuid.UUID], Awaitable[dict[str, str]]],
+        undo_subject: Callable[[str, str, uuid.UUID], Awaitable[dict[str, str]]],
     ) -> dict[str, Any]:
         """The challenge for what the device asks to sign: an autonomy level, a new key, App Attest's client
-        data for a key, a skill turned on (`skill`: its challenge), an owner action, or an approval
-        (`approval_subject`: contract 2.8's `pisa-approval/3`, bound to `device_id`, CONTRACT-2 §6.2). 400
+        data for a key, a skill turned on (`skill`: its challenge), an owner action, an approval
+        (`approval_subject`: contract 2.8's `pisa-approval/3`, bound to `device_id`, CONTRACT-2 §6.2), or the
+        undo of one (`undo_subject`: contract 2.10's `pisa-undo/1`, bound to `device_id`). 400
         `validation_failed` when the action's fields are missing."""
         if request.action == "skill":
             if request.skill_id is None:
@@ -313,6 +325,16 @@ class PhoneKeys:
                 raise _missing("An approval challenge needs interrupt_id.")
             subject = await approval_subject(request.approval_id, request.interrupt_id, device_id)
             return await self.challenge_approval(subject, device_id)
+        if request.action == "undo":  # contract 2.10: the signed undo of an approval (`pisa-undo/1`)
+            if request.approval_id is None:
+                raise _missing("An undo challenge needs approval_id.")
+            interrupt = request.interrupt_id
+            if interrupt is None or interrupt != approval_sign.undo_interrupt_id_for(
+                request.approval_id.lower()
+            ):
+                raise _missing("An undo challenge needs interrupt_id: undo-<approval_id>.")
+            subject = await undo_subject(request.approval_id, interrupt, device_id)
+            return await self.challenge_undo(subject, device_id)
         if request.action == "device":  # an owner action
             if request.op is None or request.target is None:
                 raise _missing("A device challenge needs op and target.")
@@ -402,6 +424,27 @@ class PhoneKeys:
             "policy": policy.version, "floor": floor,
         }  # fmt: skip
 
+    async def challenge_undo(self, subject: dict[str, str], device_id: uuid.UUID) -> dict[str, Any]:
+        """Contract 2.10's undo challenge: the `pisa-undo/1` text over `subject`
+        (`ApprovalsService.undo_subject`: server, device, the undo's interrupt and the approval's digest, its
+        class and the policy it was decided under), the policy's version and the kind it asks (the class's,
+        and at least the decided policy), a fresh nonce and its 5 minutes, written in UTC, as for an
+        approval."""
+        now = self._clock()
+        nonce = secrets.token_urlsafe(24)
+        expires = now + CHALLENGE_TTL
+        expires_text = expires.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        stored = subject | {"expires_at": expires_text}
+        async with self._pool.connection() as conn, conn.transaction():
+            policy = await signing_policy.current(conn, now)
+            floor = await self._needs(conn, policy, "undo", subject)
+            text = _undo_text(stored, nonce, policy.version, floor)
+            await _store(conn, now, nonce, "undo", text, stored, expires, policy.version, floor, device_id)
+        return {
+            "nonce": nonce, "canonical": text, "expires_at": expires_text, "action": "undo",
+            "policy": policy.version, "floor": floor,
+        }  # fmt: skip
+
     async def _needs(
         self, conn: AsyncConnection, policy: signing.Policy, action: Action, subject: dict[str, str]
     ) -> signing.Kind:
@@ -417,12 +460,16 @@ class PhoneKeys:
                 "internal", "This signed action has no class in the signing policy.", ""
             ) from None
         needs = [policy.required(cls)]
+        if action == "device" and subject["op"] in signing.OP_FLOORS:
+            needs.append(signing.OP_FLOORS[subject["op"]])
         if action == "add_key":
             needs.append(subject["kind"])
         elif action == "device" and subject["op"] == "revoke_device":
             target = _uuid(subject["target"])
             if target is not None:
                 needs.append(await signing_policy.device_kind(conn, target))
+        elif action == "undo":  # an approval decided under a stricter policy is taken back at that kind
+            needs.append(subject.get("decided", DEVICE))
         elif action == "device" and subject["op"] == "signing_policy":
             try:
                 needs.append(signing.signer_needs(policy, signing.parse_change_text(subject["target"])))
@@ -474,6 +521,47 @@ class PhoneKeys:
             _log.info("phone_signature_refused", why="signature")
             raise _refused() from None
         return _policy_check(spent, key, "approval").kind
+
+    async def verify_undo(
+        self, expected: dict[str, str], nonce: str, signature: str, key_id: str
+    ) -> signing.Kind:
+        """RAIL (contract 2.10, as `verify_approval`): an `undo` challenge with this nonce, unused, in time,
+        issued to this device for this approval's undo, digest, class and decided policy (`expected`, from the
+        row as it is now), and the signature over the `pisa-undo/1` text the server rebuilds, by a key of the
+        device in `expected` that the policy in force accepts under the version the challenge names. The
+        nonce is spent at the first try, either way. 403 `biometric_required`, 403 `signature_kind_required`
+        or 409 `policy_changed` otherwise. Returns the signing key's kind."""
+        requester = _uuid(expected.get("device"))
+        spent = await self._spend(nonce, key_id, requester, "undo", expected)
+        if spent.row is None or spent.key is None:
+            _log.info("phone_signature_refused", why="no challenge or key", action="undo")
+            raise _refused()
+        key = spent.key
+        if why := _refusal(key, "undo", requester, spent.platform):
+            _log.info("phone_signature_refused", why=why, action="undo")
+            raise _refused()
+        found_action, text, subject, expires_at, version, floor = spent.row
+        if (
+            found_action != "undo"
+            or any(subject.get(k) != v for k, v in expected.items())
+            or expires_at < self._clock()
+        ):
+            _log.info("phone_signature_refused", why="another challenge, device or content, or late")
+            raise _refused()
+        try:
+            rebuilt = _undo_text(subject, nonce, int(version), str(floor))
+        except (KeyError, ValueError, TypeError):
+            raise _refused() from None
+        try:
+            if rebuilt != text:
+                raise InvalidSignature
+            public_key(key.public).verify(
+                _decode(signature, "signature"), rebuilt.encode(), ec.ECDSA(hashes.SHA256())
+            )
+        except (InvalidSignature, PisaError):
+            _log.info("phone_signature_refused", why="signature", action="undo")
+            raise _refused() from None
+        return _policy_check(spent, key, "undo").kind
 
     async def guard(
         self,
@@ -690,6 +778,7 @@ class PhoneKeys:
         attestation: str | None = None,
         attest_key_id: str | None = None,
         attest_nonce: str | None = None,
+        lang: Tag = "en-US",
     ) -> dict[str, Any]:
         """A key belongs to the paired device that registers it, with the kind it proves (`kind`, by default
         `device`):
@@ -717,6 +806,14 @@ class PhoneKeys:
             raise _refused()
         raw = _decode(public_key_b64, "public_key")
         public_key(raw)
+        async with self._pool.connection() as conn:  # before a proof spends its nonce
+            held = await (
+                await conn.execute("SELECT device_id, proof FROM phone_keys WHERE key_id = %s", (key_id,))
+            ).fetchone()
+        if held is not None and not (held[0] == device_id and held[1] == "migrated"):
+            # (a device's own migrated key may be replaced by a key under its id: `_migrated_swap`)
+            _log.info("phone_key_refused", why="key id taken")
+            raise PisaError("phone_key_taken", PHONE_KEY_TAKEN[lang])
         async with self._pool.connection() as conn:  # App Store review mode's devices: no key, no vouch
             review = await pairing_service.is_review_device(conn, device_id)
             if not review and signer_key_id:
@@ -784,7 +881,12 @@ class PhoneKeys:
                 ),
             )  # fmt: skip
             if not made.rowcount:
-                raise _invalid("That key_id is taken, or that attested key is registered already.")
+                taken = await (
+                    await conn.execute("SELECT 1 FROM phone_keys WHERE key_id = %s", (key_id,))
+                ).fetchone()
+                if taken is not None:  # another request took the id between the check and the insert
+                    raise PisaError("phone_key_taken", PHONE_KEY_TAKEN[lang])
+                raise _invalid("That attested key is registered already.")
             if replaced:  # every device is told
                 await signing_policy.tell(conn, self._owner, now, "migrated_replaced", device_id, kind=wanted)
             else:
@@ -805,6 +907,58 @@ class PhoneKeys:
             "proof": "vouch" if proof.startswith("vouch:") else proof,
             "created_at": now.astimezone(self._owner.zone).isoformat(),
         }
+
+    async def existing(
+        self, key_id: str, public_key_b64: str, device_id: uuid.UUID, kind: signing.Kind | None
+    ) -> dict[str, Any] | None:
+        """The stored key when a registration repeats it exactly (the same key id, public key, device and
+        kind, which its proof earned the first time): the body it was registered with, so a retried request
+        reads as the first one did. None for anything else (a new key, or a key id another holds)."""
+        try:
+            raw = _decode(public_key_b64, "public_key")
+        except PisaError:
+            return None
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT public_key, device_id, kind, label, proof, created_at FROM phone_keys "
+                    "WHERE key_id = %s",
+                    (key_id,),
+                )
+            ).fetchone()
+        if row is None or bytes(row[0]) != raw or row[1] != device_id or row[2] != (kind or DEVICE):
+            return None
+        proof = "vouch" if row[4].startswith("vouch:") else row[4]
+        if proof not in ("attest", "vouch", "none"):  # a migrated key was never registered by this request
+            return None
+        return {
+            "key_id": key_id,
+            "label": row[3],
+            "kind": row[2],
+            "proof": proof,
+            "created_at": row[5].astimezone(self._owner.zone).isoformat(),
+        }
+
+    async def listed(self) -> list[dict[str, Any]]:
+        """Every key of this server, oldest first: which key, whose device, its kind, when and the device's
+        platform (contract 2.10). No public key."""
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT k.key_id, k.device_id, k.kind, k.created_at, d.platform FROM phone_keys k "
+                    "JOIN devices d ON d.id = k.device_id ORDER BY k.created_at, k.key_id"
+                )
+            ).fetchall()
+        return [
+            {
+                "key_id": r[0],
+                "device_id": r[1],
+                "kind": r[2],
+                "created_at": r[3].astimezone(self._owner.zone).isoformat(),
+                "platform": r[4],
+            }
+            for r in rows
+        ]
 
     async def _attested(
         self,
@@ -953,6 +1107,20 @@ def _approval_text(subject: dict[str, str], nonce: str, version: int, floor: str
         kind=subject["kind"],
         digest_hex=subject["digest"],
         recipients_count=int(subject["recipients_count"]),
+        policy=version,
+        floor=floor,
+        nonce=nonce,
+        expires_at=subject["expires_at"],
+    )
+
+
+def _undo_text(subject: dict[str, str], nonce: str, version: int, floor: str) -> str:
+    """`pisa-undo/1` (contract 2.10) from a stored undo challenge."""
+    return approval_sign.canonical_undo(
+        server=subject["server"],
+        device=subject["device"],
+        interrupt_id=subject["interrupt_id"],
+        digest_hex=subject["digest"],
         policy=version,
         floor=floor,
         nonce=nonce,

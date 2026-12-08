@@ -80,6 +80,10 @@ RestOnlyErrorCode = Literal[
     "perception_off",
     "perception_blob_root_missing",
     "try_again",
+    # contract 2.10: `POST /v1/phone/keys` with a key id this server holds already; a route of 2.10 whose
+    # server side is not released yet (501)
+    "phone_key_taken",
+    "not_implemented",
 ]
 ErrorCode = ProtocolErrorCode | RestOnlyErrorCode
 
@@ -143,6 +147,8 @@ _HTTP_STATUS: dict[str, int] = {
     "perception_off": 404,
     "perception_blob_root_missing": 409,
     "try_again": 503,
+    "phone_key_taken": 409,
+    "not_implemented": 501,
 }
 
 # Contract 2's approval resume (`POST /v1/approvals/{id}/resume`, protocol/v2/openapi-v2-delta.json) answers a

@@ -63,7 +63,7 @@ def test_the_catalog_file_loads_with_every_template_in_both_languages() -> None:
         for lang in questions.LANGS:
             assert questions.template(CONFIG, kind, lang).strip()
     assert "identity" not in CONFIG.templates and set(CONFIG.kinds) <= set(questions.SHOWN)
-    assert set(CONFIG.replies) == {*questions.REPLIES, "neither"}
+    assert set(CONFIG.replies) == {*questions.REPLIES, "neither", questions.APPLIED_REPLY}  # undo: 2.10
     assert set(CONFIG.notes) == set(questions.NOTES) and all(
         "{sender}" not in CONFIG.notes["only_sender"][lang] for lang in questions.LANGS
     )  # a card never names the sender: it is outside text (D14)

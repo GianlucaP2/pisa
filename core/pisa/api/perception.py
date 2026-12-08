@@ -17,18 +17,28 @@ lists and the answer routes 404. The service behind it is the runtime's `percept
 import uuid
 from datetime import date, datetime, time, timedelta
 from functools import cache
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from pisa.api import schemas
-from pisa.api.deps import DeviceDep, LangDep, RuntimeDep, SignedDep, require_ai_consent
+from pisa.api.deps import (
+    ContractDep,
+    DeviceDep,
+    LangDep,
+    RuntimeDep,
+    SignedDep,
+    client_at_least,
+    require_ai_consent,
+)
 from pisa.api.rest import ERROR_RESPONSES
 from pisa.domain import disclosure as disclosure_rules
 from pisa.domain import erase as erase_rules
 from pisa.domain.errors import PisaError
 from pisa.perception.live import reply
+from pisa.perception.store import export as export_store
+from pisa.perception.store import policy as promotion
 from pisa.perception.store import questions
 from pisa.services.devices import Device
 from pisa.services.perception_live import NotReady
@@ -37,6 +47,7 @@ from pisa.settings import get_perception_settings
 
 FEATURE = "perception"  # the experimental feature (`PISA_EXPERIMENTAL`) that makes the routes exist
 UNDO = "undo"
+CONTENT_FROM = "2.10"  # the contract minor from which the two reads carry real content (`X-Pisa-Contract`)
 
 
 def perception_on(enabled: object) -> bool:
@@ -120,8 +131,9 @@ async def _released_today(runtime: Runtime) -> int:
             return 0  # the store is not migrated here: nothing was asked
         row = await (
             await conn.execute(
-                "SELECT count(*) FROM perception.question WHERE released_at >= %s AND released_at < %s",
-                (start, start + timedelta(days=1)),
+                "SELECT count(*) FROM perception.question WHERE released_at >= %s AND released_at < %s "
+                "AND kind <> %s",
+                (start, start + timedelta(days=1), questions.APPLIED),
             )
         ).fetchone()
     return int(row[0]) if row is not None else 0
@@ -152,6 +164,7 @@ async def _view(runtime: Runtime, device: Device, lang: str, state: StateLike) -
     """`PerceptionState` from the façade's state: codes, instants and counts only."""
     return {
         "enabled": state.enabled,
+        "key_promotion": await runtime.settings_service.key_promotion(),
         "since": state.started_at if state.enabled else None,
         "ready": await _ready(runtime, device, lang),
         "paused": (
@@ -177,12 +190,23 @@ async def set_state(
     body: schemas.PerceptionIn, device: DeviceDep, runtime: RuntimeDep, lang: LangDep, signed: SignedDep,
     service: Service,
 ) -> dict[str, Any]:  # fmt: skip
-    """Turn the second reading on (signed: op `perception_on`, target `on`, class `egress`) or off (op
+    """Contract 2.10: with `key_promotion` instead of `enabled`, set whether pisa applies a step on
+    its own from
+    a key it can stand behind (signed: op `perception_key_promotion`, target `on` or `off`; the answer is the
+    state, with `key_promotion`). It is off on a fresh install, and only this signed call changes it.
+    Turn the second reading on (signed: op `perception_on`, target `on`, class `egress`) or off (op
     `perception_off`, target `off`). Only the mail that arrives after it is turned on is read. What pisa
     already worked out stays under its retention. With `delete`, off and everything pisa worked out from their
     mail is deleted now (a job, in `erase`; op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow). 403
     `biometric_required` or `signature_kind_required`; 409 `model_not_configured`, `ai_consent_required` or
     `perception_blob_root_missing` when it cannot start; 404 `not_found` while the feature is off."""
+    if body.key_promotion is not None:
+        await runtime.autopilot.keys.guard(
+            promotion.OP, promotion.ON if body.key_promotion else promotion.OFF, signed.nonce,
+            signed.signature, signed.key_id, always=True, device_id=signed.device_id,
+        )  # fmt: skip
+        await runtime.settings_service.set_key_promotion(body.key_promotion)
+        return await _view(runtime, device, str(lang), await service.state())
     if body.enabled:
         await runtime.autopilot.keys.guard(
             "perception_on", "on", signed.nonce, signed.signature, signed.key_id, always=True,
@@ -207,28 +231,75 @@ async def set_state(
     return await _view(runtime, device, str(lang), await service.turn_off())
 
 
+@router.get(
+    "/data/export",
+    response_model=schemas.PerceptionExport,
+    responses={501: {"model": schemas.ErrorResponse, "description": "not_implemented"}},
+)
+async def export(
+    _: DeviceDep,
+    runtime: RuntimeDep,
+    family: Annotated[
+        Literal["perception"],
+        Query(description="What to export: only `perception` (any other value is 400 `validation_failed`)"),
+    ],
+) -> dict[str, Any]:
+    """Contract 2.10: what the second reading worked out, as data they can keep (`PerceptionExport`): matters
+    with their steps and who plays what, and the entities with their facets. Ids, kinds, states, dates and
+    facet values only: no mail text, attachment, snippet or quote. Only the current state, in a fixed order.
+    Any paired device may read it; 404 `not_found` while the feature `perception` is off."""
+    async with runtime.pool.connection() as conn:
+        found = await export_store.read(conn)
+    return {"family": family, "generated_at": runtime.clock(), **found}
+
+
 @router.get("/perception/maybe_late", response_model=schemas.MaybeLate)
-async def maybe_late(_: DeviceDep, runtime: RuntimeDep, lang: LangDep, service: Service) -> dict[str, Any]:
+async def maybe_late(
+    _: DeviceDep, runtime: RuntimeDep, lang: LangDep, service: Service, contract: ContractDep
+) -> dict[str, Any]:
     """The quiet lines of the day page: a step pisa expected by now and hasn't seen, of a matter it can stand
     behind (at most 3, the last 3 days). No push, no badge, never spoken. A pure read; empty while the user's
-    opt-in is off or `perception.cards` is not served."""
-    items = await service.maybe_late(str(lang)) if cards_on(runtime) else []
+    opt-in is off or `perception.cards` is not served. Contract 2.10: the optional header `X-Pisa-Contract`
+    says the minor the client speaks; with 2.10 or later the lines carry real content, absent, unparsable
+    or older they are empty, as in 2.9."""
+    served = cards_on(runtime) and client_at_least(contract, CONTENT_FROM)
+    items = await service.maybe_late(str(lang)) if served else []
     return {"items": items, "day": _today(runtime).isoformat()}
 
 
 @router.get("/questions", response_model=schemas.QuestionList)
 async def list_questions(
-    _: DeviceDep, runtime: RuntimeDep, lang: LangDep, service: Service
+    _: DeviceDep, runtime: RuntimeDep, lang: LangDep, service: Service, contract: ContractDep
 ) -> dict[str, Any]:
     """What pisa asks now: the released, unexpired questions, oldest first, with the day's budget. Shown when
-    the app opens, never pushed. A pure read: it releases nothing, so reading twice changes nothing."""
-    if not cards_on(runtime):
+    the app opens, never pushed. A pure read: it releases nothing, so reading twice changes nothing.
+    Contract 2.10: the optional header `X-Pisa-Contract` says the minor the client speaks; with 2.10 or later
+    the list carries real content (and the `applied` kind), absent, unparsable or older it is empty, as in
+    2.9."""
+    if not (cards_on(runtime) and client_at_least(contract, CONTENT_FROM)):
         return {
             "questions": [],
             "budget": {"per_day": _per_day(), "released_today": 0},
             "day": _today(runtime).isoformat(),
         }
     return await service.questions(str(lang))
+
+
+async def _undone_by(runtime: Runtime, question: uuid.UUID, nonce: str | None) -> bool:
+    """Whether an `applied` card was undone by this very signed undo (its nonce, `question.undone_by`)."""
+    if not nonce:
+        return False
+    async with runtime.pool.connection() as conn:
+        if (await (await conn.execute("SELECT to_regclass('perception.question')")).fetchone()) == (None,):
+            return False
+        row = await (
+            await conn.execute(
+                "SELECT 1 FROM perception.question WHERE id = %s AND kind = %s AND reply = %s "
+                "AND undone_by = %s",
+                (question, questions.APPLIED, questions.APPLIED_REPLY, nonce),
+            )
+        ).fetchone()
+    return row is not None
 
 
 def _target(question: uuid.UUID, body: schemas.QuestionAnswerIn) -> str:
@@ -274,9 +345,14 @@ async def undo(
 ) -> dict[str, Any]:  # fmt: skip
     """Take the last answer back within 24 hours: the question is asked again until it expires. Signed (op
     `perception_answer`, target `<id>:undo`). 409 `undo_expired` after 24 hours or with no answer; 410
-    `question_expired`; 503 `try_again` as for an answer."""
+    `question_expired`; 503 `try_again` as for an answer. Contract 2.10: on an `applied` card, the undo
+    takes back the step pisa applied on its own: from then on it is held and asked about as if pisa had not
+    applied it, and the card is decided; 409 `undo_expired` once the card expired, 409 `question_decided`
+    when it was undone already; the same signed undo again (its nonce) answers the first result."""
     if not cards_on(runtime):
         raise PisaError("not_found", "There is no such feature on this server.", "Check PISA_EXPERIMENTAL")
+    if await _undone_by(runtime, question_id, signed.nonce):  # its nonce is spent: the first result
+        return {"question": str(question_id), "state": "released"}
     await runtime.autopilot.keys.guard(
         "perception_answer", f"{question_id}:{UNDO}", signed.nonce, signed.signature, signed.key_id,
         always=True, device_id=signed.device_id,

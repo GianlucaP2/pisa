@@ -180,7 +180,7 @@ def test_every_route_is_404_while_the_feature_is_off(
     assert answer.status_code == 404 and code(answer) == "not_found"
 
 
-def test_discovery_says_2_9_and_lists_the_features_only_while_served(
+def test_discovery_says_2_10_and_lists_the_features_only_while_served(
     client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def ids() -> list[str]:
@@ -189,7 +189,7 @@ def test_discovery_says_2_9_and_lists_the_features_only_while_served(
     runtime = client.app.state.runtime
     runtime.enabled = frozenset()  # the suite runs with PISA_EXPERIMENTAL=all: switch it off
     doc = client.get("/v1/server").json()
-    assert doc["contract"]["versions"][-2:] == ["2.8", "2.9"] and versions.CONTRACT == "2.9"
+    assert doc["contract"]["versions"][-2:] == ["2.9", "2.10"] and versions.CONTRACT == "2.10"
     assert "perception" not in ids() and "perception.cards" not in ids()  # a 2.8 app's discovery, unchanged
     runtime.enabled = frozenset({"perception"})
     assert "perception" in ids() and "perception.cards" not in ids()  # shadow (D18): the routes, no cards
@@ -208,7 +208,8 @@ def test_the_state_is_read_from_the_service(client: Any, device: Any, on: Fake) 
     got = client.get("/v1/perception", headers=auth(token))
     assert got.status_code == 200 and on.calls == [("state", ())]
     assert got.json() == {
-        "enabled": False, "since": None, "ready": {"model": False, "consent": True, "storage": False},
+        "enabled": False, "key_promotion": False, "since": None,
+        "ready": {"model": False, "consent": True, "storage": False},
         "paused": None, "budget": {"per_day": 3, "released_today": 0},
     }  # fmt: skip
 
@@ -321,12 +322,53 @@ def test_the_reads_are_the_services_and_a_read_twice_is_the_same(
     client: Any, device: Any, cards: Fake
 ) -> None:
     _, token = device
-    first = client.get("/v1/questions", headers={**auth(token), "Accept-Language": "it"})
+    headers = {**auth(token), "X-Pisa-Contract": "2.10"}
+    first = client.get("/v1/questions", headers={**headers, "Accept-Language": "it"})
     assert first.status_code == 200 and first.json()["questions"] == [CARD]
-    assert client.get("/v1/questions", headers=auth(token)).json() == first.json()
-    late = client.get("/v1/perception/maybe_late", headers=auth(token)).json()
+    assert client.get("/v1/questions", headers=headers).json() == first.json()
+    late = client.get("/v1/perception/maybe_late", headers=headers).json()
     assert late == {"items": [], "day": today(client)}
     assert {c[0] for c in cards.calls} == {"questions", "maybe_late"}  # reads only: no write call exists
+
+
+LINE = {
+    "id": str(uuid.UUID(int=91)),
+    "text": "Purchase (since 9 Dec): “Delivered” was expected by 12 Dec.",
+    "matter": {"kind": "purchase", "since": "2026-12-09"},
+    "event": "delivered",
+    "due_on": "2026-12-12",
+    "sources": [],
+}
+
+
+def test_only_a_client_that_speaks_2_10_or_later_gets_real_content(
+    client: Any, device: Any, cards: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 2.10: `X-Pisa-Contract` 2.10 or later gets the cards and the lines; absent, unparsable or
+    older, the lists are empty exactly as 2.9 serves them (the budget's `per_day` as configured, nothing
+    released today), and the service is not asked."""
+
+    async def late(lang: str) -> list[dict[str, Any]]:
+        cards._do("maybe_late", lang)
+        return [LINE]
+
+    monkeypatch.setattr(cards, "maybe_late", late)
+    _, token = device
+    for value in ("2.10", "2.11"):
+        headers = {**auth(token), "X-Pisa-Contract": value}
+        assert client.get("/v1/questions", headers=headers).json()["questions"] == [CARD]
+        assert client.get("/v1/perception/maybe_late", headers=headers).json()["items"] == [LINE]
+    cards.calls.clear()
+    for value in (None, "2.9", "2.0", "garbage", "2.", "x" * 80):
+        headers = auth(token) | ({"X-Pisa-Contract": value} if value else {})
+        qs = client.get("/v1/questions", headers=headers)
+        assert qs.status_code == 200, value
+        assert qs.json() == {
+            "questions": [], "budget": {"per_day": 3, "released_today": 0}, "day": today(client)
+        }  # fmt: skip
+        late_ = client.get("/v1/perception/maybe_late", headers=headers)
+        assert late_.status_code == 200 and late_.json() == {"items": [], "day": today(client)}, value
+    assert cards.calls == []
 
 
 # -- answering

@@ -373,10 +373,12 @@ PERCEPTION: dict[str, tuple[str, str]] = {
     "priming": ("cascade", "observation"),  # also with its matter
     "absence": ("cascade", "observation"),  # the user's answer; also with its matter and its event
     # the live loop's queue (design 1.4, 4.1): one row per mail, the Gmail id and a state, no text. It goes
-    # with its mail in the `mail` erase (by sense and age: `store.erase._intake_clear`) and in the full erase
+    # with its mail in the `mail` erase (by sense and age: `store.erase._intake_clear`) and in the full
+    # erase; done or skipped, 30 days after it finished (the expiry job: `store.expire.purge_intake`)
     "intake": (
         "provenance",
-        "deleted with its mail by sense and age, and by the full erase; ids and codes only",
+        "deleted with its mail by sense and age, by the full erase, and 30 days after done or skipped; "
+        "ids and codes only",
     ),
     # the opt-in row (one row: flags, instants, a pause code; no user data): the user's choice, kept as they
     # left it (turning off keeps it, off); the full erase (`erase_all`, "turn off and delete") deletes it

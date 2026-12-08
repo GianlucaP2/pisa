@@ -28,7 +28,8 @@ comment part.name_shown = user data: purged by retention
 comment priming.cues = the expectation's cue paths: catalog codes
 comment priming.facets = the live facets the cues name when recorded: ids, never values
 comment question.choice = a contradiction's side the user picked: a code (a, b)
-comment question.reply = the user's reply: a code (yes, no, not_now, never)
+comment question.reply = the user's reply: a code (yes, no, not_now, never; undo for an applied card)
+comment question.undone_by = an applied card's signed undo: its op id (the challenge nonce)
 comment support.partner_observation = the other end of a structure fact: the support dies with it
 comment support.partner_segment = the span at the other end of a structure fact: the support dies with it
 comment support.quote = user data: purged by retention
@@ -422,14 +423,15 @@ table question column options jsonb not null
 table question column released_at timestamp with time zone
 table question column reply text
 table question column state text not null default 'candidate'::text
+table question column undone_by text
 table question column value real not null
 table question constraint question_answer_observation_fkey FOREIGN KEY (answer_observation) REFERENCES perception.observation(id) ON DELETE SET NULL
 table question constraint question_answered CHECK ((((state = 'answered'::text) = ((reply IS NOT NULL) AND (answered_at IS NOT NULL))) OR (state = 'dismissed'::text)))
 table question constraint question_choice_check CHECK ((choice = ANY (ARRAY['a'::text, 'b'::text])))
-table question constraint question_kind_check CHECK ((kind = ANY (ARRAY['link'::text, 'identity'::text, 'overdue'::text, 'contradiction'::text, 'confirm_step'::text, 'confirm_matter'::text, 'lookalike'::text])))
+table question constraint question_kind_check CHECK ((kind = ANY (ARRAY['link'::text, 'identity'::text, 'overdue'::text, 'contradiction'::text, 'confirm_step'::text, 'confirm_matter'::text, 'lookalike'::text, 'applied'::text])))
 table question constraint question_pkey PRIMARY KEY (id)
 table question constraint question_released CHECK (((state <> ALL (ARRAY['released'::text, 'answered'::text, 'expired'::text])) OR (released_at IS NOT NULL)))
-table question constraint question_reply_check CHECK ((reply = ANY (ARRAY['yes'::text, 'no'::text, 'not_now'::text, 'never'::text])))
+table question constraint question_reply_check CHECK ((reply = ANY (ARRAY['yes'::text, 'no'::text, 'not_now'::text, 'never'::text, 'undo'::text])))
 table question constraint question_state_check CHECK ((state = ANY (ARRAY['candidate'::text, 'released'::text, 'answered'::text, 'expired'::text, 'dismissed'::text])))
 table segment column author text not null
 table segment column content_sha bytea not null

@@ -364,7 +364,9 @@ class ApprovalsService:
         `words`, auth `words`), run now, and announced to the device as `action_done` with its Undo: no
         `approval_request`, no question. Returns the approval, `done` or `failed`. An option of Pisa's the
         user chose is its own yes (origin `proposal`, auth how they chose it). Never a change that notifies
-        other people (SG-6): its caller makes it a card."""
+        other people (SG-6): its caller makes it a card. Above the `device` signing policy (PK-3) the words
+        decide nothing: it is stored as a pending card (`create`, the same origin) and runs nothing; the
+        caller reads `status == "pending"` and says a card waits."""
         now = self._clock()
         approval_id = approval_id or uuid.uuid4()
         async with self._pool.connection() as conn:
@@ -381,13 +383,22 @@ class ApprovalsService:
                     "A change that notifies other people needs its card: one yes on it.",
                     "",
                 )
+            # PK-3: above `device` the words are no decision (an unsigned yes counts only at that policy):
+            # the change waits as a card on the phone, which signs it like any card
+            above = await self._required(conn, False, now) != "device"
+        if above:
+            return await self.create(
+                kind, summary, details, payload, device_id=device_id, lang=lang, approval_id=approval_id,
+                origin=origin, asked=True,
+            )  # fmt: skip
+        async with self._pool.connection() as conn:
             marks = await self._provenance(conn, kind, payload)
             await conn.execute(
                 "INSERT INTO approvals (id, kind, summary, details, payload, status, undo_minutes, "
-                "device_id, lang, created_at, expires_at, decided_at, decided_auth, origin, action_hash, "
-                "tier, field_provenance, via, plan_id, after_outside, latch) "
-                "VALUES (%s, %s, %s, %s, %s, 'approved', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
-                "%s, %s)",
+                "device_id, lang, created_at, expires_at, decided_at, decided_auth, decided_key_kind, "
+                "decided_policy, origin, action_hash, tier, field_provenance, via, plan_id, after_outside, "
+                "latch) VALUES (%s, %s, %s, %s, %s, 'approved', %s, %s, %s, %s, %s, %s, %s, 'device', "
+                "'device', %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     approval_id, kind, rules.fit(summary, rules.SUMMARY_MAX),
                     Jsonb(rules.fit_details(details)), Jsonb(payload), rules.UNDO_MINUTES[kind], device_id,
@@ -913,8 +924,8 @@ class ApprovalsService:
             elif (
                 decision == "approve"
                 and not signed
-                and (required := await self._unsigned_below(conn, device, action.face_id, now)) is not None
-            ):  # SG-5: an unsigned yes is worth the deciding device's keys; a no needs none
+                and (required := await self._unsigned_below(conn, action.face_id, now)) is not None
+            ):  # SG-5, PK-2: an unsigned yes counts only at `device`; a no needs none
                 _log.info(
                     "approval_refused", approval_id=approval_id, why="device below policy", required=required
                 )
@@ -1064,31 +1075,13 @@ class ApprovalsService:
         policy = await signing_policy.current(conn, now, "share")
         return policy.required("money" if money else "send")
 
-    async def _unsigned_below(
-        self,
-        conn: AsyncConnection,
-        device: uuid.UUID | None,
-        money: bool,
-        now: datetime,
-        *,
-        held_key_counts: bool = False,
-    ) -> signing.Kind | None:
+    async def _unsigned_below(self, conn: AsyncConnection, money: bool, now: datetime) -> signing.Kind | None:
         """Inside the decision's transaction: the kind the signing policy asks now for an approval's class
         (`money`, else `send`) when an unsigned yes does not meet it; None when it counts. PK-2: only at
-        `device` does an unsigned yes count; above it a key held
-        is no key proved, so a tap, a typed yes and a spoken yes are refused, and the app signs. The one
-        exception, `held_key_counts`, is the outward undo (SG-7), which has no signed form yet: there the
-        deciding device's held key (its stored keys that may sign) still counts."""
+        `device` does an unsigned yes count; above it a key held is no key proved, so a tap, a typed yes and a
+        spoken yes are refused, and the app signs. No held key counts, the undo's included (A1, 0.1.16)."""
         required = await self._required(conn, money, now)
-        if required == "device":
-            return None
-        if (
-            held_key_counts
-            and device is not None
-            and signing.at_least(await signing_policy.signing_kind(conn, device), required)
-        ):
-            return None
-        return required
+        return None if required == "device" else required
 
     async def _expire_one(self, key: uuid.UUID) -> None:
         async with self._pool.connection() as conn:
@@ -1230,6 +1223,19 @@ class ApprovalsService:
                 action = await self._action(conn, row["kind"], row["payload"])
                 if row["action_hash"] and action.hash != row["action_hash"]:
                     raise PisaError("approval_changed", *REFUSED["approval_changed"])
+                # the yes counts under the policy now, not the one it was given under (PK-2)
+                required = await self._required(conn, action.face_id, now)
+                decided = await (
+                    await conn.execute("SELECT decided_key_kind FROM approvals WHERE id = %s", (key,))
+                ).fetchone()
+                if not signing.at_least((decided[0] if decided else None) or "device", required):
+                    _log.info(
+                        "approval_refused",
+                        approval_id=approval_id,
+                        why="retry below policy",
+                        required=required,
+                    )
+                    raise signing_policy.kind_required(required)
                 await conn.execute(
                     "UPDATE approvals SET status = 'approved', retried_at = %s, end_state = NULL, "
                     "failure_code = NULL, result = NULL WHERE id = %s",
@@ -1333,43 +1339,136 @@ class ApprovalsService:
 
     # --- undo ---------------------------------------------------------------------------------------------
 
-    async def undo(self, approval_id: str, *, device: uuid.UUID | None) -> dict[str, Any]:
-        """Restore what a calendar approval changed, within its 24 hours (once). `device`: the device that
-        asks (SG-7): an undo Google tells other people about (`outward`) runs only when it holds a key of at
-        least the kind the signing policy asks for `send`, read in this transaction; else 403
-        `signature_kind_required` with `required` and nothing is sent. With no device, only at `device`."""
+    def _undoable(self, row: dict[str, Any], now: datetime) -> Callable[[dict[str, Any]], Awaitable[str]]:
+        """The undo of this row as it is now, or why there is none: 400 not an undoable change, 409 undone
+        already, 409 `approval_expired` after its 24 hours."""
+        undo = self._undo.get(row["kind"])
+        if undo is None or row["status"] != "done" or row["undo"] is None:
+            raise PisaError(
+                "validation_failed",
+                "Only a calendar change Pisa made can be undone; this one can't."
+                if undo is None
+                else f"This approval is {row['status']}: there is nothing to undo.",
+                "Change it by asking Pisa",
+            )
+        if row["undone_at"] is not None:
+            raise PisaError("approval_decided", "This change was already undone.", "Nothing to do")
+        if row["undo_until"] is None or row["undo_until"] <= now:
+            raise PisaError(
+                "approval_expired",
+                "The 24 hours to undo this change are over.",
+                "Ask Pisa to change it back",
+            )
+        return undo
+
+    async def _undo_subject(
+        self, conn: AsyncConnection, row: dict[str, Any], device_id: uuid.UUID
+    ) -> dict[str, str]:
+        """What the phone signs to take this approval back (contract 2.10, `pisa-undo/1`), less the policy's
+        lines, the nonce and the time: this install, the device asking, the undo's interrupt and the
+        approval's digest, its class (`money` or `send`, as its approve) and the policy it was decided under
+        (`decided`, `device` when none was recorded): an approval signed under a stricter policy is taken
+        back with a key of at least that kind, so the row's constraint (0047) holds."""
+        signed = await self.signed(conn, row)
+        money = (await self._action(conn, row["kind"], row["payload"])).face_id
+        return {
+            "server": await server_id(conn),
+            "device": str(device_id),
+            "approval_id": str(row["id"]),
+            "interrupt_id": approval_sign.undo_interrupt_id_for(str(row["id"])),
+            "digest": signed["digest"],
+            "class": "money" if money else "send",
+            "decided": await self._decided_policy(conn, row["id"]),
+        }
+
+    async def _decided_policy(self, conn: AsyncConnection, key: uuid.UUID) -> signing.Kind:
+        found = await (
+            await conn.execute("SELECT decided_policy FROM approvals WHERE id = %s", (key,))
+        ).fetchone()
+        return "device" if found is None or found[0] is None else found[0]  # type: ignore[no-any-return]
+
+    async def _undo_required(self, conn: AsyncConnection, row: dict[str, Any], now: datetime) -> signing.Kind:
+        """The kind an undo of this row asks now: its class's under the policy in force, and at least the
+        policy its yes was decided under."""
+        money = (await self._action(conn, row["kind"], row["payload"])).face_id
+        decided = await self._decided_policy(conn, row["id"])
+        return signing.strongest([await self._required(conn, money, now), decided])
+
+    async def undo_subject(self, approval_id: str, interrupt_id: str, device_id: uuid.UUID) -> dict[str, str]:
+        """The subject of an `undo` challenge (contract 2.10) for `device_id`: 400 when the interrupt is not
+        `undo-<approval_id>` or the approval can't be undone, 404 unknown, 409 undone already or its 24 hours
+        over (no challenge is issued for an undo that can't run)."""
+        if interrupt_id != approval_sign.undo_interrupt_id_for(approval_id.lower()):
+            raise PisaError(
+                "validation_failed", "The interrupt_id is not this approval's undo.", "Check the request"
+            )
+        row = await self._row(_parse(approval_id))
+        self._undoable(row, self._clock())
+        async with self._pool.connection() as conn:
+            return await self._undo_subject(conn, row, device_id)
+
+    async def undo(
+        self,
+        approval_id: str,
+        *,
+        device: uuid.UUID | None,
+        signature: dict[str, Any] | None = None,
+        verify: Callable[[dict[str, str], str, str, str], Awaitable[str]] | None = None,
+    ) -> dict[str, Any]:
+        """Restore what a calendar approval changed, within its 24 hours (once). Contract 2.10 (A1): an undo
+        asks the kind the signing policy asks for its approval's class (`send` or `money`), and at least the
+        policy the approval was decided under. Unsigned (no `signature`), it runs only when that is `device`
+        (recorded `undone_auth` `device`); above it 403 `signature_kind_required` with `required`, whoever
+        asks: a key held is no key proved. Signed (`signature`: `ApprovalUndoIn`, from `device`), checked in
+        this order before anything is undone: the row as it is now (404, 400, 409 undone, 409
+        `approval_expired` after the window), the digest the phone showed when sent (409 `approval_changed`),
+        then `verify(subject, nonce, signature, key id)` (`PhoneKeys.verify_undo`: the nonce spent at the
+        first try, the challenge in time, issued to this device for this approval's undo and digest, a key of
+        this device, the policy version in force, a kind at least the one asked), then once more in the undo's
+        transaction (the row, and the kind against the policy now). Recorded `signed` with the key's kind."""
         key = _parse(approval_id)
+        key_kind: signing.Kind | None = None
+        if signature is not None:
+            if device is None or verify is None:
+                raise PisaError("validation_failed", "A signed undo needs the device that signs.", "")
+            row = await self._row(key)
+            self._undoable(row, self._clock())
+            async with self._pool.connection() as conn:
+                subject = await self._undo_subject(conn, row, device)
+            shown = signature.get("digest")
+            if shown is not None and shown != subject["digest"]:
+                _log.info("approval_undo_refused", approval_id=approval_id, why="changed after it was shown")
+                raise PisaError("approval_changed", *REFUSED["approval_changed"])
+            verified = await verify(
+                subject, str(signature["nonce"]), str(signature["signature"]), str(signature["keyId"])
+            )
+            if verified not in signing.RANK:  # never: `verify` returns the kind it checked
+                raise PisaError("internal", "The signing key has no kind.", "")
+            key_kind = signing.KINDS[signing.rank(verified)]
         now = self._clock()
         async with self._pool.connection() as conn, conn.transaction():
             row = await self._row(key, conn)
-            undo = self._undo.get(row["kind"])
-            if undo is None or row["status"] != "done" or row["undo"] is None:
-                raise PisaError(
-                    "validation_failed",
-                    "Only a calendar change Pisa made can be undone; this one can't."
-                    if undo is None
-                    else f"This approval is {row['status']}: there is nothing to undo.",
-                    "Change it by asking Pisa",
+            undo = self._undoable(row, now)
+            required = await self._undo_required(conn, row, now)
+            if not signing.at_least(key_kind or "device", required):
+                # an unsigned undo counts only at `device`; a signature checked under a policy changed since
+                _log.info(
+                    "approval_undo_refused", approval_id=approval_id, required=required, signed=bool(key_kind)
                 )
-            if row["undone_at"] is not None:
-                raise PisaError("approval_decided", "This change was already undone.", "Nothing to do")
-            if row["undo_until"] is None or row["undo_until"] <= now:
-                raise PisaError(
-                    "approval_expired",
-                    "The 24 hours to undo this change are over.",
-                    "Ask Pisa to change it back",
-                )
-            if rules.outward(row["undo"]) and (
-                required := await self._unsigned_below(conn, device, False, now, held_key_counts=True)
-            ):  # SG-7: an undo that emails the attendees is a send: under the send floor
-                _log.info("approval_undo_refused", approval_id=approval_id, required=required)
                 raise signing_policy.kind_required(required)
-            await conn.execute("UPDATE approvals SET undone_at = %s WHERE id = %s", (now, key))
+            await conn.execute(
+                "UPDATE approvals SET undone_at = %s, undone_auth = %s, undone_key_kind = %s WHERE id = %s",
+                (now, "signed" if key_kind else "device", key_kind or "device", key),
+            )
         try:
             result = await undo(dict(row["undo"]))
         except Exception as exc:
             async with self._pool.connection() as conn:  # not undone: it may be tried again in time
-                await conn.execute("UPDATE approvals SET undone_at = NULL WHERE id = %s", (key,))
+                await conn.execute(
+                    "UPDATE approvals SET undone_at = NULL, undone_auth = NULL, undone_key_kind = NULL "
+                    "WHERE id = %s",
+                    (key,),
+                )
             _log.warning("approval_undo_failed", approval_id=approval_id, cause=exc.__class__.__name__)
             if isinstance(exc, PisaError):
                 raise
@@ -1378,7 +1477,7 @@ class ApprovalsService:
             ) from None
         async with self._pool.connection() as conn:
             await conn.execute("UPDATE approvals SET result = %s WHERE id = %s", (result, key))
-        _log.info("approval_undone", approval_id=approval_id, kind=row["kind"])
+        _log.info("approval_undone", approval_id=approval_id, kind=row["kind"], signed=bool(key_kind))
         return await self.get(approval_id)
 
     # --- every minute -------------------------------------------------------------------------------------

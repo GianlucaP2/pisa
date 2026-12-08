@@ -1,6 +1,6 @@
 [project]
 name = "pisa-assistant"
-version = "0.1.15.1"
+version = "0.1.16"
 description = "Pisa Core: the always-on personal assistant hub"
 
 requires-python = ">=3.12"
@@ -82,6 +82,8 @@ pythonVersion = "3.12"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+# pass or skip: pytest removes the run's temp dirs; a failed test's stay for the last 3 runs
+tmp_path_retention_policy = "failed"
 markers = ["db: needs the throwaway test Postgres (PISA_TEST_ADMIN_URL)", "sim_pack: renders the frozen packs with the private simulator in ../sim (about a minute of `uv run`); leave out with -m 'not sim_pack'"]
 
 # Layer rules. Inner layers never import outer ones.

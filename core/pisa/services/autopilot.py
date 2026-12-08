@@ -163,8 +163,14 @@ class ServiceUndoers:
     def __init__(self, approvals: Any, done: Any, tasks_bulk: Any, tasks: Any) -> None:
         self._approvals, self._done, self._bulk, self._tasks = approvals, done, tasks_bulk, tasks
 
-    async def approval(self, approval_id: str, device: uuid.UUID | None) -> object:
-        return await self._approvals.undo(approval_id, device=device)
+    async def approval(
+        self,
+        approval_id: str,
+        device: uuid.UUID | None,
+        signature: dict[str, Any] | None = None,
+        verify: Any = None,
+    ) -> object:
+        return await self._approvals.undo(approval_id, device=device, signature=signature, verify=verify)
 
     async def done_task(self, task_id: str) -> object:
         return await self._done.undo_task(task_id)

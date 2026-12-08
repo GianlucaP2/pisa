@@ -397,10 +397,9 @@ def test_the_history_cut_holds_for_a_drawn_tainted_turn_and_a_refused_one() -> N
 
 @_isolated
 def test_on_the_talk_path_the_same_check_runs_before_the_size_cap() -> None:
-    from tests.test_glyph_matrix import _sent, _sized, _valid  # pyright: ignore[reportPrivateUsage]
+    from tests.test_glyph_matrix import _frames, _sent, _valid  # pyright: ignore[reportPrivateUsage]
 
-    big = _sized(216)  # too large for the talk's channel, and full of letters
-    big["frames"] = big["frames"] * 2
+    big = _frames(12)  # too large for the talk's channel, and full of letters
     assert _valid(big)
     watch_turn().read_past(["email"])
     _, link, _, messages = talk(session(_negotiated(CORE_4)), big)

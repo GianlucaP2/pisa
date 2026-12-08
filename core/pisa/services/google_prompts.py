@@ -270,7 +270,7 @@ class GooglePrompts:
         if prompt is None:  # pisa's own re-check: nothing reaches Google
             return await self._rechecked(product, choice, now)
         try:  # their answer, as they gave it (the read's result is not kept: the next round reads again)
-            await self._clients(SERVICES[product]).relay(PersonAnswer(prompt, value), write=False)
+            await self._clients(SERVICES[product]).relay(PersonAnswer(prompt, value))
         except ApprovalRequired as again:  # Google asks once more: that one waits now
             await self.held(product, again)
             return {"status": "asked_again", "message": "Google asked again: answer its new request."}

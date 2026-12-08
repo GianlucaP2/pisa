@@ -9,7 +9,6 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -280,14 +279,14 @@ PACKS = ("m1-12", "m1-robust-20", "m1-long")
 
 
 @pytest.fixture(scope="module")
-def rendered_packs() -> Path:
+def rendered_packs(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A directory holding the three packs rendered (`PISA_SIM_RENDERED_PACKS`, or rendered here)."""
     given = os.environ.get("PISA_SIM_RENDERED_PACKS")
     if given:
         return Path(given)
     if not (SIM / "pyproject.toml").exists():
         pytest.skip("the private simulator is not beside this checkout")
-    out = Path(tempfile.mkdtemp(prefix="perception-gate-"))
+    out = tmp_path_factory.mktemp("perception-gate")  # pytest's own temp root, cleaned by its retention
     uv = shutil.which("uv")
     assert uv is not None
     for pack in PACKS:

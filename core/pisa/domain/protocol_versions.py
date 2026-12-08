@@ -18,8 +18,12 @@ welcome, the talk data channel and the AG-UI and A2UI frames all read them here.
 # (`maps.phone` with `pisa.maps`, `notify.local` with `pisa.notify`); 2.9 (perception, additive): `GET` and
 # `POST /v1/perception`, `GET /v1/perception/maybe_late`, `GET /v1/questions`, `POST
 # /v1/questions/{id}/answer` and `/undo`, the signed ops `perception_on`, `perception_off` and
-# `perception_answer`, the erase family `perception`, and the features `perception` and `perception.cards`
-CONTRACT = "2.9"
+# `perception_answer`, the erase family `perception`, and the features `perception` and `perception.cards`;
+# 2.10 (additive): questions and maybe-late lines carry real content, the `applied` card kind, the signed undo
+# (`pisa-undo/1`), the key promotion setting, the perception export, the texts digest, the phone-keys list.
+# `negotiated_at_least` is how a route or a frame gates on a minor: the `/v2/live` welcome's `contract` is the
+# latest minor the app and this server share (`api/live.negotiate`), `services/session.Negotiated.contract`
+CONTRACT = "2.10"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -31,7 +35,22 @@ CONTRACTS = (
     "2.7",
     "2.8",
     "2.9",
+    "2.10",
 )  # every minor of it this server speaks: an app that lists any of them is served
+
+
+def _minor(contract: str) -> tuple[int, int]:
+    major, _, minor = contract.partition(".")
+    return int(major), int(minor)
+
+
+def negotiated_at_least(negotiated: str, minimum: str) -> bool:
+    """Whether the contract a client negotiated (`"2.9"`, `"2.10"`) is `minimum` or later. Compared
+    as numbers:
+    as text, "2.10" would sort before "2.9"."""
+    return _minor(negotiated) >= _minor(minimum)
+
+
 AGUI = "1.0"  # AG-UI, the run events
 A2UI = "1.0"  # A2UI, the surfaces
 A2UI_CATALOG_ID = "urn:pisa:a2ui:catalog:core:1"  # the A2UI catalog Pisa composes its surfaces in

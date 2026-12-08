@@ -15,7 +15,7 @@ kept) over their yeses to Pisa's proposals, the tasks Pisa made that got done an
 
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Protocol
@@ -76,10 +76,19 @@ _TYPE_BY_TOOL = {
 }
 
 
+Verify = Callable[[dict[str, str], str, str, str], Awaitable[str]]
+
+
 class Undoers(Protocol):
     """The existing Undo paths the ledger runs."""
 
-    async def approval(self, approval_id: str, device: uuid.UUID | None) -> object: ...
+    async def approval(
+        self,
+        approval_id: str,
+        device: uuid.UUID | None,
+        signature: dict[str, Any] | None = None,
+        verify: Verify | None = None,
+    ) -> object: ...
     async def done_task(self, task_id: str) -> object: ...
     async def done_event(self, event_id: str) -> object: ...
     async def bulk(self, bulk_id: str) -> object: ...
@@ -206,6 +215,7 @@ class LedgerService:
                 "undone": False,
             }
             if approval is not None:
+                line["approval_id"] = approval
                 line["undone"] = undone_at is not None
                 line["undo"] = {
                     "available": undone_at is None and until is not None and until > now,
@@ -351,15 +361,28 @@ class LedgerService:
             raise _not_found()
         return lines[0]
 
-    async def undo(self, line_id: str, *, device: uuid.UUID | None) -> dict[str, Any]:
+    async def undo(
+        self,
+        line_id: str,
+        *,
+        device: uuid.UUID | None,
+        signature: dict[str, Any] | None = None,
+        verify: Verify | None = None,
+    ) -> dict[str, Any]:
         """RAIL: only the item's own Undo, only while it lasts (409 `undo_expired` otherwise). `device`: the
-        device that asks, for an approval's undo (SG-7)."""
+        device that asks, for an approval's undo (SG-7). `signature` (contract 2.10, A1): the body of a signed
+        undo, for an approval-backed line only (the approval's own undo checks it, `verify` is its check);
+        on any other line it is 400 `validation_failed`."""
         prefix, _, key = line_id.partition(":")
         try:
             uuid.UUID(key)
         except ValueError:
             raise _not_found() from None
         line = await self.find(line_id)
+        if signature is not None and line.get("approval_id") is None:
+            raise PisaError(
+                "validation_failed", "Only an approval's undo is signed.", "Send the undo without a body"
+            )
         if not line["undo"]["available"]:
             raise _expired()
         async with self._pool.connection() as conn:
@@ -390,7 +413,7 @@ class LedgerService:
                 elif tool == "autonomy_level":
                     await self._autonomy.lower(ref.split(":")[0], await self._owner.lang(conn))
                 else:
-                    await self._undo.approval(ref, device)
+                    await self._undo.approval(ref, device, signature, verify)
         _log.info("ledger_undone", kind=line["kind"])
         return self._wire(await self.find(line_id))
 

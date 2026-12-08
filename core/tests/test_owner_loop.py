@@ -245,8 +245,8 @@ def _undo(db: psycopg.Connection, clock: Any) -> None:
     done = clock.now - timedelta(minutes=10)
     db.execute(
         "INSERT INTO approvals (id, kind, summary, details, payload, status, lang, created_at, expires_at, "
-        "executed_at, undone_at, origin) VALUES (gen_random_uuid(), 'calendar_move', %s, '[]', %s, 'done', "
-        "'it-IT', %s, %s, %s, %s, 'words')",
+        "executed_at, undone_at, undone_auth, origin) VALUES (gen_random_uuid(), 'calendar_move', %s, '[]', "
+        "%s, 'done', 'it-IT', %s, %s, %s, %s, 'device', 'words')",
         (
             "«Cena con Ornella» il 12 novembre",
             Jsonb({"owner_words": f"sposta la cena con Ornella in {ADDRESS} al 12 novembre"}),

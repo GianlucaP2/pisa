@@ -262,7 +262,7 @@ class PerceptionLive:
 
     async def undo(self, question: str, device: str, op_id: str, lang: str) -> dict[str, Any]:
         d = self._need_on(lang)
-        return await asyncio.to_thread(self._undo, d, question)
+        return await asyncio.to_thread(self._undo, d, question, op_id)
 
     # --- one item ---
 
@@ -284,9 +284,13 @@ class PerceptionLive:
             except item.Declined as declined:
                 return await asyncio.to_thread(self._skip, row, declined.code)
             except item.PlanInvalid:
+                if row.attempts + 1 >= queue.TRIES:
+                    return await self._unread(row, prepared, d, "plan_invalid")  # the last try
                 return await asyncio.to_thread(self._tried, row, "plan_invalid")
             except Exception as exc:
                 _log.warning("perception_call_failed", cause=exc.__class__.__name__)
+                if row.attempts + 1 >= queue.TRIES:
+                    return await self._unread(row, prepared, d, "call_failed")  # never read: same hold
                 return await asyncio.to_thread(self._tried, row, "call_failed")
             await asyncio.to_thread(self._keep, prepared, plan)
         try:
@@ -355,6 +359,9 @@ class PerceptionLive:
                     "source_ref": row.source_ref,
                     "sent_at": mail.sent_at,
                 }
+                thread = queue.gmail_thread(mail)
+                if thread is not None:
+                    one["thread_ref"] = thread
                 prepared = item.prepare(conn, raw, one, d)
                 if isinstance(prepared, item.Skip):
                     code = prepared.code
@@ -364,6 +371,8 @@ class PerceptionLive:
                     queue.skip(conn, row.sense, row.source_ref, code, now)
                 return "skipped"
             assert isinstance(prepared, item.Prepared)
+            if queue.earlier_waiting(conn, row, now):
+                return "waiting"  # an earlier item of its thread is still in its tries: no attempt counted
             return prepared, item.cached_plan(conn, prepared)
 
     def _keep(self, prepared: item.Prepared, plan: Any) -> None:
@@ -374,6 +383,30 @@ class PerceptionLive:
         with self._pool_().connection() as conn:
             stored = item.store(conn, prepared, plan, self._clock(), self._owner.tz, d)
         return "stored" if stored.observation_id is not None else "skipped"
+
+    async def _unread(self, row: queue.Row, prepared: item.Prepared, d: Deps, code: str) -> str:
+        """The item's last try failed: it is stored with an empty plan and the unread mark (F4), its queue row
+        `failed`. A store that cannot run leaves the row as `_tried` would (`failed`, no observation)."""
+        try:
+            stored = await asyncio.to_thread(self._store_unread, row, prepared, d, code)
+        except Exception as exc:
+            _log.warning("perception_store_failed", cause=exc.__class__.__name__)
+            return await asyncio.to_thread(self._tried, row, code)
+        return "failed" if stored.observation_id is not None else "skipped"
+
+    def _store_unread(self, row: queue.Row, prepared: item.Prepared, d: Deps, code: str) -> item.Stored:
+        with self._pool_().connection() as conn:
+            return item.store(
+                conn,
+                prepared,
+                None,
+                self._clock(),
+                self._owner.tz,
+                d,
+                unread=True,
+                attempts=row.attempts + 1,
+                code=code,
+            )
 
     def _tried(self, row: queue.Row, code: str) -> str:
         with self._pool_().connection() as conn, conn.transaction():
@@ -453,11 +486,11 @@ class PerceptionLive:
                 after=self._after_answer(d),
             )  # fmt: skip
 
-    def _undo(self, d: Deps, question: str) -> dict[str, Any]:
+    def _undo(self, d: Deps, question: str, op_id: str) -> dict[str, Any]:
         with self._pool_().connection() as conn:
             return replies.undo(
                 conn, _kit(d), question=UUID(question), now=self._clock(), lock=locks.PERCEPTION,
-                after=self._after_answer(d),
+                after=self._after_answer(d), op_id=op_id,
             )  # fmt: skip
 
     def _hour(self, now: datetime, zone: str, d: Deps) -> dict[str, int]:
@@ -503,30 +536,20 @@ class PerceptionLive:
 
     def _retention(self, now: datetime, d: Deps) -> dict[str, int]:
         with psycopg.connect(self._url, autocommit=True) as conn:
-            waited = 0.0
-            while not _try_lock(conn):
-                if waited >= RETENTION_WAIT_S:
-                    return {"busy": 1}
-                waited += 0.5
-                conn.execute("SELECT pg_sleep(0.5)")
             try:
                 done = expire.run(
                     conn, now, profile=d.profile, retention=d.catalog.retention, types=d.types, rule=d.rule,
-                    blobs=d.blobs, disconnected=self._disconnected(conn),
+                    blobs=d.blobs, disconnected=self._disconnected(conn), lock=locks.PERCEPTION,
+                    lock_wait_s=RETENTION_WAIT_S,
                 )  # fmt: skip
-            finally:
-                conn.execute("SELECT pg_advisory_unlock(%s)", (locks.PERCEPTION,))
+            except psycopg.errors.LockNotAvailable:
+                return {"busy": 1}  # a batch could not get the lock in time; the next run does the rest
         return {
             "expired": done.expired,
             "purged": done.purged,
             "blobs": done.blobs,
             "retracted": done.retracted,
         }
-
-
-def _try_lock(conn: psycopg.Connection) -> bool:
-    row = conn.execute("SELECT pg_try_advisory_lock(%s)", (locks.PERCEPTION,)).fetchone()
-    return bool(row and row[0])
 
 
 @lru_cache(maxsize=2)

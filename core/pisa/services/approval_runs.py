@@ -47,6 +47,28 @@ class ApprovalResumeIn(BaseModel):
     )
 
 
+class ApprovalUndoIn(BaseModel):
+    """Contract 2.10: the signature of a signed undo (`POST /v1/approvals/{approval_id}/undo`). The same
+    signature fields as `ApprovalResume`, over the `pisa-undo/1` text of an `undo` challenge (`POST
+    /v1/phone/challenge`, `interrupt_id` `undo-<approval_id>`). There is no `decision` and no `auth`: an undo
+    is one thing, and the signature is the proof."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nonce: Annotated[str, Field(min_length=1, max_length=200)] = Field(
+        description="the `undo` challenge's nonce (POST /v1/phone/challenge)"
+    )
+    signature: Annotated[str, Field(min_length=1, max_length=200)] = Field(
+        description="the signature of the `pisa-undo/1` text, DER, base64"
+    )
+    keyId: Annotated[str, Field(min_length=1, max_length=80)] = Field(description="the signing key")
+    digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = Field(
+        default=None,
+        description="`pisa-approval-digest/2` of what the phone showed; when sent, a digest that is not the "
+        "approval's now is 409 `approval_changed` (nothing is undone)",
+    )
+
+
 THREAD_PREFIX = "pisa-approval:"
 # RUN_ERROR.code on an approval's thread: the closed `ApprovalErrorCode` set (CONTRACT-2 §6.1)
 ERROR_CODES = frozenset(

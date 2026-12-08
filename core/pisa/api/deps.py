@@ -10,6 +10,7 @@ from fastapi import Depends, Header, Query, Request
 from fastapi.routing import APIRoute
 
 from pisa.domain import experimental, wrist
+from pisa.domain import protocol_versions as versions
 from pisa.domain.errors import ErrorCode, PisaError
 from pisa.domain.locale import Tag
 from pisa.domain.owner import OwnerContext
@@ -153,6 +154,39 @@ async def signed_headers(
 
 
 SignedDep = Annotated[Signed, Depends(signed_headers)]
+
+CONTRACT_HEADER = "X-Pisa-Contract"
+
+
+def client_contract(request: Request) -> str | None:
+    """The contract minor the client says it speaks (`X-Pisa-Contract`, contract 2.10), or None when the
+    header is absent or not `<major>.<minor>`. REST has no negotiation: a route that serves more to a newer
+    client reads this and compares with `protocol_versions.negotiated_at_least`."""
+    value = (request.headers.get(CONTRACT_HEADER) or "").strip()
+    major, dot, minor = value.partition(".")
+    return value if dot and major.isdigit() and minor.isdigit() and len(value) <= 12 else None
+
+
+def client_at_least(contract: str | None, minimum: str) -> bool:
+    """The client's contract is `minimum` or later; an absent or unparsable one is not."""
+    return contract is not None and versions.negotiated_at_least(contract, minimum)
+
+
+async def contract_header(
+    request: Request,
+    x_pisa_contract: Annotated[
+        str | None,
+        Header(
+            description="Contract 2.10: the contract minor the client speaks (e.g. `2.10`). With 2.10 or "
+            "later the lists carry real content (and the `applied` kind); absent, unparsable or older: the "
+            "lists are empty, as in 2.9",
+        ),
+    ] = None,
+) -> str | None:
+    return client_contract(request)
+
+
+ContractDep = Annotated[str | None, Depends(contract_header)]
 
 SIGNED_403: dict[str, Any] = {
     "model": "ErrorResponse",

@@ -1,0 +1,48 @@
+{
+  "family": "perception",
+  "generated_at": "2026-12-14T09:30:00Z",
+  "matters": [
+    {
+      "id": "7a000000-0000-4000-8000-000000000001",
+      "kind": "purchase",
+      "state": "shipped",
+      "opened_at": "2026-12-09T10:00:00Z",
+      "closed_at": null,
+      "events": [
+        {
+          "id": "7a000000-0000-4000-8000-000000000002",
+          "kind": "shipped",
+          "relation": "part_of",
+          "at": "2026-12-11T14:20:00Z",
+          "by": "model",
+          "sources": [
+            {
+              "observation_id": "abababababababababababababababababababababababababababababababab",
+              "captured_at": "2026-12-11T14:21:00Z",
+              "source": "mail"
+            }
+          ]
+        }
+      ],
+      "parties": [
+        {
+          "role": "seller",
+          "entity_id": "7a000000-0000-4000-8000-000000000003"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "id": "7a000000-0000-4000-8000-000000000003",
+      "type": "organization",
+      "facets": [
+        {
+          "name": "email",
+          "value": "ordini@libreria-aurelia.example.invalid",
+          "strength": "key"
+        }
+      ]
+    }
+  ]
+}

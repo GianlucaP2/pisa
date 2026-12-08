@@ -106,8 +106,22 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 # /v1/questions/{id}/answer and /undo), their bodies, and the error codes `question_decided`,
 # `question_expired`, `perception_off`, `perception_blob_root_missing` and `try_again`; 0.1.15 (additive):
 # `restore_to` on the signing policy (the raise back offered after `pisa phone-keys reset
-# --lower-policy`), and readyz's `gmail`.
-PUBLISHED_CONTRACT_SHA256 = "b8601891f94b442ffc139a2f4a5f6725723831ed7193a418ac438f25e066e8c6"
+# --lower-policy`), and readyz's `gmail`; 2.10 (additive, bar readyz): the signed undo (`undo` challenge
+# action, `pisa-undo/1`, an optional signature body on POST /v1/approvals/{id}/undo), the `applied` card
+# kind and its `undo` reply, `key_promotion` (state, `PerceptionIn`, the op `perception_key_promotion`), GET
+# /v1/data/export?family=perception, GET /v1/texts/digest, GET /v1/phone-keys, the codes `phone_key_taken` and
+# `not_implemented` (501), the optional `X-Pisa-Contract` header of the question and maybe-late reads;
+# and not additive, A1-approved: the unauthenticated /readyz no longer carries
+# `gmail`. 0.1.16: the undo route's descriptions (the signed undo is verified) and the phone-key routes'
+# (the list served, an identical key 200); the export route's description (no 501 sentence); no shape changes.
+# 0.1.16 (additive): POST /v1/phone/keys declares its 200 (an identical registration again; the 201's PhoneKey
+# body).
+# 0.1.16 (additive): `approval_id` on a ledger line, and the optional signed-undo body on POST
+# /v1/ledger/{line_id}/undo (the same `ApprovalUndoIn`, with its 403). Descriptions only: the key-promotion
+# op's class is `saved_approval` (confirmed).
+# 0.1.16 (R8): descriptions only: the two perception reads serve real content to a 2.10 client, the
+# key-promotion setting is served (no 501 sentence), and the undo route covers the `applied` card.
+PUBLISHED_CONTRACT_SHA256 = "2a7bc4615f825dfc8d10f1f250fdf227736ccbd18d0cdf763ef4eb11ef333e18"
 
 
 def _contract(doc: dict[str, object]) -> str:

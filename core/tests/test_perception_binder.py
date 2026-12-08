@@ -165,6 +165,18 @@ def test_kind_alone_never_decides_between_matters_of_two_kinds_nothing_ties_the_
     assert B.decide(rec(), [far, purchase], TYPES, PLAIN).matter == purchase.node
 
 
+def test_a_late_step_is_the_matter_s_that_awaited_it_whatever_kind_is_in_sight() -> None:
+    """robust-heavy-112 and -118 (the long-202 rule narrowed, B6): the purchase's wait for the shipment ended
+    before the courier's record came (open or missed: the step is late). That ties the record to it, as a
+    wait at the record's time does: it is bound, not held beside a free sale, and the purchase's overdue
+    alarm does not stand for a step that came. A wait that begins only after the record (long-202) ties
+    nothing: still ambiguous."""
+    sale = matter("matter.sale")
+    late = matter(late=("shipped",))
+    assert B.decide(rec(), [sale, late], TYPES, PLAIN).matter == late.node
+    assert B.decide(rec(), [sale, matter(late=("delivered",))], TYPES, PLAIN).outcome == "ambiguous"
+
+
 # -- through the executor ------------------------------------------------------------------------------------
 
 

@@ -14,6 +14,7 @@
           "why": "così arrivi in tempo dal dentista",
           "source": "owner_said",
           "type": "calendar_move",
+          "approval_id": "00000000-0000-4000-8000-000000000611",
           "undo": {"available": true, "until": "2026-11-15T10:02:00+01:00"}
         },
         {

@@ -166,6 +166,13 @@ def _claims(conn: psycopg.Connection, matter: UUID | None, about: Sequence[Mappi
             types: GraphTypes) -> tuple[list[bytes], bool]:  # fmt: skip
     """(the observations the question rests on, whether only the sender says it): the claim each held edge
     rests on, the two sides of a contradiction, the look-alike's mail."""
+    if kind == questions.APPLIED:  # the claim the promoted step rests on, as a held step's
+        claims = [
+            bytes(claim)
+            for e in _about_ids(about, "edge")
+            if (claim := questions.claim_source(conn, matter, e, types)[1]) is not None
+        ]
+        return claims, False
     if kind == "confirm_step":
         found: list[bytes] = []
         for e in _about_ids(about, "edge"):
@@ -224,8 +231,14 @@ def render(
         return None
     template = config.templates[kind][lang]
     choices: list[dict[str, str]] | None = None
+    codes: tuple[str, ...] = questions.REPLIES
     replies = {r: config.replies[r][lang] for r in questions.REPLIES}
-    if kind == "confirm_step":
+    if kind == questions.APPLIED:  # what pisa did on its own: one reply, undo
+        to = next(o["to"] for o in options if isinstance(o, Mapping) and o.get("code") == "undo")
+        text = _words(template, matter=_upper(mlabel or ""), state=labels.state(playbook or "", to, lang))
+        codes = (questions.APPLIED_REPLY,)
+        replies = {questions.APPLIED_REPLY: config.replies[questions.APPLIED_REPLY][lang]}
+    elif kind == "confirm_step":
         to = next(o["to"] for o in options if isinstance(o, Mapping) and o.get("code") == "confirm")
         text = _words(template, matter=_upper(mlabel or ""), state=labels.state(playbook or "", to, lang))
     elif kind == "confirm_matter":
@@ -252,7 +265,7 @@ def render(
         "kind": kind,
         "text": text,
         "note": config.notes["only_sender"][lang] if only else None,
-        "replies": [{"code": r, "label": replies[r]} for r in questions.REPLIES],
+        "replies": [{"code": r, "label": replies[r]} for r in codes],
         "choices": choices,
         "matter": None if mkind is None or since is None else {"kind": mkind, "since": since.isoformat()},
         "sources": _sources(conn, matter_id, claims, labels, types, zone, lang),
@@ -262,14 +275,11 @@ def render(
 
 
 def budget(conn: psycopg.Connection, now: datetime, config: Config, zone: str) -> dict[str, int]:
-    """The day's budget as the app shows it: how many questions were released in the user's day so far."""
+    """The day's budget as the app shows it: how many questions were released in the user's day so far (an
+    `applied` card is outside the budget: it never counts)."""
     tz = ZoneInfo(zone)
     start = datetime.combine(now.astimezone(tz).date(), datetime.min.time(), tz)
-    row = conn.execute(
-        "SELECT count(*) FROM perception.question WHERE released_at >= %s AND released_at < %s",
-        (start, start + timedelta(days=1)),
-    ).fetchone()
-    return {"per_day": config.budget, "released_today": int(row[0]) if row is not None else 0}
+    return {"per_day": config.budget, "released_today": questions.released_on(conn, start)}
 
 
 def listing(

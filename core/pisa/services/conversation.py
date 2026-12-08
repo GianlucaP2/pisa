@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 from psycopg import AsyncConnection, DatabaseError
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UsageLimitExceeded
+from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -2608,7 +2608,7 @@ class ConversationService:
                     for one in pending:
                         await take(one)
                 turn.model_calls = done_usage.requests
-            except (UnexpectedModelBehavior, ModelAPIError):
+            except UnexpectedModelBehavior:  # a provider outage (`ModelAPIError`) is never masked
                 if not drawing.tainted_refusals:
                     raise  # not after a refused drawing: as ever
                 # the model went on drawing after outside text and the run ended in an error: the user gets

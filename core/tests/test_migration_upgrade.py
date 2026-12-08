@@ -36,6 +36,7 @@ from pisa.services.runtime import Runtime
 from tests.app_attest_fake import FakeApple
 from tests.conftest import choose_test_models, device_key, session_for
 from tests.phone_signing import challenge, new_key, sign
+from tests.test_migrate import at_migration
 from tests.test_signing_policy import attest_body, auth, erase
 
 PREVIOUS_RELEASE = (
@@ -117,12 +118,17 @@ def _llm_call(i: int, row: dict[str, Any]) -> dict[str, Any]:
 
 # Every table a later migration touches: its required columns; the test cycles each CHECK enum column through
 # every value the previous release allowed.
+def _email(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    return {"id": f"gm-{i}", "thread_id": f"th-{i}", "sent_at": NOW - timedelta(days=1), **row}
+
+
 SEEDS: dict[str, Callable[[int, dict[str, Any]], dict[str, Any]]] = {
     "approvals": _approval,
     "phone_keys": _phone_key,
     "phone_challenges": _challenge,
     "google_ai_tier_log": _tier_log,
     "llm_calls": _llm_call,
+    "email_messages": _email,
 }
 
 
@@ -279,7 +285,7 @@ def _schema(url: str) -> list[tuple[Any, ...]]:
             "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid), convalidated "
             "FROM pg_constraint WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2"
         ).fetchall()
-    return [*cols, *cons]
+    return [*cols, *((rel, name, at_migration(text), valid) for rel, name, text, valid in cons)]
 
 
 def test_a_database_where_v0_1_10_completed_0043_is_accepted(
@@ -521,7 +527,7 @@ def test_0045_leaves_old_approved_rows_alone_and_refuses_an_unsigned_yes_under_a
                 "%(expires_at)s, %(device_id)s, %(status)s, %(decided_auth)s)",
                 row,
             )
-    assert migrate(own_url)[-1] == "0045_decided_policy.sql"
+    assert "0045_decided_policy.sql" in migrate(own_url)
     with psycopg.connect(own_url, autocommit=True) as conn:
         assert conn.execute("SELECT count(*) FROM approvals WHERE decided_policy IS NULL").fetchone() == (3,)
         for policy in ("presence", "biometric"):
@@ -529,3 +535,101 @@ def test_0045_leaves_old_approved_rows_alone_and_refuses_an_unsigned_yes_under_a
                 conn.execute("UPDATE approvals SET decided_policy = %s WHERE decided_auth = 'tap'", (policy,))
         conn.execute("UPDATE approvals SET decided_policy = 'presence' WHERE decided_auth = 'signed'")
         conn.execute("UPDATE approvals SET decided_policy = 'device' WHERE decided_auth = 'tap'")
+
+
+def test_0046_keeps_old_mail_rows_with_null_threading_headers_and_indexes_the_message_id(
+    own_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The threading headers are new nullable columns: a message synced before the migration keeps NULL in all
+    three, and a later row can hold them (References as a list)."""
+    _migrate_with(own_url, _through("0045_decided_policy.sql"), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        for i in range(3):
+            conn.execute(
+                "INSERT INTO email_messages (id, thread_id, sent_at) VALUES (%s, %s, %s)",
+                (f"old-{i}", f"th-{i}", NOW),
+            )
+    assert "0046_email_threading_headers.sql" in migrate(own_url)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM email_messages WHERE rfc_message_id IS NULL AND in_reply_to IS NULL "
+            'AND "references" IS NULL'
+        ).fetchone() == (3,)
+        conn.execute(
+            'INSERT INTO email_messages (id, thread_id, sent_at, rfc_message_id, in_reply_to, "references") '
+            "VALUES ('new', 'th-n', %s, 'b@example.invalid', 'a@example.invalid', %s)",
+            (NOW, ["a@example.invalid", "b@example.invalid"]),
+        )
+        indexes = [
+            r[0]
+            for r in conn.execute(
+                "SELECT indexdef FROM pg_indexes WHERE tablename = 'email_messages'"
+            ).fetchall()
+        ]
+        assert any("(rfc_message_id)" in d for d in indexes)
+
+
+def test_0047_marks_old_undone_rows_legacy_and_refuses_an_unsigned_or_unrecorded_undo_after_it(
+    own_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Contract 2.10 (A1): rows undone before the migration are backfilled `undone_auth` `legacy` (how is
+    unknown), the one 0.1.15 undid unsigned at `presence` (the held key) included, and are valid; `legacy`
+    is refused on a row undone at or after the migration, and so is an undone row with no `undone_auth`.
+    Once recorded, an undo `device` of an approval decided above `device` is refused, a signed one is not.
+    The challenges take `undo`."""
+    _migrate_with(own_url, _through("0045_decided_policy.sql"), monkeypatch)
+    rows = [  # (decided_policy, undone): signed at presence and undone by the held key; unknown; not undone
+        ("presence", True),
+        (None, True),
+        ("presence", False),
+    ]
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        _device(conn)
+        for i, (policy, undone) in enumerate(rows):
+            row = _approval(i, {"kind": "calendar_move", "decided_policy": policy})
+            row["undone_at"] = NOW - timedelta(hours=1) if undone else None
+            conn.execute(
+                "INSERT INTO approvals (id, kind, summary, payload, created_at, expires_at, device_id, "
+                "status, decided_auth, decided_policy, undone_at) VALUES (%(id)s, %(kind)s, %(summary)s, "
+                "%(payload)s, %(created_at)s, %(expires_at)s, %(device_id)s, 'done', 'signed', "
+                "%(decided_policy)s, %(undone_at)s)",
+                row,
+            )
+    assert "0047_signed_undo.sql" in migrate(own_url)
+    held, unknown, kept = (uuid.UUID(int=0x1000 + i) for i in range(3))
+    later = datetime.now(UTC) + timedelta(minutes=1)  # after the migration ran
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        recorded = dict(conn.execute("SELECT id, (undone_auth, undone_key_kind) FROM approvals").fetchall())
+        assert recorded == {held: ("legacy", None), unknown: ("legacy", None), kept: (None, None)}
+        conn.execute("UPDATE approvals SET result = 'kept' WHERE id IN (%s, %s)", (held, unknown))  # valid
+        for auth in ("device", "legacy", None):  # above device: unsigned, legacy after the migration, unknown
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(
+                    "UPDATE approvals SET undone_at = %s, undone_auth = %s WHERE id = %s", (later, auth, kept)
+                )
+        conn.execute("UPDATE approvals SET decided_policy = 'device' WHERE id = %s", (kept,))
+        for auth in ("legacy", None):  # whatever the policy
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(
+                    "UPDATE approvals SET undone_at = %s, undone_auth = %s WHERE id = %s", (later, auth, kept)
+                )
+        conn.execute(
+            "UPDATE approvals SET undone_at = %s, undone_auth = 'device', undone_key_kind = 'device' "
+            "WHERE id = %s",
+            (later, kept),
+        )
+        conn.execute(
+            "UPDATE approvals SET decided_policy = 'presence', undone_at = NULL, undone_auth = NULL, "
+            "undone_key_kind = NULL WHERE id = %s",
+            (kept,),
+        )
+        conn.execute(
+            "UPDATE approvals SET undone_at = %s, undone_auth = 'signed', undone_key_kind = 'presence' "
+            "WHERE id = %s",
+            (later, kept),
+        )
+        conn.execute(
+            "INSERT INTO phone_challenges (nonce, action, canonical, subject, created_at, expires_at) "
+            "VALUES ('n-undo', 'undo', 'c', '{}', %s, %s)",
+            (NOW, NOW + timedelta(minutes=5)),
+        )

@@ -34,6 +34,9 @@ CLASSES: tuple[ActionClass, ...] = get_args(ActionClass)
 FLOORED: tuple[ActionClass, ...] = tuple(c for c in CLASSES if c != "account")  # `account` is the minimum
 # a server with a presence-or-better key: these need presence even when the minimum is lowered to `device`
 STRONG_FLOORS: frozenset[ActionClass] = frozenset({"send", "money", "egress", "policy", "keys", "erase"})
+# a device op that asks at least this kind whatever the policy says, though its class does not (the class
+# `saved_approval` is shared with `perception_key_promotion`)
+OP_FLOORS: dict[str, Kind] = {"google_saved_approval": "presence"}
 LOWER_DELAY = timedelta(hours=24)
 
 # the signed actions (`services.phone_keys.Action`) other than a device op and an approval
@@ -80,6 +83,9 @@ DEVICE_OP_CLASSES: dict[str, ActionClass] = {
     "perception_on": "egress",
     "perception_off": "account",
     "perception_answer": "account",
+    # contract 2.10: letting pisa apply a step on its own, from a key it can stand behind, is a standing yes
+    # to act later without asking (class `saved_approval`, confirmed)
+    "perception_key_promotion": "saved_approval",
 }
 
 
@@ -117,7 +123,7 @@ def class_of(
         if op == "voice_budget_guard" and target != "off":
             return "account"
         return DEVICE_OP_CLASSES[str(op)]
-    if action == "approval":
+    if action in ("approval", "undo"):  # contract 2.10: an undo asks the class of the approval it takes back
         return "money" if money else "send"
     return ACTION_CLASSES[action]
 

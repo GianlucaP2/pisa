@@ -89,7 +89,13 @@ class _Discovery(BaseModel):
 
 
 class DiscoveryContract(_Discovery):
-    versions: list[str] = Field(min_length=1, description="The contract versions this server speaks")
+    versions: list[str] = Field(
+        min_length=1,
+        description="The contract versions this server speaks, oldest first (compare minors as numbers: "
+        "2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card "
+        "kind, the signed undo, the key promotion setting, the perception export, the texts digest, the "
+        "phone-keys list",
+    )
 
 
 class DiscoveryA2ui(_Discovery):
@@ -3397,6 +3403,14 @@ class PerceptionState(BaseModel):
     """Whether pisa reads each new mail a second time, and what it needs to. Codes and counts only."""
 
     enabled: bool
+    key_promotion: bool = Field(
+        default=False,
+        description="Contract 2.10: pisa may apply, on its own, a step whose mail carries a key it can stand "
+        "behind (an order number, a tracking number) and then show it as an `applied` card with an undo. "
+        "false until the user turns it on (`POST /v1/perception` with `key_promotion`, signed as op "
+        "`perception_key_promotion`); it is independent of `enabled`: while the second reading is off, "
+        "nothing is applied either way",
+    )
     since: AwareDatetime | None = Field(description="the instant it was turned on: older mail is not read")
     ready: PerceptionReady
     paused: PerceptionPaused | None
@@ -3409,11 +3423,24 @@ class PerceptionState(BaseModel):
 
 
 class PerceptionIn(BaseModel):
-    """Turn the second reading on or off. Signed (`device` challenge): `perception_on`, target `on`;
+    """Change one setting of the second reading, by one signature. Either `enabled` or `key_promotion`, never
+    both (400 `validation_failed`). Signed (`device` challenge): `perception_on`, target `on`;
     `perception_off`, target `off`; with `delete`, op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow in
-    their zone (everything up to now), which covers the turning off."""
+    their zone (everything up to now), which covers the turning off. Contract 2.10: `key_promotion`, op
+    `perception_key_promotion`, target `on` for true or `off` for false (the value is in the signed text;
+    class `saved_approval`)."""
 
-    enabled: bool
+    enabled: bool | None = Field(
+        default=None,
+        description="Turn the second reading on (true) or off (false). Omitted (2.10) only when "
+        "`key_promotion` is sent",
+    )
+    key_promotion: bool | None = Field(
+        default=None,
+        description="Contract 2.10: let pisa apply, on its own, a step that rests on a key it can stand "
+        "behind (true), or stop doing so (false). Signed as op `perception_key_promotion`, target `on` or "
+        "`off`. Off on a fresh install; 404 `not_found` while the feature `perception` is off",
+    )
     delete: bool = Field(
         default=False,
         description="With `enabled` false: also delete everything pisa worked out from their mail now "
@@ -3422,7 +3449,9 @@ class PerceptionIn(BaseModel):
 
     @model_validator(mode="after")
     def _delete_is_off(self) -> "PerceptionIn":
-        if self.delete and self.enabled:
+        if (self.enabled is None) == (self.key_promotion is None):
+            raise ValueError("send enabled or key_promotion, one of them")
+        if self.delete and self.enabled is not False:
             raise ValueError("delete goes with enabled false")
         return self
 
@@ -3443,7 +3472,12 @@ class QuestionMatter(BaseModel):
 
 
 class QuestionReply(BaseModel):
-    code: Literal["yes", "no", "not_now", "never"]
+    code: Literal["yes", "no", "not_now", "never", "undo"] = Field(
+        description="`yes`, `no`, `not_now` and `never` answer a question through `POST "
+        "/v1/questions/{id}/answer`. Contract 2.10: `undo` is the one reply of an `applied` card; it is sent "
+        "to `POST /v1/questions/{id}/undo`, signed as op `perception_answer` with target `<id>:undo` (the "
+        "same text as the answer's `<id>:<reply>`, with reply `undo`)"
+    )
     label: str
 
 
@@ -3457,7 +3491,15 @@ class QuestionCard(BaseModel):
     or link of a mail ever; the app shows every string as plain text, no Markdown, no data detectors."""
 
     id: str
-    kind: Literal["confirm_step", "confirm_matter", "contradiction", "lookalike"]
+    kind: Literal["confirm_step", "confirm_matter", "contradiction", "lookalike", "applied"] = Field(
+        description="What the card is. Contract 2.10: `applied` is a step pisa applied on its own, "
+        "from a key "
+        "it can stand behind, after the user turned key promotion on (`GET /v1/perception`): it asks "
+        "nothing, it says what pisa did, and its one reply is `undo` (`replies`). An `applied` card is "
+        "outside the day's question budget: it counts neither in `budget.released_today` nor against "
+        "`budget.per_day`, so it never takes the place of a question. A client that does not know a kind "
+        "shows no card for it"
+    )
     text: str
     note: str | None = Field(description="set when only the sender says it")
     replies: list[QuestionReply]
@@ -3515,3 +3557,93 @@ class MaybeLate(BaseModel):
 
     items: list[MaybeLateLine]
     day: IsoDay
+
+
+# --- contract 2.10: the perception export and the texts digest --------------------------------------------
+
+
+class ExportSource(BaseModel):
+    """The mail (or other observation) a step rests on: ids and a date, never any of its words."""
+
+    observation_id: str = Field(
+        description="The observation's id: the SHA-256 of its identity, 64 lowercase hex digits"
+    )
+    captured_at: AwareDatetime = Field(description="When pisa captured it (`t_captured`)")
+    source: str = Field(
+        description="What kind of thing it was, the observation's `sense` code: `mail` for an email, and the "
+        "other senses the catalog names; a code, never a label or a word of the mail"
+    )
+
+
+class ExportEvent(BaseModel):
+    id: UUID = Field(description="The event node's id")
+    kind: str = Field(description="The event's type in the catalog (`order_confirmed`, `shipped`, ...)")
+    relation: str = Field(
+        description="The edge that ties it to the matter: `part_of` for a step of it (the one edge "
+        "the replay "
+        "reads), else the edge type (`restates`, `replaces`, `follows`)"
+    )
+    at: AwareDatetime = Field(description="When it happened (the start of its `valid` range)")
+    by: Literal["model", "code", "owner"] = Field(
+        description="Who put it in the graph: the model, pisa's own code, or the owner's answer"
+    )
+    sources: list[ExportSource] = Field(description="What it rests on (`support` rows), oldest first")
+
+
+class ExportParty(BaseModel):
+    role: str = Field(description="The role code in the matter's playbook (`seller`, `carrier`, `item`, ...)")
+    entity_id: UUID = Field(description="The entity that holds it (`entities[].id`)")
+
+
+class ExportMatter(BaseModel):
+    id: UUID = Field(description="The matter node's id")
+    kind: str = Field(
+        description="The matter's type in the catalog (`purchase`, `refund`, `appointment`, ...)"
+    )
+    state: str = Field(description="Where it stands now, in its playbook's states (`matter_head.state`)")
+    opened_at: AwareDatetime = Field(description="When pisa first made it")
+    closed_at: AwareDatetime | None = Field(
+        description="When its last step happened, once it is closed or archived; null while it is open"
+    )
+    events: list[ExportEvent] = Field(description="Its steps, in the order the replay applies them")
+    parties: list[ExportParty] = Field(description="Who plays what in it (`role` edges)")
+
+
+class ExportFacet(BaseModel):
+    name: str = Field(description="The facet's name in the catalog (`email`, `order_number`, `name`, ...)")
+    value: str = Field(
+        description="The normalised value (`value_norm`): the identity the graph matches on, not a quote of "
+        "any mail"
+    )
+    strength: Literal["key", "structure", "name", "attribute", "appearance"] = Field(
+        description="How much it identifies: a `key` identifies alone, an `appearance` hardly at all"
+    )
+
+
+class ExportEntity(BaseModel):
+    id: UUID = Field(description="The entity node's id (its canonical one: merged ones are not repeated)")
+    type: str = Field(description="The entity's type in the catalog (`person`, `organization`, `order`, ...)")
+    facets: list[ExportFacet] = Field(description="Its current facets (the live version of each)")
+
+
+class PerceptionExport(BaseModel):
+    """What the second reading worked out, as data they can keep (contract 2.10): `GET /v1/data/export?
+    family=perception`. The graph's matters with their steps, who plays what, and the entities with their
+    facets. No mail text, no attachment, no snippet, no quote and no model output: ids, kinds, states, dates
+    and facet values."""
+
+    family: Literal["perception"]
+    generated_at: AwareDatetime = Field(description="When this export was made")
+    matters: list[ExportMatter]
+    entities: list[ExportEntity]
+
+
+class TextsDigest(BaseModel):
+    sha256: str = Field(
+        pattern=r"^[0-9a-f]{64}$",
+        description="The SHA-256 (hex, lowercase) of the canonical JSON "
+        "(`pisa.catalog.digest.canonical_json`: "
+        "sorted keys, NFC, no white space, no ASCII escaping, UTF-8) of the whole user-visible `text` table "
+        "of the server's catalog, every key in both languages. The app pins it instead of digests of its own",
+    )
+    keys: int = Field(ge=0, description="How many keys the table has (the digest covers them all)")

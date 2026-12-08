@@ -4,6 +4,7 @@ enum of ALLOW_ONCE / ALLOW_TOOL_ALWAYS / DENY_ONCE ...). All against `tests/mcp_
 request whose headers don't match its body (-32020), as Google's server does: no network."""
 
 import base64
+import contextlib
 import json
 from datetime import timedelta
 from typing import Any
@@ -248,11 +249,38 @@ def test_the_person_s_answer_is_the_same_call_with_request_state_and_input_respo
     async def go() -> dict[str, Any]:
         client, http = client_for(fake)
         async with http:
-            return await client.relay(PersonAnswer(prompt, choice), write=False)
+            return await client.relay(PersonAnswer(prompt, choice))
 
     assert run(go)["messages"][0]["id"] == "m-parcel"
     assert answers(fake) == [{"action": "accept", "content": {"approval_choice": sent}}]
     assert fake.mismatches == []
+
+
+class _SpyBudget:
+    def __init__(self) -> None:
+        self.charged: list[tuple[str, bool]] = []
+
+    async def charge(self, tool: str, *, write: bool = False) -> None:
+        self.charged.append((tool, write))
+
+
+def test_a_relayed_answer_is_charged_by_its_own_prompt_s_tool() -> None:
+    fake = FakeMcp()
+    send = GooglePrompt("send_message", {"draftId": "d"}, "approval_choice", "s", "?", "",
+                        (("ALLOW_ONCE", ""), ("DENY_ONCE", "")))  # fmt: skip
+    read = GooglePrompt("get_thread", THREAD, "approval_choice", "s", "?", "",
+                        (("ALLOW_ONCE", ""), ("DENY_ONCE", "")))  # fmt: skip
+    budget = _SpyBudget()
+
+    async def go(prompt: GooglePrompt) -> None:
+        client, http = client_for(fake, budget=budget)
+        async with http:
+            with contextlib.suppress(Exception):  # the fake need not answer: only the charge matters
+                await client.relay(PersonAnswer(prompt, "ALLOW_ONCE"))
+
+    run(lambda: go(send))
+    run(lambda: go(read))
+    assert budget.charged == [("send_message", True), ("get_thread", False)]
 
 
 def test_a_saved_approval_is_never_relayed_for_a_send_nor_a_value_google_did_not_offer() -> None:
@@ -313,3 +341,26 @@ def test_no_is_always_offered_and_a_form_without_deny_once_gets_a_decline(db, se
 
     assert run(go)["status"] == "declined"
     assert answers(fake) == [{"action": "decline"}]
+
+
+# --- a reply is the answer only when it carries the request's id ----------------------------------------
+def _sse(*events: dict[str, Any]) -> httpx.Response:
+    text = "".join(f"event: message\ndata: {json.dumps(e)}\n\n" for e in events)
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=text)
+
+
+def test_a_reply_with_another_id_is_not_taken_as_the_answer() -> None:
+    from pisa.connectors.google.mcp import _reply
+
+    mine = {"jsonrpc": "2.0", "id": 7, "result": {"ok": True}}
+    other = {"jsonrpc": "2.0", "id": 8, "result": {"ok": False}}
+    assert _reply(_sse(other), 7) is None  # an event stream of another id only
+    assert _reply(_sse(other, mine), 7) == mine  # the matching id, wherever it is
+    assert _reply(_sse(mine, other), 7) == mine
+    assert _reply(httpx.Response(200, json=other), 7) is None  # a JSON body of another id
+    assert _reply(httpx.Response(200, json=mine), 7) == mine
+    assert _reply(httpx.Response(200, json=[other, mine]), 7) == mine
+    asked = {"jsonrpc": "2.0", "id": 99, "method": "elicitation/create", "params": {}}
+    assert _reply(_sse(asked), 7) == asked  # a request asked inside the stream is still told
+    assert _reply(_sse(asked, other), 7) == asked
+    assert _reply(_sse(asked, mine), 7) == mine

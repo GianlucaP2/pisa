@@ -804,9 +804,10 @@ def _approval(db: Any, said: str, *, at: datetime, undone: bool = False, outside
 
     payload = {"said": said, "title": "Cena"} | ({"after_outside": True} if outside else {})
     db.execute(
-        "INSERT INTO approvals (id, kind, summary, payload, status, created_at, expires_at, executed_at, undone_at) "
-        "VALUES (%s, 'calendar_move', 'Sposto «Cena» a venerdì alle 21?', %s, 'done', %s, %s, %s, %s)",
-        (_uuid.uuid4(), Jsonb(payload), at, at, at, at if undone else None),
+        "INSERT INTO approvals (id, kind, summary, payload, status, created_at, expires_at, executed_at, undone_at, "
+        "undone_auth) VALUES (%s, 'calendar_move', 'Sposto «Cena» a venerdì alle 21?', %s, 'done', %s, %s, %s, "
+        "%s, %s)",
+        (_uuid.uuid4(), Jsonb(payload), at, at, at, at if undone else None, "device" if undone else None),
     )
 
 
@@ -826,7 +827,8 @@ def test_today_s_changes_as_pisa_said_them_never_undone_nor_after_outside_text(c
     hit = _ask(client, "cosa hai cambiato oggi?")
     assert hit is not None and hit.hit and hit.text == "Oggi ho spostato «Cena» a venerdì alle 21."
     db.execute(
-        "UPDATE approvals SET undone_at = %s WHERE payload->>'title' = 'Cena'", (clock.now,)
+        "UPDATE approvals SET undone_at = %s, undone_auth = 'device' WHERE payload->>'title' = 'Cena'",
+        (clock.now,),
     )  # an undo
     stale = client.portal.call(client.app.state.runtime.ready.match, "cosa hai cambiato oggi?", "it-IT")
     assert stale is not None and not stale.hit  # the undo makes it stale

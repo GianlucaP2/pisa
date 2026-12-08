@@ -1,0 +1,18 @@
+{
+  "keys": [
+    {
+      "key_id": "iphone-se-1",
+      "device_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "biometric",
+      "created_at": "2026-11-02T08:15:00Z",
+      "platform": "ios"
+    },
+    {
+      "key_id": "watch-1",
+      "device_id": "11111111-2222-4333-8444-555555555566",
+      "kind": "presence",
+      "created_at": "2026-11-09T17:40:00Z",
+      "platform": "watchos"
+    }
+  ]
+}

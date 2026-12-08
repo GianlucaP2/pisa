@@ -66,7 +66,9 @@ first condition that holds records the event as held (`applied = false`) with it
    connected and tied to the matter by a second statement of that record's key from an anchored source
    (`promotable`), is applied with no question; its record says so (`by = "key_promotion"`), so the step
    can be shown and undone (the user's no on its edge rejects it, as for any edge), and the edge's grade is
-   left as it was. A money step is never promoted.
+   left as it was. A money step is never promoted. Each such step makes one `applied` card (`_applied`,
+   contract 2.10); the user's undo of that card holds the step again, as if the promotion had not applied
+   it, and the promotion never holds for that edge again (`undone`).
 7. `hypothesis`: the edge is a hypothesis and `s` is not `@new` (a hypothesis may open a provisional matter,
    never advance one).
 
@@ -596,7 +598,11 @@ def load(
     in_doubt: set[UUID] = set()
     key_ends: list[tuple[UUID, bytes, bytes | None]] = []
     held_keys: set[UUID] = set()
-    promoted = promotable(conn, matter_id, edges, types) if policy.key_promotion(conn) else frozenset()
+    promoted = (
+        promotable(conn, matter_id, edges, types) - undone(conn, matter_id)
+        if policy.key_promotion(conn)
+        else frozenset()
+    )
     for r in conn.execute(_SUPPORTS, {"e": edges, "at": as_of}).fetchall():
         partners.setdefault(r[0], []).append(r[18])
         if r[2] == "code" and r[22] == KEY_ROUTE and r[1] in ("structure", "key_match"):
@@ -719,11 +725,14 @@ def mark_unread(conn: psycopg.Connection, observation_id: bytes, unread: bool) -
 
 
 # The observations (of the ones asked) that have an unread thread-mate captured earlier: the same thread
-# reference, or the same source and subject (a record's revision chain), as the binder's thread route.
+# reference, one naming the other as its thread (a reply's `thread_ref` is the root mail's `subject`, its
+# Message-ID: the root has no thread reference of its own), or the same source and subject (a record's
+# revision chain), as the binder's thread route.
 _UNREAD_BEFORE = """
     SELECT DISTINCT o.id FROM perception.observation o
     JOIN perception.observation u ON u.id <> o.id AND u.t_captured < o.t_captured
          AND ((u.thread_ref IS NOT NULL AND u.thread_ref = o.thread_ref)
+              OR o.thread_ref = u.subject OR u.thread_ref = o.subject
               OR (u.source = o.source AND u.subject = o.subject))
     JOIN perception.unread x ON x.observation_id = u.id
     WHERE o.id = ANY(%(o)s)
@@ -820,6 +829,51 @@ def _question(conn: psycopg.Connection, matter_id: UUID, kind: str, held: Sequen
         )
 
 
+def _applied(conn: psycopg.Connection, matter_id: UUID, records: Sequence[Record]) -> None:
+    """The `applied` cards of the matter (contract 2.10): one per step the owner's key promotion applied with
+    no question (`by = "key_promotion"`), a candidate the question manager releases at once, outside the
+    day's budget (`questions.release`). Its id is fixed by the step, so a replay again never makes a second
+    one, and a card once released, decided or expired stays as it is; a candidate whose step is no longer
+    promoted is dropped."""
+    taken = [r for r in records if r.applied and r.by == BY_KEY_PROMOTION]
+    want = {questions.question_id(questions.APPLIED, matter_id, r.edge_id): r for r in taken}
+    conn.execute(
+        "DELETE FROM perception.question WHERE kind = %s AND state = 'candidate' AND about @> %s "
+        "AND NOT (id = ANY(%s))",
+        (questions.APPLIED, Jsonb([{"kind": "matter", "id": str(matter_id)}]), list(want)),
+    )
+    for qid, r in sorted(want.items(), key=lambda x: x[1].seq):
+        about = [
+            {"kind": "matter", "id": str(matter_id)},
+            {"kind": "edge", "id": str(r.edge_id)},
+            {"kind": "node", "id": str(r.event_id)},
+        ]
+        conn.execute(
+            "INSERT INTO perception.question (id, kind, about, options, value, cost) "
+            "VALUES (%s, %s, %s, %s, 0, 0) ON CONFLICT (id) DO NOTHING",
+            (
+                qid,
+                questions.APPLIED,
+                Jsonb(about),
+                Jsonb([{"code": questions.APPLIED_REPLY, "to": r.to_state}]),
+            ),
+        )
+
+
+def undone(conn: psycopg.Connection, matter_id: UUID) -> frozenset[UUID]:
+    """The edges of the matter whose promoted step the user took back (an `applied` card answered `undo`):
+    the user's own statement against the promotion, so it never holds for them again (`load`); the step is
+    held and asked about as if the promotion had not applied it."""
+    return frozenset(
+        UUID(r[0])
+        for r in conn.execute(
+            "SELECT a ->> 'id' FROM perception.question q, jsonb_array_elements(q.about) a "
+            "WHERE q.kind = %s AND q.reply = %s AND q.about @> %s AND a ->> 'kind' = 'edge'",
+            (questions.APPLIED, questions.APPLIED_REPLY, Jsonb([{"kind": "matter", "id": str(matter_id)}])),
+        ).fetchall()
+    )
+
+
 JOURNAL_INFO = b"pisa.perception.journal.replay-sha.v1"
 
 
@@ -901,6 +955,7 @@ def write(
         _question(
             conn, matter_id, kind, sorted((r for h in QUESTIONED for r in done.held(h)), key=lambda r: r.seq)
         )
+        _applied(conn, matter_id, done.records)
     senses = {e.event_id: frozenset(s.sense for s in e.supports) for e in events}
     expectation.rebuild(
         conn,
@@ -1076,6 +1131,7 @@ __all__ = [
     "stale",
     "stated_at",
     "unanchored_keys",
+    "undone",
     "waits",
     "write",
 ]

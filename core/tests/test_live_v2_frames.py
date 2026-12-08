@@ -304,6 +304,23 @@ def test_welcome_picks_only_what_the_app_listed() -> None:
         assert welcome["contract"] == served and negotiation_problems(app, [welcome]) == []
 
 
+def test_the_hello_negotiates_the_latest_shared_minor_compared_as_numbers() -> None:
+    """Contract 2.10: "2.10" is later than "2.9" (as text it would sort before it), and an app that stops
+    at 2.4 is served 2.4."""
+    every = [f"2.{n}" for n in range(11)]
+    for listed, served in (
+        (every, "2.10"),
+        (["2.9", "2.10"], "2.10"),
+        (["2.10"], "2.10"),
+        ([f"2.{n}" for n in range(5)], "2.4"),
+    ):
+        app = hello(contract={"versions": listed})
+        minor = negotiate(HelloFrame.model_validate(app))
+        assert isinstance(minor, Negotiated) and minor.contract == served, listed
+        welcome = {"control": "welcome", "seq": 0, **welcome_body(minor, "sess-4", False)}
+        assert welcome["contract"] == served and negotiation_problems(app, [welcome]) == []
+
+
 def test_without_ring_1_nothing_is_drawn_and_without_ring_2_no_drawing() -> None:
     words = session(Negotiated([], [0], False, {}))
     assert words.screen.kinds == frozenset() and words.screen.blocks is None

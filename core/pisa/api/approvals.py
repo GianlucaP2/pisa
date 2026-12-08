@@ -117,10 +117,36 @@ async def retry(approval_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[str
 @router.post(
     "/approvals/{approval_id}/undo",
     response_model=schemas.Approval,
-    responses={403: {"model": schemas.ErrorResponse, "description": "signature_kind_required"}},
+    responses={
+        403: {"model": schemas.ErrorResponse, "description": "signature_kind_required"},
+        501: {
+            "model": schemas.ErrorResponse,
+            "description": "not_implemented: a server before 0.1.16 does not accept a body (the signed undo, "
+            "contract 2.10); this one verifies it",
+        },
+    },
 )
-async def undo(approval_id: str, device: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
-    """Calendar kinds, before `undo_until`: the event is as it was. Contract 2.8: an undo Google tells the
-    attendees about (the change notified them) is a send: 403 signature_kind_required (`required`: the kind
-    the signing policy asks for `send`) from a device that holds no key of that kind, and nothing is sent."""
-    return await runtime.approvals.undo(approval_id, device=device.id)
+async def undo(
+    approval_id: str,
+    device: DeviceDep,
+    runtime: RuntimeDep,
+    body: approval_runs.ApprovalUndoIn | None = None,
+) -> dict[str, Any]:
+    """Calendar kinds, before `undo_until`: the event is as it was. Contract 2.10 (A1): an undo asks the key
+    kind the signing policy asks for its approval's class (`send` or `money`, as its approve), and at least
+    the policy the approval was decided under. With no body it runs only when that kind is `device`; above
+    it 403 `signature_kind_required` (`required`), from any device: a key held is no key proved, and nothing
+    is sent. The body is the signature of a signed undo (`nonce`, `signature`, `keyId` over the `pisa-undo/1`
+    text of an `undo` challenge, `interrupt_id` `undo-<approval_id>`; `digest`: what the phone showed),
+    checked before anything is undone: the approval as it is now (404, 400, 409 approval_decided when undone
+    already, 409 approval_expired after its window), the digest (409 approval_changed), then the signature
+    (the nonce spent at the first try; 403 biometric_required for a used, late or unknown challenge, another
+    approval's or device's, or a key not of this device; 409 policy_changed; 403 signature_kind_required for
+    a weaker key)."""
+    signature = None if body is None else body.model_dump(exclude_none=True)
+    return await runtime.approvals.undo(
+        approval_id,
+        device=device.id,
+        signature=signature,
+        verify=runtime.autopilot.keys.verify_undo,
+    )

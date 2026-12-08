@@ -830,7 +830,7 @@ def _cmd_models_available(args: argparse.Namespace) -> int:
 # the commands a person runs and reads: their logs go to stderr, warnings and up (all of them at
 # PISA_LOG_LEVEL=debug), never between their own lines
 INTERACTIVE = frozenset(
-    {"setup", "pair", "secrets", "doctor", "models", "catalog", "consent", "google", "perception"}
+    {"setup", "pair", "secrets", "doctor", "models", "catalog", "consent", "google", "perception", "data"}
 )
 
 
@@ -870,6 +870,7 @@ def main(argv: list[str] | None = None) -> int:
     ).set_defaults(func=_cmd_notify_reset_epoch)
 
     from pisa.cli_consent import add_consent_parser, cmd_consent
+    from pisa.cli_export import add_data_parser, cmd_export
     from pisa.cli_google import add_google_parser, cmd_google_setup
     from pisa.cli_init import add_init_parser
     from pisa.cli_pair import add_client_parser, add_pair_parser, cmd_pair
@@ -883,6 +884,7 @@ def main(argv: list[str] | None = None) -> int:
     add_consent_parser(sub, lambda a: cmd_consent(a, get_settings()))
     add_google_parser(sub, lambda a: cmd_google_setup(a, get_settings()))
     add_perception_parser(sub, lambda a: cmd_perception(a, get_settings()))
+    add_data_parser(sub, lambda a: cmd_export(a, get_settings()))
 
     phone_keys = sub.add_parser("phone-keys", help="the phone's signing keys").add_subparsers(
         dest="phone_keys_command", required=True

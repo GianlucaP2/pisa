@@ -57,7 +57,8 @@ class Skip:
 @dataclass(frozen=True)
 class Stored:
     observation_id: bytes | None
-    status: str  # the ingest's status: inserted, duplicate, revised, refused
+    status: str  # the ingest's status: inserted, duplicate, revised, refused; or why nothing was ingested:
+    # unqueued (an erase took its queue row), gone (its mail), erasing (an erase queued or running reaches it)
     released: int  # questions released by the item's after_item
     created: bool  # the plan wrote rows
 
@@ -96,9 +97,11 @@ def _flat(text: str) -> str:
 
 def mail_bytes(m: queue.Mail) -> bytes | None:
     """The message as the mail adapter reads it, made from the fields Gmail's full-content read gave (headers,
-    plain body): no raw fetch (A1: bulk RAW is refused), so no Message-ID, no authentication results, no
-    attachments, no thread or parent link. The Message-ID the adapter needs is made from the content, so the
-    same message under two Gmail ids is the same item (`duplicate`). None when there is no body."""
+    plain body): no raw fetch (A1: bulk RAW is refused), so no authentication results and no attachments.
+    The threading headers are the ones Gmail's REST read stored (`rfc_message_id`, `in_reply_to`,
+    `references`), so the same Message-ID under two Gmail ids is the same item (`duplicate`); where there are
+    none (the MCP read) the Message-ID is made from the content, with no thread or parent link. None when
+    there is no body."""
     if m.body is None or not m.from_address:
         return None
     sender = _flat(m.from_address)
@@ -108,8 +111,15 @@ def mail_bytes(m: queue.Mail) -> bytes | None:
         msg["To"] = ", ".join(_flat(a) for a in m.to_addresses)
     msg["Subject"] = m.subject
     msg["Date"] = format_datetime(m.sent_at)
-    same = "\x1f".join((sender, m.subject, format_datetime(m.sent_at), m.body))
-    msg["Message-ID"] = f"<{hashlib.sha256(same.encode()).hexdigest()[:32]}@gmail.invalid>"
+    if m.rfc_message_id:  # the sender's own: the same mail under two Gmail ids is one observation
+        msg["Message-ID"] = f"<{_flat(m.rfc_message_id)}>"
+        if m.in_reply_to:
+            msg["In-Reply-To"] = f"<{_flat(m.in_reply_to)}>"
+        if m.references:
+            msg["References"] = " ".join(f"<{_flat(r)}>" for r in m.references)
+    else:
+        same = "\x1f".join((sender, m.subject, format_datetime(m.sent_at), m.body))
+        msg["Message-ID"] = f"<{hashlib.sha256(same.encode()).hexdigest()[:32]}@gmail.invalid>"
     msg.set_content(m.body)
     return msg.as_bytes()
 
@@ -183,19 +193,66 @@ def keep_plan(conn: psycopg.Connection, p: Prepared, plan: Any) -> None:
     )
 
 
-def store(conn: psycopg.Connection, p: Prepared, plan: Any, now: datetime, zone: str, d: Deps) -> Stored:
+def _drop_plan(conn: psycopg.Connection, p: Prepared) -> None:
+    conn.execute(
+        "DELETE FROM perception.model_output WHERE input_sha = %s AND prompt_version = %s AND slot = %s",
+        (bytes.fromhex(p.input_sha), PROMPT_VERSION, SLOT),
+    )
+
+
+def _captured(p: Prepared) -> datetime:
+    """The earlier of the item's `sent_at` (the queue's) and its observation's capture (the eraser's)."""
+    captured = p.observation.get("data", {}).get("times", {}).get("captured")
+    return min(p.sent_at, datetime.fromisoformat(captured)) if captured else p.sent_at
+
+
+def _being_erased(conn: psycopg.Connection, p: Prepared) -> str | None:
+    """Why the item must not be ingested now (an erase took it, or is taking it), or None. Run under the
+    PERCEPTION lock: an erase's perception step holds it, and its job row was committed before, so a store
+    after that step sees the job (queued or running) until the family's own rows are gone too."""
+    if not queue.queued(conn, p.sense, p.source_ref):
+        return "unqueued"
+    if not queue.mail_there(conn, p.source_ref):
+        return "gone"
+    if queue.reached(queue.erasing(conn), p.sense, _captured(p)):
+        return "erasing"
+    return None
+
+
+def store(
+    conn: psycopg.Connection,
+    p: Prepared,
+    plan: Any,
+    now: datetime,
+    zone: str,
+    d: Deps,
+    *,
+    unread: bool = False,
+    attempts: int = 0,
+    code: str = "plan_invalid",
+) -> Stored:
     """`executor.execute` + `after_item` + the queue row done + the cached plan deleted: ONE transaction,
-    under the PERCEPTION lock. A refused or duplicate ingest is skipped with its code, no more is written."""
+    under the PERCEPTION lock. With `unread` (the item failed its last try: the model's answer was never a
+    plan; `plan` is ignored) the item is stored the same way with an EMPTY plan and the unread mark
+    (`replay.mark_unread`), so the replay holds a later opening step of its thread; its queue row stays
+    `failed` (`code`, `attempts`) and names the observation. Its copy (blob, text) follows the
+    retention every observation follows; nothing else is kept. A refused or duplicate ingest is skipped
+    with its code, no more is written. An item an erase took or is taking (`_being_erased`) writes nothing:
+    its cached plan goes, its queue row (if
+    any is left) is skipped with the code."""
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (locks.PERCEPTION,))
+        why = _being_erased(conn, p)
+        if why is not None:
+            _drop_plan(conn, p)
+            queue.skip(conn, p.sense, p.source_ref, why, now)
+            return Stored(None, why, 0, False)
         done = executor.execute(
-            conn, p.observation, plan, types=d.types, gate=d.gate, blobs=d.blobs, owner_zone=zone,
-            owner_lang=p.lang, cards=p.cards, actor="model", field_maps=d.field_maps, known=now,
+            conn, p.observation, [] if unread else plan, types=d.types, gate=d.gate, blobs=d.blobs,
+            owner_zone=zone, owner_lang=p.lang, cards=p.cards, actor="model", field_maps=d.field_maps,
+            known=now, unread=unread,
         )  # fmt: skip
-        conn.execute(
-            "DELETE FROM perception.model_output WHERE input_sha = %s AND prompt_version = %s AND slot = %s",
-            (bytes.fromhex(p.input_sha), PROMPT_VERSION, SLOT),
-        )
+        _drop_plan(conn, p)
         status = done.ingest.status
         if status in ("refused", "duplicate"):
             code = (
@@ -207,5 +264,8 @@ def store(conn: psycopg.Connection, p: Prepared, plan: Any, now: datetime, zone:
             return Stored(None, status, 0, False)
         released = passes.after_item(conn, now, zone, d)
         obs_id = bytes.fromhex(p.observation["id"].removeprefix("sha256:"))
-        queue.done(conn, p.sense, p.source_ref, obs_id, now)
+        if unread:
+            queue.unread(conn, p.sense, p.source_ref, obs_id, now, attempts, code)
+        else:
+            queue.done(conn, p.sense, p.source_ref, obs_id, now)
         return Stored(obs_id, status, len(released.released), bool(done.made))

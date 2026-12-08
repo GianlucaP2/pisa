@@ -115,6 +115,8 @@ final class CodecTests: XCTestCase {
         XCTAssertEqual(d.verdict(), .compatible)
         XCTAssertEqual(d.verdict(appSpeaks: ["1.0"]), .updateApp)
         XCTAssertEqual(d.verdict(appSpeaks: ["3.0"]), .updateServer)
+        XCTAssertEqual(d.verdict(appSpeaks: ["2.10"]), .compatible)  // the major is 2, not the number 2.1
+        XCTAssertEqual(d.verdict(appSpeaks: ["10.0"]), .updateServer)  // major 10 is above 2 (an Int, not text)
         let levels = ["pisa.plus", "pisa.pro"]
         XCTAssertEqual(FeatureGate(offered: d.features, entitlementLevels: levels, active: nil).visibility("push.relay"), .paywalled(level: "pisa.pro"))
         XCTAssertEqual(FeatureGate(offered: d.features, entitlementLevels: levels, active: "pisa.plus").visibility("push.relay"), .paywalled(level: "pisa.pro"))

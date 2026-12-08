@@ -32,7 +32,14 @@
    written (an event that meets a missed expectation withdraws its overdue surprise);
 7. **contradictions** (`store.contradiction.detect`): in the scopes the plan's nodes and edges reach, two
    live values of a single-valued slot stated by independent observations become a `surprise` row, which
-   changes no grade and no state.
+   changes no grade and no state;
+8. **late binding** (B6, with `field_maps`): a structured record that waited (`fieldmap` `skipped =
+   "waits"`, `store.waiting`) and that a matter step 6 replayed now awaits at the record's time (a late
+   order mail; an order step the shop takes after the user's own word only reported it) is planned again by
+   its field map over the store as it now is; a plan that joins its event to a stored matter runs as its
+   first pass would have, in this transaction, its waiting binding row replaced by what this plan stores
+   (`_late_bind`). A plan that would wait again or open a matter writes nothing. The records go in their
+   time order, a placed one's matter awaited from too; a delivery again finds none waiting.
 
 The turn is deleted at the end; what it wrote stays. An exception rolls back everything, the ingest included.
 
@@ -58,7 +65,16 @@ from pisa.catalog.graph import GraphTypes
 from pisa.perception.observation import segment_id
 from pisa.perception.store import binder as bindermod
 from pisa.perception.store import candidates as candmod
-from pisa.perception.store import contradiction, copass, expectation, graph, mentions, overdue, replay
+from pisa.perception.store import (
+    contradiction,
+    copass,
+    expectation,
+    graph,
+    mentions,
+    overdue,
+    replay,
+    waiting,
+)
 from pisa.perception.store.blobs import BlobStore
 from pisa.perception.store.graph import Target
 from pisa.perception.store.ingest import Gate, IngestResult, ingest
@@ -223,6 +239,8 @@ def execute(
     association: Callable[[psycopg.Connection, bytes], None] | None = None,
     known: datetime | None = None,
     unread: bool = False,
+    binder: bindermod.Weights | None = None,
+    late: bool = True,
 ) -> Executed:
     """Ingest `observation`, run `plan` (a list of steps, or `{"plan": [...]}`) and regrade, in one
     transaction (see the module docstring). `association(conn, observation id)` stores, once the ingest
@@ -232,7 +250,9 @@ def execute(
     (never a server clock): the expectations this item's writes derived are first known then
     (`overdue.know`, A1's W9 ruling 2). With none, nothing is stamped. `unread` says the model's answer for
     this item was not a plan (`plan` is then empty): the store records it (`replay.mark_unread`) for the
-    replay, and an extraction that gives a plan later clears it."""
+    replay, and an extraction that gives a plan later clears it. With `field_maps`, the records that wait and
+    that a matter this item replayed now awaits are placed (`_late_bind`, B6), the binder (`binder`) asked
+    as on their first pass; `late=False` (a record so placed) places none itself."""
     with conn.transaction():
         ingested = ingest(conn, observation, gate=gate, blobs=blobs, media=media)
         if ingested.status == "refused":
@@ -313,14 +333,16 @@ def execute(
         )
         mentions.link(conn, observation, parties=records.parties, load_blob=load_blob, image_size=image_size)
         _regrade(conn, turn, touched, types)
-        replay.run(
-            conn,
-            replay.matters_touched(
-                conn, [t.id for t in touched if t.kind == "edge"], [t.id for t in touched if t.kind == "node"]
-            ),
-            types,
+        replayed = replay.matters_touched(
+            conn, [t.id for t in touched if t.kind == "edge"], [t.id for t in touched if t.kind == "node"]
         )
+        replay.run(conn, replayed, types)
         contradiction.detect(conn, _seeds(conn, touched), types=types)
+        if late and field_maps is not None:
+            _late_bind(
+                conn, replayed, maps=field_maps, binder=binder, types=types, gate=gate, blobs=blobs,
+                owner_zone=owner_zone, keys=keys, known=known,
+            )  # fmt: skip
         if known is not None:
             overdue.know(conn, known)
         turnmod.end_turn(conn, turn)
@@ -387,6 +409,7 @@ def execute_record(
     keys: run.KeyGuard | None = None,
     field_maps: fieldmap.FieldMaps | None = None,
     known: datetime | None = None,
+    late: bool = True,
 ) -> tuple[fieldmap.FieldPlan, Executed]:
     """Search the store, build the field map's plan (asking the binder), and execute it as code, in one
     transaction (see the module docstring). `binder=None` opens a new matter wherever no candidate matter
@@ -407,19 +430,116 @@ def execute_record(
             titled=titled,
         )
 
-        def associate(c: psycopg.Connection, obs_id: bytes) -> None:
-            if fp.decision is not None and binder is not None:
-                bindermod.record_decision(c, obs_id, fp.decision, binder)
-            if fp.joined_any is not None:
-                bindermod.record_join(c, obs_id, UUID(fp.joined_any[0]), fp.joined_any[1])
-
         ex = execute(
             conn, observation, list(fp.plan), types=types, gate=gate, blobs=blobs, owner_zone=owner_zone,
             cards=[c.card for c in found], media=media, load_blob=load_blob, image_size=image_size,
             actor=fieldmap.MADE_BY, keys=keys, field_maps=field_maps,
-            association=associate, known=known,
+            association=_associate(fp, binder), known=known, binder=binder, late=late,
         )  # fmt: skip
         return fp, ex
+
+
+def _associate(
+    fp: fieldmap.FieldPlan, binder: bindermod.Weights | None
+) -> Callable[[psycopg.Connection, bytes], None]:
+    """How the record's plan joined a matter by association, stored with the observation: the binder's
+    decision, a join through an expectation that asks nothing of the party."""
+
+    def associate(c: psycopg.Connection, obs_id: bytes) -> None:
+        if fp.decision is not None and binder is not None:
+            bindermod.record_decision(c, obs_id, fp.decision, binder)
+        if fp.joined_any is not None:
+            bindermod.record_join(c, obs_id, UUID(fp.joined_any[0]), fp.joined_any[1])
+
+    return associate
+
+
+def _placed(fp: fieldmap.FieldPlan) -> UUID | None:
+    """The stored matter a record's plan joins its event to, or None: the plan waits, opens a matter of its
+    own, or is not valid."""
+    if fp.skipped is not None or not fp.ok or "matter" in fp.creates.values():
+        return None
+    to = next((s["arguments"]["to"] for s in fp.plan if s["arguments"].get("type") == "part_of"), None)
+    return UUID(to) if isinstance(to, str) and not to.startswith("$") else None
+
+
+def _late_bind(
+    conn: psycopg.Connection,
+    matters: Sequence[UUID],
+    *,
+    maps: fieldmap.FieldMaps,
+    binder: bindermod.Weights | None,
+    types: GraphTypes,
+    gate: Gate,
+    blobs: BlobStore,
+    owner_zone: str,
+    keys: run.KeyGuard | None,
+    known: datetime | None,
+) -> None:
+    """B6, late binding: the records that wait (`store.waiting`) and that an awaited expectation of one of
+    `matters` now covers are planned again by their field map over the store as it now is. A plan that joins
+    the record's event to a stored matter (through the expectation, its chain, or the binder) is executed as
+    the record's first pass would have been: its waiting binding row is replaced by what this plan stores
+    (`_associate`), and the matter it joined is awaited from too, so a placed shipment can place the delivery
+    that waited behind it. A plan that would wait again or open a matter of its own writes nothing (the
+    record keeps waiting). The records are tried in their time order, from the first again after each one is
+    placed, until a pass places none: the same store gives the same placements."""
+    seen = list(dict.fromkeys(matters))
+    failed: set[bytes] = set()
+    while True:
+        for obs_id in waiting.records(conn, seen):
+            if obs_id in failed:
+                continue
+            matter = _place(
+                conn, obs_id, maps=maps, binder=binder, types=types, gate=gate, blobs=blobs,
+                owner_zone=owner_zone, keys=keys, known=known,
+            )  # fmt: skip
+            if matter is None:
+                failed.add(obs_id)
+                continue
+            failed.clear()
+            if matter not in seen:
+                seen.append(matter)
+            break
+        else:
+            return
+
+
+def _place(
+    conn: psycopg.Connection,
+    obs_id: bytes,
+    *,
+    maps: fieldmap.FieldMaps,
+    binder: bindermod.Weights | None,
+    types: GraphTypes,
+    gate: Gate,
+    blobs: BlobStore,
+    owner_zone: str,
+    keys: run.KeyGuard | None,
+    known: datetime | None,
+) -> UUID | None:
+    """One waiting record placed now, or None (nothing written): see `_late_bind`."""
+    observation = waiting.observation(conn, obs_id)
+    if observation is None:
+        return None
+    with conn.transaction() as trial:
+        query = fieldmap.query_for(observation, maps, types)
+        found = fieldmap.from_store(candmod.find(conn, query)) if query is not None else []
+        fp = fieldmap.plan_for(
+            observation, maps, types, found, binder=binder,
+            stated=_keys_stated(conn, observation, maps, types, found),
+            titled=_titles_stated(conn, observation, maps, types, found),
+        )  # fmt: skip
+        matter = _placed(fp)
+        if matter is None:
+            raise psycopg.Rollback(trial)
+        conn.execute("DELETE FROM perception.binding WHERE observation_id = %s", (obs_id,))
+        execute(
+            conn, observation, list(fp.plan), types=types, gate=gate, blobs=blobs, owner_zone=owner_zone,
+            cards=[c.card for c in found], actor=fieldmap.MADE_BY, keys=keys, field_maps=maps,
+            association=_associate(fp, binder), known=known, binder=binder, late=False,
+        )  # fmt: skip
+    return matter
 
 
 __all__ = ["NONCE", "Executed", "StepOutcome", "execute", "execute_record"]

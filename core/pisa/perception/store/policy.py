@@ -2,9 +2,10 @@
 
 **Key-match promotion** (`settings.perception.key_promotion`, `on` or `off`; absent: `off`). The product
 keeps the user's settings as one JSON value (`app_settings['settings']`, `services.settings`), and any change
-of this one is signed by the owner (device op `perception_key_promotion`, class `account`, target the new
-value). The store only reads it, here, in the transaction that replays: nothing is cached, so a change
-holds from the next replay, and a store with no settings table (its own tests) reads `off`.
+of this one is signed by the owner (device op `perception_key_promotion`, class `saved_approval`, as
+`domain/signing.py` maps it, target the new value). The store only reads it, here, in the transaction that
+replays: nothing is cached, so a change holds from the next replay, and a store with no settings table
+(its own tests) reads `off`.
 
 What it changes is the replay's alone (`store.replay`, step 6): with it on, a terminal step that moves no
 money and that a record of a source the user connected states applies without the user's yes when a second

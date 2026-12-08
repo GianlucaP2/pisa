@@ -437,6 +437,8 @@ def mail(raw: bytes, context: Mapping[str, Any], entry: Sense) -> Json:
     ref: Json = {"revision": ""}
     if references:
         ref["thread"] = references[0]
+    elif context.get("thread_ref"):  # a transport with no RFC headers names the thread itself
+        ref["thread"] = str(context["thread_ref"])
     if in_reply_to:
         ref["parent"] = in_reply_to
     trust: Json = {"proof": "account_sent", "proof_ref": account} if own else {"proof": "none"}

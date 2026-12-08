@@ -43,6 +43,7 @@ index CREATE INDEX email_messages_fetched ON public.email_messages USING btree (
 index CREATE INDEX email_messages_intake_at ON public.email_messages USING btree (intake_at)
 index CREATE INDEX email_messages_pending ON public.email_messages USING btree (sent_at) WHERE (intake_status = 'pending'::text)
 index CREATE INDEX email_messages_radar_unread ON public.email_messages USING btree (sent_at) WHERE (radar_read_at IS NULL)
+index CREATE INDEX email_messages_rfc_message_id_idx ON public.email_messages USING btree (rfc_message_id) WHERE (rfc_message_id IS NOT NULL)
 index CREATE INDEX email_messages_sender ON public.email_messages USING btree (lower(from_address), sent_at DESC)
 index CREATE INDEX email_messages_sent ON public.email_messages USING btree (sent_at DESC)
 index CREATE INDEX email_messages_sent_by_him ON public.email_messages USING btree (sent_at DESC) WHERE ('SENT'::text = ANY (labels))
@@ -293,6 +294,8 @@ table approvals column undo jsonb
 table approvals column undo_minutes integer
 table approvals column undo_until timestamp with time zone
 table approvals column undone_at timestamp with time zone
+table approvals column undone_auth text
+table approvals column undone_key_kind text
 table approvals column verified text
 table approvals column via text not null default 'chat'::text
 table approvals column voice_until timestamp with time zone
@@ -312,6 +315,11 @@ table approvals constraint approvals_plan_id_iff_code CHECK (((via = 'code'::tex
 table approvals constraint approvals_signed_above_device_check CHECK (((decided_policy IS NULL) OR (decided_policy = 'device'::text) OR (status <> ALL (ARRAY['approved'::text, 'done'::text, 'failed'::text])) OR (decided_auth = 'signed'::text)))
 table approvals constraint approvals_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'expired'::text, 'done'::text, 'failed'::text, 'superseded'::text])))
 table approvals constraint approvals_tier_check CHECK ((tier = ANY (ARRAY[0, 1, 2])))
+table approvals constraint approvals_undone_auth_check CHECK ((undone_auth = ANY (ARRAY['device'::text, 'signed'::text, 'legacy'::text])))
+table approvals constraint approvals_undone_auth_recorded_check CHECK (((undone_at IS NULL) OR (undone_auth IS NOT NULL)))
+table approvals constraint approvals_undone_key_kind_check CHECK ((undone_key_kind = ANY (ARRAY['device'::text, 'presence'::text, 'biometric'::text])))
+table approvals constraint approvals_undone_legacy_before_check CHECK (((undone_auth <> 'legacy'::text) OR (undone_at < '<migrated at>'::timestamp with time zone)))
+table approvals constraint approvals_undone_signed_above_device_check CHECK (((decided_policy IS NULL) OR (decided_policy = 'device'::text) OR (undone_at IS NULL) OR (undone_auth = ANY (ARRAY['signed'::text, 'legacy'::text]))))
 table approvals constraint approvals_verified_check CHECK ((verified = ANY (ARRAY['verified'::text, 'not_verified'::text])))
 table approvals constraint approvals_via_check CHECK ((via = ANY (ARRAY['chat'::text, 'code'::text])))
 table assertion column confidence real not null default 0.5
@@ -842,6 +850,7 @@ table email_messages column fetched_at timestamp with time zone not null default
 table email_messages column from_address text
 table email_messages column from_name text
 table email_messages column id text not null
+table email_messages column in_reply_to text
 table email_messages column intake_at timestamp with time zone
 table email_messages column intake_error text
 table email_messages column intake_gist jsonb
@@ -854,6 +863,8 @@ table email_messages column intake_status text not null default 'pending'::text
 table email_messages column labels text[] not null default '{}'::text[]
 table email_messages column owner_authored boolean not null default false
 table email_messages column radar_read_at timestamp with time zone
+table email_messages column references text[]
+table email_messages column rfc_message_id text
 table email_messages column sent_at timestamp with time zone not null
 table email_messages column snippet text not null default ''::text
 table email_messages column subject text not null default ''::text
@@ -1908,7 +1919,7 @@ table phone_challenges column nonce text not null
 table phone_challenges column policy_version bigint
 table phone_challenges column subject jsonb not null
 table phone_challenges column used_at timestamp with time zone
-table phone_challenges constraint phone_challenges_action_check CHECK ((action = ANY (ARRAY['autonomy'::text, 'add_key'::text, 'skill'::text, 'approval'::text, 'device'::text, 'attest'::text])))
+table phone_challenges constraint phone_challenges_action_check CHECK ((action = ANY (ARRAY['autonomy'::text, 'add_key'::text, 'skill'::text, 'approval'::text, 'undo'::text, 'device'::text, 'attest'::text])))
 table phone_challenges constraint phone_challenges_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
 table phone_challenges constraint phone_challenges_floor_check CHECK ((floor = ANY (ARRAY['device'::text, 'presence'::text, 'biometric'::text])))
 table phone_challenges constraint phone_challenges_pkey PRIMARY KEY (nonce)

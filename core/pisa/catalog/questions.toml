@@ -18,7 +18,7 @@ release_at = 0.25
 # outside text), no `overdue` until its precision is met (an overdue question is the alarm in question form). `slots`:
 # the facets whose disagreement may be asked about (a contradiction), shown by code from the stored values: a date or an
 # amount, never a name or a free attribute.
-kinds = ["confirm_step", "confirm_matter", "contradiction", "lookalike"]
+kinds = ["confirm_step", "confirm_matter", "contradiction", "lookalike", "applied"]
 slots = ["when", "amount"]
 
 [weight]
@@ -60,6 +60,12 @@ it = "{matter}: era previsto «{event}» entro il {due}, ma pisa non l'ha visto.
 en = "A sender looks like someone you know, but its address is different. Is it who it seems?"
 it = "Un mittente somiglia a qualcuno che conosci, ma il suo indirizzo è diverso. È chi sembra?"
 
+# `applied` (contract 2.10): a step pisa applied on its own, by the owner's key promotion; it asks nothing, and its
+# one reply is `undo` (below). {matter} and {state} as for `confirm_step`.
+[template.applied]
+en = "{matter}: pisa marked it “{state}” on its own, because the mail's order or tracking number matches."
+it = "{matter}: pisa l'ha segnato come «{state}» da solo, perché il numero d'ordine o di tracciamento della mail corrisponde."
+
 # What a contradiction is about: the slot's name in a question (only the slots of `slots` above).
 [slot.when]
 en = "the date"
@@ -84,3 +90,5 @@ no = { en = "No", it = "No" }
 not_now = { en = "Not now", it = "Non ora" }
 never = { en = "Don't ask again", it = "Non chiedermelo più" }
 neither = { en = "Neither", it = "Nessuna delle due" }
+# `undo`: the one reply of an `applied` card (contract 2.10)
+undo = { en = "Undo", it = "Annulla" }

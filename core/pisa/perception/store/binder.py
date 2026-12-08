@@ -27,9 +27,13 @@ The features are structure, time and stored names only (no word list):
 
 **Kind alone never decides between two kinds.** When a matter of another type is in sight that could take
 the record too (`held:free`), the leader is proposed only if something ties the record to it: it names the
-record's party (`party` is `node` or `name`), or it awaits the record's event (`Found.expected`). With
-neither, the outcome is `ambiguous`: a sale's parcel is not a purchase's because the map's own kind is
-`purchase` (long-202: such a record was bound to an open purchase, and the matter then mixed two).
+record's party (`party` is `node` or `name`), or it awaits the record's event, at the record's time
+(`Found.expected`) or since before it (`Found.late`: a wait for that event whose window ended by the record's
+time, still open or missed, so the record is the late step it was awaiting). With neither, the outcome is
+`ambiguous`: a sale's parcel is not a purchase's because the map's own kind is `purchase` (long-202: such a
+record, before the purchase's wait for its shipment had begun, was bound to it, and the matter then mixed
+two). A late shipment is the purchase's that awaited it (robust-heavy-112 and -118: it waited instead, and
+the purchase's overdue alarm stood for a step that came).
 
 `decide` is pure. `record_decision` stores what it decided (ids, codes and scores only) in
 `perception.binding`, one row per observation (migration 0009). `record_join` stores, in the same table, a
@@ -239,14 +243,14 @@ def features(found: Found, record: Record) -> dict[str, str]:
 def decide(record: Record, found: Sequence[Found], types: GraphTypes, weights: Weights) -> Decision:
     """The binder's proposal for one record (pure)."""
     scored = []
-    tied: set[UUID] = set()  # the candidates the record names the party of, or that await its event
+    tied: set[UUID] = set()  # the candidates the record names the party of, or that await(ed) its event
     for f in found:
         if not eligible(f, record, types):
             continue
         levels = features(f, record)
         score = round(sum(weights.of(name, level) for name, level in levels.items()), 6)
         scored.append(Scored(f.node, f.type, tuple(f"{n}:{levels[n]}" for n in FEATURES), score))
-        if levels["party"] != "none" or record.event in f.expected:
+        if levels["party"] != "none" or record.event in f.expected or record.event in f.late:
             tied.add(f.node)
     # equal scores keep the search's order (`candidates.find`: by content, never by the random node id)
     scored.sort(key=lambda s: -s.score)

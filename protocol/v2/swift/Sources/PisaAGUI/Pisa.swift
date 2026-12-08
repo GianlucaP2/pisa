@@ -165,11 +165,11 @@ public struct ServerDiscovery: Codable, Equatable, Sendable {
     }
 
     private func majorVerdict(appSpeaks: [String]) -> Verdict {
-        let majors = { (v: [String]) in Set(v.compactMap { $0.split(separator: ".").first.map(String.init) }) }
-        if !majors(appSpeaks).isDisjoint(with: majors(contract.versions)) { return .compatible }
-        let appMax = appSpeaks.compactMap { Double($0) }.max() ?? 0
-        let srvMax = contract.versions.compactMap { Double($0) }.max() ?? 0
-        return srvMax > appMax ? .updateApp : .updateServer
+        // Only the major counts ("2.10" is major 2, never the number 2.1): compared as an Int, never a Double.
+        let majors = { (v: [String]) in Set(v.compactMap { $0.split(separator: ".").first.flatMap { Int($0) } }) }
+        let app = majors(appSpeaks), srv = majors(contract.versions)
+        if !app.isDisjoint(with: srv) { return .compatible }
+        return (srv.max() ?? 0) > (app.max() ?? 0) ? .updateApp : .updateServer
     }
 }
 

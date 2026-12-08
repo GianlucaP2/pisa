@@ -20,10 +20,22 @@ from pisa.domain.owner import Owner
 from pisa.infra import hard_limit
 from pisa.infra.hard_limit import HardLimits
 from pisa.logging import get_logger
+from pisa.perception.store import policy as perception_policy
 from pisa.services import retention
 
 KEY = "settings"
+# the subtree of the stored settings that PATCH /v1/settings neither shows nor changes: perception's signed
+# key promotion (`settings.perception.key_promotion`, `perception.store.policy`), set only by its own
+# signed route (`POST /v1/perception`) and kept as it is by every other write of the settings
+SIGNED_ELSEWHERE = perception_policy.PATH[0]
 _log = get_logger("pisa.settings")
+
+
+def _with_kept(stored: Any, updated: dict[str, Any]) -> dict[str, Any]:
+    """What a settings write stores: `updated`, with the stored subtree only its own signed route changes."""
+    if isinstance(stored, dict) and SIGNED_ELSEWHERE in stored:
+        return updated | {SIGNED_ELSEWHERE: stored[SIGNED_ELSEWHERE]}
+    return updated
 
 
 async def load(conn: AsyncConnection, language: str) -> dict[str, Any]:
@@ -145,7 +157,8 @@ class SettingsService:
                     )
                 await guard_signed(guard_to)
             await conn.execute(
-                "UPDATE app_settings SET value = %s, updated_at = now() WHERE key = %s", (Jsonb(updated), KEY)
+                "UPDATE app_settings SET value = %s, updated_at = now() WHERE key = %s",
+                (Jsonb(_with_kept(row[0] if row else None, updated)), KEY),
             )
             if value != previous:  # the grace counts from the database's now()
                 await retention.mark_changed(conn, value, previous, device_id)
@@ -161,6 +174,44 @@ class SettingsService:
             resolved = await _resolved(conn, updated)
         _log.info("settings_updated", fields=sorted(_paths(patch)))
         return resolved
+
+    async def key_promotion(self) -> bool:
+        """Whether the owner turned perception's key promotion on (`settings.perception.key_promotion` is
+        `on`; absent or anything else: off, as the store reads it, `perception.store.policy`)."""
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT value #>> %s FROM app_settings WHERE key = %s",
+                    (list(perception_policy.PATH), KEY),
+                )
+            ).fetchone()
+        return row is not None and row[0] == perception_policy.ON
+
+    async def set_key_promotion(self, on: bool) -> bool:
+        """Store perception's key promotion (`on` or `off`) under the settings' row lock. The caller has
+        checked the owner's signature (op `perception_key_promotion`, target the new value): this only writes.
+        A demo server (App Store review mode) changes no setting: 409 `connector_off`. Returns the value."""
+        if self._locked:
+            raise PisaError(
+                "connector_off",
+                "This is a demo server (App Store review mode): its settings are set by its operator.",
+                "Use the settings this server already has",
+            )
+        value = perception_policy.ON if on else perception_policy.OFF
+        async with self._pool.connection() as conn, conn.transaction():
+            await conn.execute(
+                "INSERT INTO app_settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+                (KEY, Jsonb(rules.defaults(self._owner.tag))),
+            )
+            await conn.execute("SELECT 1 FROM app_settings WHERE key = %s FOR UPDATE", (KEY,))
+            await conn.execute(
+                "UPDATE app_settings SET value = jsonb_set(CASE WHEN jsonb_typeof(value -> %s) = "
+                "'object' THEN value ELSE value || jsonb_build_object(%s::text, '{}'::jsonb) END, %s, "
+                "to_jsonb(%s::text)), updated_at = now() WHERE key = %s",
+                (SIGNED_ELSEWHERE, SIGNED_ELSEWHERE, list(perception_policy.PATH), value, KEY),
+            )
+        _log.info("settings_updated", fields=[".".join(perception_policy.PATH)])
+        return on
 
     async def google_tier(self) -> dict[str, Any]:
         """The Google AI tier and its last declaration (`declared`: null while it was never declared)."""
@@ -233,7 +284,8 @@ class SettingsService:
                 via = {"biometric": "face_id", "presence": "presence_key"}.get(kind or "", "device_key")
             updated = rules.apply_patch(current, {"google_ai_tier": tier})
             await conn.execute(
-                "UPDATE app_settings SET value = %s, updated_at = now() WHERE key = %s", (Jsonb(updated), KEY)
+                "UPDATE app_settings SET value = %s, updated_at = now() WHERE key = %s",
+                (Jsonb(_with_kept(row[0] if row else None, updated)), KEY),
             )
             name = None
             if device_id is not None:

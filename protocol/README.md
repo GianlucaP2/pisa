@@ -1418,6 +1418,10 @@ contract 1's text for reference.
   Google tells), else none. Fixture, byte for byte, for both sides: `fixtures/rest/k30_canonical.json` (the
   inputs, the payload hash, the digest preimage, the digest and the canonical text); also
   `fixtures/rest/approval_challenge.json`, `fixtures/rest/approval_decision_signed.json`.
+  Contract 2.10 fixtures for the app's mocks: `fixtures/rest/questions_2_10.json` (an `applied` card and a `confirm_step`),
+  `fixtures/rest/phone_keys.json`, `fixtures/rest/perception_export.json` and `fixtures/rest/approval_undo_in.json` (the `undo`
+  challenge request, the challenge and the `ApprovalUndoIn` body: the `pisa-undo/1` vector of `core/tests/test_approval_sign.py`,
+  signed by a throwaway key whose public half is in the file).
 - **The decision**: `POST /v1/approvals/{id}` `{decision: "approve", nonce, signature, key_id}` (no `auth`):
   `signature` is the phone key's ECDSA P-256 SHA-256 signature of the canonical text (`.ecdsaSignatureMessageX962SHA256`,
   DER, base64), `key_id` a key of the phone key store belonging to a paired, non-revoked device. The server rebuilds the

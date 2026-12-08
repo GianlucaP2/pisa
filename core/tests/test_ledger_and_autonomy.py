@@ -74,10 +74,9 @@ def approval(
 ) -> str:
     approval_id = str(uuid.uuid4())
     db.execute(
-        "INSERT INTO approvals (id, kind, summary, details, payload, status, undo_until, undone_at, lang, "
-        "created_at, expires_at, executed_at, origin) VALUES (%s, %s, %s, '[]', '{}', %s, %s, %s, 'it-IT', "
-        "%s, "
-        "%s, %s, 'words')",
+        "INSERT INTO approvals (id, kind, summary, details, payload, status, undo_until, undone_at, "
+        "undone_auth, lang, created_at, expires_at, executed_at, origin) VALUES (%s, %s, %s, '[]', '{}', %s, "
+        "%s, %s, %s, 'it-IT', %s, %s, %s, 'words')",
         (
             approval_id,
             kind,
@@ -85,6 +84,7 @@ def approval(
             status,
             undo_until,
             undone_at,
+            "device" if undone_at else None,
             at,
             at + timedelta(minutes=10),
             at if status == "done" else None,
@@ -161,6 +161,8 @@ def test_contract_the_rest_fixtures_match_the_api_models() -> None:
         "owner_said",
         "rule",
     }
+    backed = [ln.approval_id for d in week.days for ln in d.lines if ln.approval_id is not None]
+    assert backed == ["00000000-0000-4000-8000-000000000611"]  # only the approval-backed line names it
     summary = s.LedgerSummary.model_validate_json((REST / "ledger_summary.json").read_text())
     SheetData.model_validate(summary.sheet.model_dump())  # the sheet passes the protocol's own model
     assert len(summary.mattered) <= 3 and summary.proposals[0].level == "tell"

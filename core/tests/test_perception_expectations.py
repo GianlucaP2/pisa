@@ -428,7 +428,12 @@ def test_the_search_names_what_each_matter_awaits(conn: psycopg.Connection, blob
     found = {f.node: f for f in candmod.find(conn, query)}
     assert found[matter].expected == ("shipped",) and "expectation" in found[matter].routes
     early = candmod.Query(at=datetime(2026, 11, 12, 9, tzinfo=UTC), sense="api.courier")
-    assert all(f.expected == () for f in candmod.find(conn, early))  # before the window opens
+    assert all(f.expected == () == f.late for f in candmod.find(conn, early))  # before the window opens
+    assert found[matter].late == ()
+    # at the window's end (17 Nov, 08:00) the wait is late, not current: the binder's tie, never a join
+    after = replace(query, at=datetime(2026, 11, 17, 8, tzinfo=UTC))
+    late = {f.node: f for f in candmod.find(conn, after)}[matter]
+    assert (late.expected, late.late) == ((), ("shipped",))
 
 
 def test_two_purchases_awaiting_the_same_shipment_join_neither(

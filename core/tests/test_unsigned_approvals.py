@@ -117,6 +117,30 @@ def test_at_presence_a_device_key_only_tap_approves_no_send(client, db, google, 
     assert status(db, approval_id) == "pending" and not google.sent
 
 
+def test_a_retry_is_checked_against_the_policy_now(client, db, google, cli) -> None:  # type: ignore[no-untyped-def]
+    """The retry reuses the yes given under the policy of that day: after the policy is raised, an unsigned
+    yes (decided at `device`) no longer counts, so the retry is refused and nothing is sent."""
+    cli_id, cli_auth = cli
+    approval_id = email_card(client, db, google, cli_id)
+    google.send_refused = True
+    failed = decide(client, cli_auth, approval_id).json()
+    assert (failed["end_state"], failed["failure_code"], failed["retry_available"]) == (
+        "failed",
+        "not_done",
+        True,
+    )
+    google.send_refused = False
+    set_policy(db, "presence")
+    refused = client.post(f"/v1/approvals/{approval_id}/retry", headers=cli_auth)
+    assert refused.status_code == 403, refused.text
+    error = refused.json()["error"]
+    assert (error["code"], error["required"]) == ("signature_kind_required", "presence")
+    assert not google.sent
+    set_policy(db, "device")  # lowered again: the same retry now runs
+    done = client.post(f"/v1/approvals/{approval_id}/retry", headers=cli_auth).json()
+    assert done["end_state"] == "done" and len(google.sent) == 1
+
+
 # --- (2) a computer's typed yes at presence (fails first) --------------------------------------------------
 
 

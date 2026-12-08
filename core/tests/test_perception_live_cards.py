@@ -101,7 +101,8 @@ def release(conn: psycopg.Connection, now: datetime = NOW, config: questions.Con
 # the sha-256, computed from the design's own table (not from the catalog), of every string of design 5.6
 # (the matter labels, the questions, the day page and sources, the settings, the errors), as the catalog
 # files hold them: a change to any word fails here, so it is approved again
-APPROVED = "07f0a5aa651212bb9ec91f49fd0d4879da0881bd97ea2fe1264533e3c6326348"
+# (0.1.16: the `applied` card's template and its `undo` reply, approved by the architect, are in the table)
+APPROVED = "837ab772b9e36cad2d5283a3da16cda83e36c42c25811170210040e045795c5a"
 
 
 def table() -> dict[str, dict[str, str]]:
@@ -175,8 +176,9 @@ def test_the_italian_gender_of_this_matter_is_the_nouns() -> None:
     )
 
 
-def test_the_catalog_releases_four_kinds_and_two_slots() -> None:
-    assert CONFIG.kinds == ("confirm_step", "confirm_matter", "contradiction", "lookalike")
+def test_the_catalog_releases_four_kinds_the_applied_card_and_two_slots() -> None:
+    # `applied` (contract 2.10) is no question: the replay makes it, and it is released outside the budget
+    assert CONFIG.kinds == ("confirm_step", "confirm_matter", "contradiction", "lookalike", "applied")
     assert "identity" not in CONFIG.kinds and "overdue" not in CONFIG.kinds
     assert CONFIG.slots == ("when", "amount")
 

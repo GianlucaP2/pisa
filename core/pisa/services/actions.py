@@ -578,6 +578,8 @@ class ActionsService:
         decisions.note_if_collecting(
             "act", _TOOLS["calendar_move"], "pisa_proposal", ref=view["id"], outcome=_outcome(view)
         )
+        if view["status"] == "pending":  # above `device` act() makes a card: it waits for their signed yes
+            return False, rules.word(lang, "move_waits_card", title=title)
         return (True, said) if view["status"] == "done" else (False, str(view.get("result") or "Not moved."))
 
     async def cancel_event(self, event: str, day: str | None = None, owner_said: str | None = None) -> str:
@@ -763,6 +765,13 @@ class ActionsService:
             "calendar_move", summary, details, payload, device_id=device, lang=lang, approval_id=approval_id,
             origin="proposal", auth="tap" if auth == "tap" else "voice",
         )  # fmt: skip
+        if view["status"] == "pending":  # PK-3: above `device` it waits as a card, signed on the phone
+            if turn is not None:
+                turn.approvals.append(view["id"])
+            decisions.note_if_collecting("propose", "apply_option", said, ref=view["id"], rail=why)
+            return view["id"], (
+                f"Pisa's plan changed; the calendar event waits for one yes: ask exactly «{summary}»"
+            )
         decisions.note_if_collecting("act", "apply_option", said, ref=view["id"], outcome=_outcome(view))
         if view["status"] != "done":  # a 412 or Google down: the plan moved, the calendar didn't (said)
             return view[
@@ -782,7 +791,7 @@ class ActionsService:
         try:
             view = await self._approvals.undo(approval_id, device=device)
         except PisaError as err:
-            if err.code == "signature_kind_required":  # SG-7: this device's keys are below the send floor
+            if err.code == "signature_kind_required":  # SG-7, A1: an unsigned undo is below the send floor
                 return rules.word(await self._owner.lang(self._pool), "face_id")
             return err.message
         return view["result"]
@@ -1028,7 +1037,7 @@ class ActionsService:
         try:
             view = await self._approvals.undo(row[0], device=device)
         except PisaError as err:
-            if err.code == "signature_kind_required":  # SG-7: this device's keys are below the send floor
+            if err.code == "signature_kind_required":  # SG-7, A1: an unsigned undo is below the send floor
                 return f"Not undone: {rules.word(await self._owner.lang(self._pool), 'face_id')}"
             return f"Not undone: {err.message}"
         # what the calendar holds after the undo (back at its time, or gone)
@@ -1206,6 +1215,17 @@ class ActionsService:
                 auth=_AUTONOMY_AUTH.get(level, "words"),  # what decided it
                 announce=level != "silent",  # at silent, no action_done toast
             )  # fmt: skip
+            if view["status"] == "pending":  # PK-3: above `device` the words decide nothing: its card waits
+                if turn is not None:
+                    turn.approvals.append(view["id"])
+                decisions.note(
+                    "propose",
+                    _TOOLS[kind],
+                    said,
+                    ref=view["id"],
+                    rail=_RAIL["held" if mode == "held" else ""],
+                )
+                return _waiting(view, ask or summary, reason)
             if level != "ask":
                 decisions.note("act", _TOOLS[kind], "pisa_initiative", ref=view["id"], outcome=_outcome(view),
                                rail=f"autonomy {level}")  # fmt: skip

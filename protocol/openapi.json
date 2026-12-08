@@ -1067,6 +1067,53 @@
         "title": "ApprovalResumeIn",
         "type": "object"
       },
+      "ApprovalUndoIn": {
+        "additionalProperties": false,
+        "description": "Contract 2.10: the signature of a signed undo (`POST /v1/approvals/{approval_id}/undo`). The same\nsignature fields as `ApprovalResume`, over the `pisa-undo/1` text of an `undo` challenge (`POST\n/v1/phone/challenge`, `interrupt_id` `undo-<approval_id>`). There is no `decision` and no `auth`: an undo\nis one thing, and the signature is the proof.",
+        "properties": {
+          "digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`pisa-approval-digest/2` of what the phone showed; when sent, a digest that is not the approval's now is 409 `approval_changed` (nothing is undone)",
+            "title": "Digest"
+          },
+          "keyId": {
+            "description": "the signing key",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Keyid",
+            "type": "string"
+          },
+          "nonce": {
+            "description": "the `undo` challenge's nonce (POST /v1/phone/challenge)",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Nonce",
+            "type": "string"
+          },
+          "signature": {
+            "description": "the signature of the `pisa-undo/1` text, DER, base64",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Signature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nonce",
+          "signature",
+          "keyId"
+        ],
+        "title": "ApprovalUndoIn",
+        "type": "object"
+      },
       "ApprovalWhy": {
         "properties": {
           "provenance": {
@@ -2109,6 +2156,7 @@
               "add_key",
               "skill",
               "approval",
+              "undo",
               "device",
               "attest"
             ],
@@ -2159,11 +2207,13 @@
       "ChallengeIn": {
         "properties": {
           "action": {
+            "description": "What the device asks to sign. Contract 2.10: `undo` takes an approval back (`POST /v1/approvals/{approval_id}/undo` with the signature in its body); it needs `approval_id` and `interrupt_id`",
             "enum": [
               "autonomy",
               "add_key",
               "skill",
               "approval",
+              "undo",
               "device",
               "attest"
             ],
@@ -2179,7 +2229,7 @@
                 "type": "null"
               }
             ],
-            "description": "approval: the approval to approve",
+            "description": "approval: the approval to approve; undo (2.10): the approval to take back",
             "title": "Approval Id"
           },
           "device_id": {
@@ -2206,7 +2256,7 @@
                 "type": "null"
               }
             ],
-            "description": "approval (required): the approval's interrupt (`int-<approval_id>`); the canonical is `pisa-approval/3` (server, this device, the interrupt, the digest of `pisa-approval-digest/2`, the signing policy's version and the kind it asks)",
+            "description": "approval (required): the approval's interrupt (`int-<approval_id>`); the canonical is `pisa-approval/3` (server, this device, the interrupt, the digest of `pisa-approval-digest/2`, the signing policy's version and the kind it asks). undo (required, contract 2.10): `undo-<approval_id>` (400 `validation_failed` for any other); it asks the key kind of the approval's own class (`send` or `money`, as its approve did); the canonical is `pisa-undo/1`: the lines `server`, `device` (this device), `interrupt_id` (`undo-<approval_id>`), `digest` (the approval's `pisa-approval-digest/2`), `policy` (the signing policy's version), `floor` (the kind of key it asks), `nonce` and `expires_at`, one `key=value` each in this order after the header line `pisa-undo/1`, `\\n` between them and no trailing newline",
             "title": "Interrupt Id"
           },
           "key_id": {
@@ -2286,7 +2336,8 @@
                   "signing_policy_cancel",
                   "perception_on",
                   "perception_off",
-                  "perception_answer"
+                  "perception_answer",
+                  "perception_key_promotion"
                 ],
                 "type": "string"
               },
@@ -2332,7 +2383,7 @@
                 "type": "null"
               }
             ],
-            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, `free_eea_own_use` or `paid`; voice_budget_guard: the new value, `on` or `off`; ai_caps_raise: `<daily>:<monthly>`, the new caps in euros with two decimals (e.g. `1.50:20.00`); google_saved_approval: `<product>:<prompt id>`, `gmail` or `calendar` and the id GET /v1/connectors/google/prompts gives; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`; signing_policy: the change, sorted `name=kind` pairs joined by `,` (e.g. `minimum=device` or `minimum=presence,send=biometric`); signing_policy_cancel: the pending change's id)",
+            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, `free_eea_own_use` or `paid`; voice_budget_guard: the new value, `on` or `off`; ai_caps_raise: `<daily>:<monthly>`, the new caps in euros with two decimals (e.g. `1.50:20.00`); google_saved_approval: `<product>:<prompt id>`, `gmail` or `calendar` and the id GET /v1/connectors/google/prompts gives; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`; signing_policy: the change, sorted `name=kind` pairs joined by `,` (e.g. `minimum=device` or `minimum=presence,send=biometric`); signing_policy_cancel: the pending change's id; perception_key_promotion: the new value of key promotion, `on` or `off` (2.10; class `saved_approval`); perception_on: `on`; perception_off: `off`; perception_answer: `<id>:<reply>[:<choice>]` or `<id>:undo`)",
             "title": "Target"
           },
           "type": {
@@ -4403,7 +4454,7 @@
         "additionalProperties": false,
         "properties": {
           "versions": {
-            "description": "The contract versions this server speaks",
+            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list",
             "items": {
               "type": "string"
             },
@@ -5597,7 +5648,9 @@
                   "question_expired",
                   "perception_off",
                   "perception_blob_root_missing",
-                  "try_again"
+                  "try_again",
+                  "phone_key_taken",
+                  "not_implemented"
                 ],
                 "type": "string"
               }
@@ -6090,6 +6143,238 @@
           "purge_at"
         ],
         "title": "EvidenceSource",
+        "type": "object"
+      },
+      "ExportEntity": {
+        "properties": {
+          "facets": {
+            "description": "Its current facets (the live version of each)",
+            "items": {
+              "$ref": "#/components/schemas/ExportFacet"
+            },
+            "title": "Facets",
+            "type": "array"
+          },
+          "id": {
+            "description": "The entity node's id (its canonical one: merged ones are not repeated)",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "type": {
+            "description": "The entity's type in the catalog (`person`, `organization`, `order`, ...)",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "facets"
+        ],
+        "title": "ExportEntity",
+        "type": "object"
+      },
+      "ExportEvent": {
+        "properties": {
+          "at": {
+            "description": "When it happened (the start of its `valid` range)",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who put it in the graph: the model, pisa's own code, or the owner's answer",
+            "enum": [
+              "model",
+              "code",
+              "owner"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "id": {
+            "description": "The event node's id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The event's type in the catalog (`order_confirmed`, `shipped`, ...)",
+            "title": "Kind",
+            "type": "string"
+          },
+          "relation": {
+            "description": "The edge that ties it to the matter: `part_of` for a step of it (the one edge the replay reads), else the edge type (`restates`, `replaces`, `follows`)",
+            "title": "Relation",
+            "type": "string"
+          },
+          "sources": {
+            "description": "What it rests on (`support` rows), oldest first",
+            "items": {
+              "$ref": "#/components/schemas/ExportSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "relation",
+          "at",
+          "by",
+          "sources"
+        ],
+        "title": "ExportEvent",
+        "type": "object"
+      },
+      "ExportFacet": {
+        "properties": {
+          "name": {
+            "description": "The facet's name in the catalog (`email`, `order_number`, `name`, ...)",
+            "title": "Name",
+            "type": "string"
+          },
+          "strength": {
+            "description": "How much it identifies: a `key` identifies alone, an `appearance` hardly at all",
+            "enum": [
+              "key",
+              "structure",
+              "name",
+              "attribute",
+              "appearance"
+            ],
+            "title": "Strength",
+            "type": "string"
+          },
+          "value": {
+            "description": "The normalised value (`value_norm`): the identity the graph matches on, not a quote of any mail",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "strength"
+        ],
+        "title": "ExportFacet",
+        "type": "object"
+      },
+      "ExportMatter": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its last step happened, once it is closed or archived; null while it is open",
+            "title": "Closed At"
+          },
+          "events": {
+            "description": "Its steps, in the order the replay applies them",
+            "items": {
+              "$ref": "#/components/schemas/ExportEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "id": {
+            "description": "The matter node's id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The matter's type in the catalog (`purchase`, `refund`, `appointment`, ...)",
+            "title": "Kind",
+            "type": "string"
+          },
+          "opened_at": {
+            "description": "When pisa first made it",
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "parties": {
+            "description": "Who plays what in it (`role` edges)",
+            "items": {
+              "$ref": "#/components/schemas/ExportParty"
+            },
+            "title": "Parties",
+            "type": "array"
+          },
+          "state": {
+            "description": "Where it stands now, in its playbook's states (`matter_head.state`)",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "opened_at",
+          "closed_at",
+          "events",
+          "parties"
+        ],
+        "title": "ExportMatter",
+        "type": "object"
+      },
+      "ExportParty": {
+        "properties": {
+          "entity_id": {
+            "description": "The entity that holds it (`entities[].id`)",
+            "format": "uuid",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "role": {
+            "description": "The role code in the matter's playbook (`seller`, `carrier`, `item`, ...)",
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "entity_id"
+        ],
+        "title": "ExportParty",
+        "type": "object"
+      },
+      "ExportSource": {
+        "description": "The mail (or other observation) a step rests on: ids and a date, never any of its words.",
+        "properties": {
+          "captured_at": {
+            "description": "When pisa captured it (`t_captured`)",
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "observation_id": {
+            "description": "The observation's id: the SHA-256 of its identity, 64 lowercase hex digits",
+            "title": "Observation Id",
+            "type": "string"
+          },
+          "source": {
+            "description": "What kind of thing it was, the observation's `sense` code: `mail` for an email, and the other senses the catalog names; a code, never a label or a word of the mail",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "observation_id",
+          "captured_at",
+          "source"
+        ],
+        "title": "ExportSource",
         "type": "object"
       },
       "FieldMark": {
@@ -9139,6 +9424,18 @@
       },
       "LedgerLine": {
         "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the approval this line undoes, for an approval-backed line: the signed undo's challenge names `undo-<approval_id>`; null otherwise",
+            "title": "Approval Id"
+          },
           "at": {
             "format": "date-time",
             "title": "At",
@@ -11732,8 +12029,46 @@
         "title": "People",
         "type": "object"
       },
+      "PerceptionExport": {
+        "description": "What the second reading worked out, as data they can keep (contract 2.10): `GET /v1/data/export?\nfamily=perception`. The graph's matters with their steps, who plays what, and the entities with their\nfacets. No mail text, no attachment, no snippet, no quote and no model output: ids, kinds, states, dates\nand facet values.",
+        "properties": {
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/ExportEntity"
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "family": {
+            "const": "perception",
+            "title": "Family",
+            "type": "string"
+          },
+          "generated_at": {
+            "description": "When this export was made",
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "matters": {
+            "items": {
+              "$ref": "#/components/schemas/ExportMatter"
+            },
+            "title": "Matters",
+            "type": "array"
+          }
+        },
+        "required": [
+          "family",
+          "generated_at",
+          "matters",
+          "entities"
+        ],
+        "title": "PerceptionExport",
+        "type": "object"
+      },
       "PerceptionIn": {
-        "description": "Turn the second reading on or off. Signed (`device` challenge): `perception_on`, target `on`;\n`perception_off`, target `off`; with `delete`, op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow in\ntheir zone (everything up to now), which covers the turning off.",
+        "description": "Change one setting of the second reading, by one signature. Either `enabled` or `key_promotion`, never\nboth (400 `validation_failed`). Signed (`device` challenge): `perception_on`, target `on`;\n`perception_off`, target `off`; with `delete`, op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow in\ntheir zone (everything up to now), which covers the turning off. Contract 2.10: `key_promotion`, op\n`perception_key_promotion`, target `on` for true or `off` for false (the value is in the signed text;\nclass `saved_approval`).",
         "properties": {
           "delete": {
             "default": false,
@@ -11742,13 +12077,30 @@
             "type": "boolean"
           },
           "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Turn the second reading on (true) or off (false). Omitted (2.10) only when `key_promotion` is sent",
+            "title": "Enabled"
+          },
+          "key_promotion": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.10: let pisa apply, on its own, a step that rests on a key it can stand behind (true), or stop doing so (false). Signed as op `perception_key_promotion`, target `on` or `off`. Off on a fresh install; 404 `not_found` while the feature `perception` is off",
+            "title": "Key Promotion"
           }
         },
-        "required": [
-          "enabled"
-        ],
         "title": "PerceptionIn",
         "type": "object"
       },
@@ -11818,6 +12170,12 @@
               }
             ],
             "description": "Only the answer of `POST /v1/perception` with `delete`: the deletion of what pisa worked out (family `perception`), as `POST /v1/data/erase` answers it"
+          },
+          "key_promotion": {
+            "default": false,
+            "description": "Contract 2.10: pisa may apply, on its own, a step whose mail carries a key it can stand behind (an order number, a tracking number) and then show it as an `applied` card with an undo. false until the user turns it on (`POST /v1/perception` with `key_promotion`, signed as op `perception_key_promotion`); it is independent of `enabled`: while the second reading is off, nothing is applied either way",
+            "title": "Key Promotion",
+            "type": "boolean"
           },
           "paused": {
             "anyOf": [
@@ -12366,6 +12724,77 @@
           "public_key"
         ],
         "title": "PhoneKeyIn",
+        "type": "object"
+      },
+      "PhoneKeyList": {
+        "properties": {
+          "keys": {
+            "description": "Every key of this server, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/PhoneKeyListed"
+            },
+            "title": "Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "title": "PhoneKeyList",
+        "type": "object"
+      },
+      "PhoneKeyListed": {
+        "description": "One of this server's phone keys (contract 2.10): which key, whose, how strong. No public key, no\nsecret.",
+        "properties": {
+          "created_at": {
+            "description": "When the key was registered",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_id": {
+            "description": "The paired device the key belongs to",
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "key_id": {
+            "description": "The id the key was registered under (`POST /v1/phone/keys`)",
+            "title": "Key Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind the key proved: `device`, `presence` or `biometric`",
+            "enum": [
+              "device",
+              "presence",
+              "biometric"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "platform": {
+            "description": "The platform of the device the key belongs to",
+            "enum": [
+              "ios",
+              "watchos",
+              "android",
+              "web",
+              "cli",
+              "other"
+            ],
+            "title": "Platform",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "device_id",
+          "kind",
+          "created_at",
+          "platform"
+        ],
+        "title": "PhoneKeyListed",
         "type": "object"
       },
       "Place": {
@@ -16267,11 +16696,13 @@
             "type": "string"
           },
           "kind": {
+            "description": "What the card is. Contract 2.10: `applied` is a step pisa applied on its own, from a key it can stand behind, after the user turned key promotion on (`GET /v1/perception`): it asks nothing, it says what pisa did, and its one reply is `undo` (`replies`). An `applied` card is outside the day's question budget: it counts neither in `budget.released_today` nor against `budget.per_day`, so it never takes the place of a question. A client that does not know a kind shows no card for it",
             "enum": [
               "confirm_step",
               "confirm_matter",
               "contradiction",
-              "lookalike"
+              "lookalike",
+              "applied"
             ],
             "title": "Kind",
             "type": "string"
@@ -16419,11 +16850,13 @@
       "QuestionReply": {
         "properties": {
           "code": {
+            "description": "`yes`, `no`, `not_now` and `never` answer a question through `POST /v1/questions/{id}/answer`. Contract 2.10: `undo` is the one reply of an `applied` card; it is sent to `POST /v1/questions/{id}/undo`, signed as op `perception_answer` with target `<id>:undo` (the same text as the answer's `<id>:<reply>`, with reply `undo`)",
             "enum": [
               "yes",
               "no",
               "not_now",
-              "never"
+              "never",
+              "undo"
             ],
             "title": "Code",
             "type": "string"
@@ -17737,7 +18170,8 @@
                 "2.6",
                 "2.7",
                 "2.8",
-                "2.9"
+                "2.9",
+                "2.10"
               ]
             },
             "features": [
@@ -21070,6 +21504,28 @@
         "title": "TasksResponse",
         "type": "object"
       },
+      "TextsDigest": {
+        "properties": {
+          "keys": {
+            "description": "How many keys the table has (the digest covers them all)",
+            "minimum": 0.0,
+            "title": "Keys",
+            "type": "integer"
+          },
+          "sha256": {
+            "description": "The SHA-256 (hex, lowercase) of the canonical JSON (`pisa.catalog.digest.canonical_json`: sorted keys, NFC, no white space, no ASCII escaping, UTF-8) of the whole user-visible `text` table of the server's catalog, every key in both languages. The app pins it instead of digests of its own",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "keys"
+        ],
+        "title": "TextsDigest",
+        "type": "object"
+      },
       "ThumbIn": {
         "additionalProperties": false,
         "properties": {
@@ -22970,7 +23426,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.15.1"
+    "version": "0.1.16"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -23089,7 +23545,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Ready: the database answers and the schema is up to date. Names the failing check. `push` says\nwhether Pisa can send pushes (APNs is optional: \"off\" until its settings and key are there); it never\nmakes Pisa not ready. `relay` says whether the push relay is set (PISA_PUSH_RELAY_URL: relay mode is\noffered to the app; the experimental `push_relay` on too). `gmail` is `stalled` while the watchdog\nsays Gmail lists mail pisa has not stored for hours (the doctor says more; it never makes pisa not\nready), else `ok`. `signing` is the signing policy's minimum\n(contract 2.8): `device` on a server with no presence-or-better key (any paired client's key signs),\n`presence` or `biometric` once raised (GET /v1/signing/policy has the whole policy).",
+        "description": "Ready: the database answers and the schema is up to date. Names the failing check. `push` says\nwhether Pisa can send pushes (APNs is optional: \"off\" until its settings and key are there); it never\nmakes Pisa not ready. `relay` says whether the push relay is set (PISA_PUSH_RELAY_URL: relay mode is\noffered to the app; the experimental `push_relay` on too). Contract 2.10: it carries no\n`gmail` any more\n(the route has no authentication, and whether their mail syncs is theirs: `pisa doctor` says\n`gmail_sync_stalled`). `signing` is the signing policy's minimum\n(contract 2.8): `device` on a server with no presence-or-better key (any paired client's key signs),\n`presence` or `biometric` once raised (GET /v1/signing/policy has the whole policy).",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {
@@ -26331,7 +26787,7 @@
     },
     "/v1/approvals/{approval_id}/undo": {
       "post": {
-        "description": "Calendar kinds, before `undo_until`: the event is as it was. Contract 2.8: an undo Google tells the\nattendees about (the change notified them) is a send: 403 signature_kind_required (`required`: the kind\nthe signing policy asks for `send`) from a device that holds no key of that kind, and nothing is sent.",
+        "description": "Calendar kinds, before `undo_until`: the event is as it was. Contract 2.10 (A1): an undo asks the key\nkind the signing policy asks for its approval's class (`send` or `money`, as its approve), and at least\nthe policy the approval was decided under. With no body it runs only when that kind is `device`; above\nit 403 `signature_kind_required` (`required`), from any device: a key held is no key proved, and nothing\nis sent. The body is the signature of a signed undo (`nonce`, `signature`, `keyId` over the `pisa-undo/1`\ntext of an `undo` challenge, `interrupt_id` `undo-<approval_id>`; `digest`: what the phone showed),\nchecked before anything is undone: the approval as it is now (404, 400, 409 approval_decided when undone\nalready, 409 approval_expired after its window), the digest (409 approval_changed), then the signature\n(the nonce spent at the first try; 403 biometric_required for a used, late or unknown challenge, another\napproval's or device's, or a key not of this device; 409 policy_changed; 403 signature_kind_required for\na weaker key).",
         "operationId": "undo_v1_approvals__approval_id__undo_post",
         "parameters": [
           {
@@ -26344,6 +26800,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApprovalUndoIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -26434,6 +26907,16 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "not_implemented: a server before 0.1.16 does not accept a body (the signed undo, contract 2.10); this one verifies it"
           },
           "502": {
             "content": {
@@ -29053,7 +29536,7 @@
     },
     "/v1/connectors/google/prompts/{prompt_id}": {
       "post": {
-        "description": "The user's own answer to one of Google's prompts (their tap; Pisa never answers one), passed on to\nGoogle. `saved`: Google keeps the approval 90 days; Pisa reminds them 7 days before it ends. It is\noffered (in `choices`) only for a background read, and it is signed by the phone, always, a fresh install\ntoo (`device` challenge, op `google_saved_approval`, target `<product>:<prompt id>`, e.g.\n`gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10`), by a key of this device that the signing policy accepts\nfor `saved_approval` (contract 2.8); never from the watch. `once` and `no` need no signature. 404\nunknown, 409 already answered.",
+        "description": "The user's own answer to one of Google's prompts (their tap; pisa never answers one), passed on to\nGoogle. `saved`: pisa keeps the approval 90 days; 7 days before it ends, pisa's own re-check appears in\n`GET /v1/connectors/google/prompts` (choices `saved` and `no`), and `no` stops the background reads until\nGoogle is connected again. `no` is always offered. `saved` is offered (in `choices`) only for a\nbackground Gmail read, and it is signed by the phone, always, a fresh install\ntoo (`device` challenge, op `google_saved_approval`, target `<product>:<prompt id>`, e.g.\n`gmail:5b0e4c1e-8a7d-4c4b-9a39-2f4f1c9d7e10`), by a key of this device that the signing policy accepts\nfor `saved_approval` (contract 2.8); never from the watch. `once` and `no` need no signature. 404\nunknown, 409 already answered.",
         "operationId": "google_prompt_answer_v1_connectors_google_prompts__prompt_id__post",
         "parameters": [
           {
@@ -31361,6 +31844,132 @@
         "summary": "Job",
         "tags": [
           "erase"
+        ]
+      }
+    },
+    "/v1/data/export": {
+      "get": {
+        "description": "Contract 2.10: what the second reading worked out, as data they can keep (`PerceptionExport`): matters\nwith their steps and who plays what, and the entities with their facets. Ids, kinds, states, dates and\nfacet values only: no mail text, attachment, snippet or quote. Only the current state, in a fixed order.\nAny paired device may read it; 404 `not_found` while the feature `perception` is off.",
+        "operationId": "export_v1_data_export_get",
+        "parameters": [
+          {
+            "description": "What to export: only `perception` (any other value is 400 `validation_failed`)",
+            "in": "query",
+            "name": "family",
+            "required": true,
+            "schema": {
+              "const": "perception",
+              "description": "What to export: only `perception` (any other value is 400 `validation_failed`)",
+              "title": "Family",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceptionExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "not_implemented"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Export",
+        "tags": [
+          "perception"
         ]
       }
     },
@@ -36484,7 +37093,7 @@
     },
     "/v1/ledger/{line_id}/undo": {
       "post": {
-        "description": "The line's own Undo while it lasts (409 `undo_expired` after, or when it never had one). Contract 2.8:\na calendar change's undo Google tells the attendees about is a send: 403 `signature_kind_required` from a\ndevice that holds no key of the kind the signing policy asks for `send`, and nothing is sent.",
+        "description": "The line's own Undo while it lasts (409 `undo_expired` after, or when it never had one). Contract 2.8:\na calendar change's undo Google tells the attendees about is a send: 403 `signature_kind_required` from a\ndevice that holds no key of the kind the signing policy asks for `send`, and nothing is sent. Contract\n2.10 (A1): an approval-backed line (`approval_id`) takes the optional body of `POST\n/v1/approvals/{approval_id}/undo` (`ApprovalUndoIn`) and is undone as that is, checked the same way:\nunsigned above `device` is 403 `signature_kind_required`. A body on any other line is 400\n`validation_failed`.",
         "operationId": "ledger_undo_v1_ledger__line_id__undo_post",
         "parameters": [
           {
@@ -36497,6 +37106,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApprovalUndoIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -36537,6 +37163,16 @@
               }
             },
             "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "signature_kind_required"
           },
           "404": {
             "content": {
@@ -42268,7 +42904,7 @@
         ]
       },
       "post": {
-        "description": "Turn the second reading on (signed: op `perception_on`, target `on`, class `egress`) or off (op\n`perception_off`, target `off`). Only the mail that arrives after it is turned on is read. What pisa\nalready worked out stays under its retention. With `delete`, off and everything pisa worked out from their\nmail is deleted now (a job, in `erase`; op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow). 403\n`biometric_required` or `signature_kind_required`; 409 `model_not_configured`, `ai_consent_required` or\n`perception_blob_root_missing` when it cannot start; 404 `not_found` while the feature is off.",
+        "description": "Contract 2.10: with `key_promotion` instead of `enabled`, set whether pisa applies a step on\nits own from\na key it can stand behind (signed: op `perception_key_promotion`, target `on` or `off`; the answer is the\nstate, with `key_promotion`). It is off on a fresh install, and only this signed call changes it.\nTurn the second reading on (signed: op `perception_on`, target `on`, class `egress`) or off (op\n`perception_off`, target `off`). Only the mail that arrives after it is turned on is read. What pisa\nalready worked out stays under its retention. With `delete`, off and everything pisa worked out from their\nmail is deleted now (a job, in `erase`; op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow). 403\n`biometric_required` or `signature_kind_required`; 409 `model_not_configured`, `ai_consent_required` or\n`perception_blob_root_missing` when it cannot start; 404 `not_found` while the feature is off.",
         "operationId": "set_state_v1_perception_post",
         "parameters": [
           {
@@ -42449,8 +43085,28 @@
     },
     "/v1/perception/maybe_late": {
       "get": {
-        "description": "The quiet lines of the day page: a step pisa expected by now and hasn't seen, of a matter it can stand\nbehind (at most 3, the last 3 days). No push, no badge, never spoken. A pure read; empty while the user's\nopt-in is off or `perception.cards` is not served.",
+        "description": "The quiet lines of the day page: a step pisa expected by now and hasn't seen, of a matter it can stand\nbehind (at most 3, the last 3 days). No push, no badge, never spoken. A pure read; empty while the user's\nopt-in is off or `perception.cards` is not served. Contract 2.10: the optional header `X-Pisa-Contract`\nsays the minor the client speaks; with 2.10 or later the lines carry real content, absent, unparsable\nor older they are empty, as in 2.9.",
         "operationId": "maybe_late_v1_perception_maybe_late_get",
+        "parameters": [
+          {
+            "description": "Contract 2.10: the contract minor the client speaks (e.g. `2.10`). With 2.10 or later the lists carry real content (and the `applied` kind); absent, unparsable or older: the lists are empty, as in 2.9",
+            "in": "header",
+            "name": "x-pisa-contract",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Contract 2.10: the contract minor the client speaks (e.g. `2.10`). With 2.10 or later the lists carry real content (and the `applied` kind); absent, unparsable or older: the lists are empty, as in 2.9",
+              "title": "X-Pisa-Contract"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -42546,6 +43202,118 @@
         "summary": "Maybe Late",
         "tags": [
           "perception"
+        ]
+      }
+    },
+    "/v1/phone-keys": {
+      "get": {
+        "description": "Contract 2.10: this server's phone keys, oldest first: `key_id`, `device_id`, `kind`, `created_at` and\nthe device's `platform`. No public key and no secret. Any paired device may read it.",
+        "operationId": "phone_keys_list_v1_phone_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneKeyList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "not_implemented"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Phone Keys List",
+        "tags": [
+          "autopilot"
         ]
       }
     },
@@ -42663,7 +43431,7 @@
     },
     "/v1/phone/keys": {
       "post": {
-        "description": "Register this device's P-256 key with the kind it proves (contract 2.8): `presence` or `biometric` by\nApp Attest (`attestation`) or by a vouch over an `add_key` challenge naming the key, its kind and this\ndevice, by a key at least as strong; with no proof, `device`. While no presence-or-better key exists, a\nhost-paired iPhone registers without a vouch; then every new key needs one. The exception: a device that\nholds a Face ID key from before 0.1.10 (`proof` `migrated`) registers one attested key without a vouch,\nonce, in place of it, at a kind no higher than the old key's and no lower than the policy asks.",
+        "description": "Register this device's P-256 key with the kind it proves (contract 2.8): `presence` or `biometric` by\nApp Attest (`attestation`) or by a vouch over an `add_key` challenge naming the key, its kind and this\ndevice, by a key at least as strong; with no proof, `device`. While no presence-or-better key exists, a\nhost-paired iPhone registers without a vouch; then every new key needs one. The exception: a device that\nholds a Face ID key from before 0.1.10 (`proof` `migrated`) registers one attested key without a vouch,\nonce, in place of it, at a kind no higher than the old key's and no lower than the policy asks.\nContract 2.10: a key id another key already holds on this server is 409 `phone_key_taken`\n(`message`: \"This\nkey id is already in use on this server: make a new key on the iPhone and register it.\"); the app makes a\nnew key and registers that. The identical registration again (the same key id, public key, device and\nkind) answers 200 with the key as it was registered.",
         "operationId": "phone_key_v1_phone_keys_post",
         "requestBody": {
           "content": {
@@ -42676,6 +43444,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneKey"
+                }
+              }
+            },
+            "description": "The identical registration again (the same key id, public key, device and kind): the key as it was registered"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -42734,7 +43512,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "phone_key_taken (contract 2.10): this key id is held by another key on this server; make a new key on the iPhone and register it"
           },
           "429": {
             "content": {
@@ -48120,8 +48898,28 @@
     },
     "/v1/questions": {
       "get": {
-        "description": "What pisa asks now: the released, unexpired questions, oldest first, with the day's budget. Shown when\nthe app opens, never pushed. A pure read: it releases nothing, so reading twice changes nothing.",
+        "description": "What pisa asks now: the released, unexpired questions, oldest first, with the day's budget. Shown when\nthe app opens, never pushed. A pure read: it releases nothing, so reading twice changes nothing.\nContract 2.10: the optional header `X-Pisa-Contract` says the minor the client speaks; with 2.10 or later\nthe list carries real content (and the `applied` kind), absent, unparsable or older it is empty, as in\n2.9.",
         "operationId": "list_questions_v1_questions_get",
+        "parameters": [
+          {
+            "description": "Contract 2.10: the contract minor the client speaks (e.g. `2.10`). With 2.10 or later the lists carry real content (and the `applied` kind); absent, unparsable or older: the lists are empty, as in 2.9",
+            "in": "header",
+            "name": "x-pisa-contract",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Contract 2.10: the contract minor the client speaks (e.g. `2.10`). With 2.10 or later the lists carry real content (and the `applied` kind); absent, unparsable or older: the lists are empty, as in 2.9",
+              "title": "X-Pisa-Contract"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -48413,7 +49211,7 @@
     },
     "/v1/questions/{question_id}/undo": {
       "post": {
-        "description": "Take the last answer back within 24 hours: the question is asked again until it expires. Signed (op\n`perception_answer`, target `<id>:undo`). 409 `undo_expired` after 24 hours or with no answer; 410\n`question_expired`; 503 `try_again` as for an answer.",
+        "description": "Take the last answer back within 24 hours: the question is asked again until it expires. Signed (op\n`perception_answer`, target `<id>:undo`). 409 `undo_expired` after 24 hours or with no answer; 410\n`question_expired`; 503 `try_again` as for an answer. Contract 2.10: on an `applied` card, the undo\ntakes back the step pisa applied on its own: from then on it is held and asked about as if pisa had not\napplied it, and the card is decided; 409 `undo_expired` once the card expired, 409 `question_decided`\nwhen it was undone already; the same signed undo again (its nonce) answers the first result.",
         "operationId": "undo_v1_questions__question_id__undo_post",
         "parameters": [
           {
@@ -53172,6 +53970,108 @@
         "summary": "Undo Done",
         "tags": [
           "tasks"
+        ]
+      }
+    },
+    "/v1/texts/digest": {
+      "get": {
+        "description": "Contract 2.10: the digest of the user-visible text table (`sha256`, over `pisa.catalog.digest.\ncanonical_json` of every key in both languages) and its number of `keys`. The app pins it instead of\ndigests of its own; one changed word changes it. It is not part of discovery (`GET /v1/server`).",
+        "operationId": "texts_digest_route_v1_texts_digest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextsDigest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Texts Digest Route",
+        "tags": [
+          "discovery"
         ]
       }
     },

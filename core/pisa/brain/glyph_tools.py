@@ -40,6 +40,17 @@ ROWS = 216
 SLOTS = COLUMNS * ROWS
 MAX_PROGRAM_BYTES = 256 * 1024
 MAX_PLAYBACK_MS = 30_000
+MAX_FRAME_MARKS = 4096  # the app's caps (D-176): the server refuses before sending what the app would refuse
+MAX_SYMBOLS = 128
+# the model-input sentences for a program past those caps
+TOO_MANY_MARKS = (
+    "Not shown: a frame may hold at most 4,096 marks. Draw fewer, larger shapes (one mark at scale 3 or 4 "
+    "fills more), then try once more."
+)
+TOO_MANY_SYMBOLS = (
+    "Not shown: a drawing may use at most 128 different symbols. Use fewer kinds of symbol, then try once "
+    "more."
+)
 
 
 def _single_line(text: str) -> str:
@@ -148,6 +159,10 @@ class GlyphProgram(BaseModel):
             raise ValueError("custom glyph symbols must be unique")
         if sum(frame.durationMs + frame.holdMs for frame in self.frames) > MAX_PLAYBACK_MS:
             raise ValueError("the combined duration and holds must be at most 30 seconds")
+        if any(_frame_marks(self, frame) > MAX_FRAME_MARKS for frame in self.frames):
+            raise ValueError(TOO_MANY_MARKS)
+        if len(_symbols(self)) > MAX_SYMBOLS:
+            raise ValueError(TOO_MANY_SYMBOLS)
         encoded = json.dumps(self.wire_component(), ensure_ascii=False, separators=(",", ":")).encode()
         if len(encoded) > MAX_PROGRAM_BYTES:
             raise ValueError("the matrix program must fit within 256 KiB; combine adjacent cells into runs")
@@ -292,6 +307,35 @@ def _marks_of(runs: list[GlyphRun], cells: list[GlyphCell]) -> Marks:
     ]
     marks.extend((cell.x, cell.y, cell.symbol, cell.scale, cell.brightness) for cell in cells)
     return marks
+
+
+def _layer(runs: list[GlyphRun], cells: list[GlyphCell]) -> dict[tuple[int, int], str]:
+    """The app's marks of one layer (`GlyphMatrixSurface.marks(runs:cells:)`): one per place, the last written
+    wins (a run's graphemes in order, then the cells), and a run's ASCII space is no mark; any other
+    character is one, whitespace included."""
+    marks = {
+        (run.x + i, run.y): grapheme
+        for run in runs
+        for i, grapheme in enumerate(graphemes(run.text))
+        if grapheme != " "
+    }
+    marks.update({(cell.x, cell.y): cell.symbol for cell in cells})
+    return marks
+
+
+def _frame_marks(program: GlyphProgram, frame: GlyphFrame) -> int:
+    """What the app counts against the cap of one frame (`isWithinDrawingLimits`): the background's marks and
+    the frame's own, together, a mark over a background place counted twice."""
+    return len(_layer(program.background, [])) + len(_layer(frame.runs, frame.cells))
+
+
+def _symbols(program: GlyphProgram) -> set[str]:
+    """The app's distinct symbols (Swift's `Character` equality is canonical equivalence: NFC): the custom
+    glyphs', every background mark's and every frame mark that is drawn (one a later mark replaced is not)."""
+    layers = [_layer(program.background, []), *(_layer(f.runs, f.cells) for f in program.frames)]
+    return {unicodedata.normalize("NFC", glyph.symbol) for glyph in program.glyphs} | {
+        unicodedata.normalize("NFC", symbol) for layer in layers for symbol in layer.values()
+    }
 
 
 def _paint(grid: list[list[float]], marks: Marks) -> None:

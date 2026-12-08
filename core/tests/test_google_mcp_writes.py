@@ -823,6 +823,29 @@ def test_saving_google_s_approval_is_signed_always_and_never_from_the_watch(clie
     )
 
 
+def test_saving_google_s_approval_needs_a_presence_key_on_a_fresh_install(client, db, fake, auth) -> None:  # type: ignore[no-untyped-def]
+    from tests.phone_signing import device_headers, register
+
+    fake.reads_ask = {"search_threads"}
+    prompt_id = _waiting(db, fake, "search_threads")
+    route = f"/v1/connectors/google/prompts/{prompt_id}"
+    target = f"gmail:{prompt_id}"
+    plain = register(client, auth, "plain", kind="device")
+    refused = client.post(
+        route, headers=device_headers(client, auth, plain, "google_saved_approval", target, "plain"),
+        json={"choice": "saved"},
+    )  # fmt: skip
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["code"] in ("signature_kind_required", "biometric_required")
+    assert not fake.answers
+    face = register(client, auth, "face", kind="presence")
+    allowed = client.post(
+        route, headers=device_headers(client, auth, face, "google_saved_approval", target, "face"),
+        json={"choice": "saved"},
+    )  # fmt: skip
+    assert allowed.status_code == 200 and allowed.json()["status"] == "allowed", allowed.text
+
+
 def test_a_write_s_prompt_is_never_saved_nor_relayed_as_saved(client, db, fake, auth) -> None:  # type: ignore[no-untyped-def]
     from pisa.connectors.google.mcp import GooglePrompt, PersonAnswer
 

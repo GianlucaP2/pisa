@@ -43,6 +43,11 @@ class LedgerLine(BaseModel):
         description='Where they said or decided it; `watch` adds "dall\'orologio" / "from the watch" to '
         "`why`",
     )
+    approval_id: str | None = Field(
+        default=None,
+        description="the approval this line undoes, for an approval-backed line: the signed undo's challenge "
+        "names `undo-<approval_id>`; null otherwise",
+    )
 
 
 class LedgerDay(BaseModel):
@@ -444,13 +449,27 @@ KeyKind = Literal["device", "presence", "biometric"]
 
 
 class ChallengeIn(BaseModel):
-    action: Literal["autonomy", "add_key", "skill", "approval", "device", "attest"]
-    approval_id: str | None = Field(default=None, description="approval: the approval to approve")
+    action: Literal["autonomy", "add_key", "skill", "approval", "undo", "device", "attest"] = Field(
+        description="What the device asks to sign. Contract 2.10: `undo` takes an approval back (`POST "
+        "/v1/approvals/{approval_id}/undo` with the signature in its body); it needs `approval_id` and "
+        "`interrupt_id`"
+    )
+    approval_id: str | None = Field(
+        default=None, description="approval: the approval to approve; undo (2.10): the approval to take back"
+    )
     interrupt_id: Annotated[str, Field(min_length=1, max_length=80)] | None = Field(
         default=None,
         description="approval (required): the approval's interrupt (`int-<approval_id>`); the canonical is "
         "`pisa-approval/3` (server, this device, the interrupt, the digest of `pisa-approval-digest/2`, the "
-        "signing policy's version and the kind it asks)",
+        "signing policy's version and the kind it asks). undo (required, contract 2.10): "
+        "`undo-<approval_id>` "
+        "(400 `validation_failed` for any other); it asks the key kind of the approval's own class (`send` "
+        "or "
+        "`money`, as its approve did); the canonical is `pisa-undo/1`: the lines `server`, "
+        "`device` (this device), `interrupt_id` (`undo-<approval_id>`), `digest` (the approval's "
+        "`pisa-approval-digest/2`), `policy` (the signing policy's version), `floor` (the kind of key it "
+        "asks), `nonce` and `expires_at`, one `key=value` each in this order after the header line "
+        "`pisa-undo/1`, `\\n` between them and no trailing newline",
     )
     op: phone_keys.DeviceOp | None = Field(default=None, description="device: the user action")
     target: Annotated[str, Field(min_length=1, max_length=200)] | None = Field(
@@ -471,7 +490,11 @@ class ChallengeIn(BaseModel):
         "/v1/connectors/google/prompts gives; "
         "ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`; signing_policy: the change, sorted "
         "`name=kind` pairs joined by `,` (e.g. `minimum=device` or `minimum=presence,send=biometric`); "
-        "signing_policy_cancel: the pending change's id)",
+        "signing_policy_cancel: the pending change's id; "
+        "perception_key_promotion: the new value of key promotion, `on` or `off` (2.10; class "
+        "`saved_approval`); "
+        "perception_on: `on`; perception_off: `off`; perception_answer: `<id>:<reply>[:<choice>]` or "
+        "`<id>:undo`)",
     )
     skill_id: str | None = None
     type: ActionType | None = None
@@ -495,7 +518,7 @@ class Challenge(BaseModel):
         "SHA-256 is the clientDataHash of the attestation"
     )
     expires_at: DateTime
-    action: Literal["autonomy", "add_key", "skill", "approval", "device", "attest"]
+    action: Literal["autonomy", "add_key", "skill", "approval", "undo", "device", "attest"]
     policy: int = Field(description="The signing policy's version this challenge was issued under (2.8)")
     floor: KeyKind = Field(description="The kind of key the policy asks for this action now (2.8)")
 
@@ -529,6 +552,23 @@ class PhoneKey(BaseModel):
     kind: KeyKind = Field(description="The kind the key proved (contract 2.8)")
     proof: Literal["attest", "vouch", "none"] = Field(description="How it proved it")
     created_at: DateTime
+
+
+class PhoneKeyListed(BaseModel):
+    """One of this server's phone keys (contract 2.10): which key, whose, how strong. No public key, no
+    secret."""
+
+    key_id: str = Field(description="The id the key was registered under (`POST /v1/phone/keys`)")
+    device_id: UUID = Field(description="The paired device the key belongs to")
+    kind: KeyKind = Field(description="The kind the key proved: `device`, `presence` or `biometric`")
+    created_at: DateTime = Field(description="When the key was registered")
+    platform: Literal["ios", "watchos", "android", "web", "cli", "other"] = Field(
+        description="The platform of the device the key belongs to"
+    )
+
+
+class PhoneKeyList(BaseModel):
+    keys: list[PhoneKeyListed] = Field(description="Every key of this server, oldest first")
 
 
 # --- skills -------------------------------------------------------------------------------------------------

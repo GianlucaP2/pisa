@@ -1,6 +1,7 @@
 """The Gmail watchdog (over Google's MCP server): thread ids Gmail lists and pisa does not hold, at two checks
 in a row, while no mail was stored for 6 hours, set `gmail_stalled` (counts and times only). It clears on the
-next stored mail; the doctor's finding `gmail_sync_stalled` and `/readyz`'s `gmail: stalled` read it live.
+next stored mail; the doctor's finding `gmail_sync_stalled` reads it live (`/readyz` no longer carries it,
+contract 2.10).
 Synthetic data only; against `tests/mcp_fake.py`, no network."""
 
 from datetime import UTC, datetime, timedelta
@@ -151,16 +152,18 @@ def test_the_doctor_says_it_in_the_approved_words_and_stops_when_mail_comes(
     assert (code, err) == (0, "") and said("ok") in out
 
 
-def test_readyz_detail_says_stalled_and_stays_ready(db, secrets_key, clock, test_database_url) -> None:  # type: ignore[no-untyped-def]
+def test_readyz_no_longer_carries_gmail_and_the_doctor_still_does(  # type: ignore[no-untyped-def]
+    db, secrets_key, clock, test_database_url, client, monkeypatch, capsys
+) -> None:
     from pisa.settings import Settings
 
     plain = Settings(_env_file=None, timezone="UTC", database_url=test_database_url, google_transport="mcp")  # type: ignore[call-arg]
-    assert TestClient(create_app(plain)).get("/readyz").json()["gmail"] == "ok"
     stalled(db, secrets_key, clock)
-    response = TestClient(create_app(plain)).get("/readyz")
-    assert response.status_code == 200 and response.json()["gmail"] == "stalled"  # a warning, not not-ready
-    hold(db, "t-b", NOW + 2 * HOUR)
-    assert TestClient(create_app(plain)).get("/readyz").json()["gmail"] == "ok"
+    response = TestClient(create_app(plain)).get("/readyz")  # unauthenticated: no word of their mail
+    assert response.status_code == 200 and "gmail" not in response.json()
+    assert {"status", "checks", "push", "relay", "signing"} <= set(response.json())
+    code, _, err = doctor(monkeypatch, capsys, client, database_url=dsn(db), google_transport="mcp")
+    assert code == 1 and "gmail_sync_stalled" in err
 
 
 def test_the_log_holds_counts_only(db, secrets_key, clock) -> None:  # type: ignore[no-untyped-def]
@@ -412,15 +415,18 @@ def test_threads_gmail_withholds_are_a_stall_the_doctor_fails_on_in_the_approved
     assert state(db) is None
 
 
-def test_the_readyz_detail_says_withheld_as_stalled(db, secrets_key, clock, test_database_url) -> None:  # type: ignore[no-untyped-def]
+def test_withheld_is_a_stall_and_readyz_carries_no_word_of_it(
+    db, secrets_key, clock, test_database_url
+) -> None:  # type: ignore[no-untyped-def]
     from pisa.settings import Settings
 
     plain = Settings(_env_file=None, timezone="UTC", database_url=test_database_url, google_transport="mcp")  # type: ignore[call-arg]
     hold(db, "t-a", NOW - timedelta(hours=1))
     omitted_were(db, {"DATA_PROTECTION_POLICY": 3})
     checks(db, secrets_key, clock, mailbox("t-a"), NOW)
-    response = TestClient(create_app(plain)).get("/readyz")
-    assert response.status_code == 200 and response.json()["gmail"] == "stalled"
+    assert (stalled_now(db) or {}).get("cause") == "withheld"
+    response = TestClient(create_app(plain)).get("/readyz")  # contract 2.10: unauthenticated, no word of mail
+    assert response.status_code == 200 and "gmail" not in response.json()
 
 
 def test_withheld_wins_over_baseline_and_short(db, secrets_key, clock) -> None:  # type: ignore[no-untyped-def]
@@ -597,7 +603,7 @@ def test_unheld_threads_win_over_a_waiting_question(db, secrets_key, clock) -> N
     assert "cause" not in (state(db) or {"cause": "none"})
 
 
-def test_a_question_waiting_reads_live_with_no_check_and_readyz_says_stalled(  # type: ignore[no-untyped-def]
+def test_a_question_waiting_reads_live_with_no_check_and_readyz_carries_no_word_of_it(  # type: ignore[no-untyped-def]
     db, test_database_url
 ) -> None:
     from pisa.settings import Settings
@@ -605,8 +611,8 @@ def test_a_question_waiting_reads_live_with_no_check_and_readyz_says_stalled(  #
     asks(db)
     assert (stalled_now(db) or {}).get("cause") == "approval_waiting"
     plain = Settings(_env_file=None, timezone="UTC", database_url=test_database_url, google_transport="mcp")  # type: ignore[call-arg]
-    response = TestClient(create_app(plain)).get("/readyz")
-    assert response.status_code == 200 and response.json()["gmail"] == "stalled"
+    response = TestClient(create_app(plain)).get("/readyz")  # contract 2.10: unauthenticated, no word of mail
+    assert response.status_code == 200 and "gmail" not in response.json()
 
 
 def test_a_whole_listing_with_none_omitted_and_no_question_waiting_clears_it(db, secrets_key, clock) -> None:  # type: ignore[no-untyped-def]

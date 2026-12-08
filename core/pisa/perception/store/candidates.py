@@ -29,8 +29,9 @@ shown, a matter's roles), the normalized names its role entities hold, the (sour
 observations that support it or its facets (`seen`) and, for a matter, those of the observations supporting
 the events joined to it by a live `part_of` (`chain`), the time of the nearest of those to the query's
 time, and the event kinds its awaited expectations of the query's sense, whose window holds the query's
-time, name (`expected`: what a field map's expectation join reads, `tools/fieldmap.py`). Nothing here reads
-words: facets are matched by stored normalized value, times by range.
+time, name (`expected`: what a field map's expectation join reads, `tools/fieldmap.py`), and those whose
+window had ended by then (`late`: awaited, not seen in time; the binder's tie, `store/binder.py`). Nothing
+here reads words: facets are matched by stored normalized value, times by range.
 
 `rank(conn, query, ranking)` is what an extraction call is shown: the candidates the call needs are
 matters, and the entities to bind roles to. It ranks matters directly by the evidence that reaches each
@@ -111,6 +112,9 @@ class Found:
     # a matter (`find` with a time and a sense): the event kinds its awaited expectations of the sense, whose
     # window holds the time, name (open, or missed: awaited and not seen in time)
     expected: tuple[str, ...] = ()
+    # a matter: the event kinds its awaited expectations of the sense name whose window ended by the time
+    # (still open, or missed: the step is late), read by the binder as a tie (`binder.decide`), never a join
+    late: tuple[str, ...] = ()
 
 
 def _duration(text: str) -> timedelta | None:
@@ -284,10 +288,14 @@ def _cards(
 
 
 _EXPECTED = """
-SELECT x.matter_id, array_agg(DISTINCT k ORDER BY k)
+SELECT x.matter_id,
+       coalesce(array_agg(DISTINCT k ORDER BY k) FILTER (WHERE x.time_window @> %(at)s::timestamptz), '{}'),
+       coalesce(
+           array_agg(DISTINCT k ORDER BY k) FILTER (WHERE upper(x.time_window) <= %(at)s::timestamptz), '{}'
+       )
 FROM perception.expectation x CROSS JOIN LATERAL unnest(string_to_array(x.event_type, '|')) k
-WHERE x.matter_id = ANY (%(ids)s) AND x.state IN ('open', 'missed') AND x.time_window @> %(at)s::timestamptz
-  AND %(sense)s = ANY (x.senses)
+WHERE x.matter_id = ANY (%(ids)s) AND x.state IN ('open', 'missed') AND %(sense)s = ANY (x.senses)
+  AND (x.time_window @> %(at)s::timestamptz OR upper(x.time_window) <= %(at)s::timestamptz)
 GROUP BY x.matter_id
 """
 
@@ -299,10 +307,16 @@ def find(conn: psycopg.Connection, query: Query) -> list[Found]:
     matters = [f.node for f in found if f.node_class == "matter"]
     if query.at is None or query.sense is None or not matters:
         return found
-    expected = dict(
-        conn.execute(_EXPECTED, {"ids": matters, "at": query.at, "sense": query.sense}).fetchall()
-    )
-    return [replace(f, expected=tuple(expected[f.node])) if f.node in expected else f for f in found]
+    awaited = {
+        m: (tuple(now), tuple(late))
+        for m, now, late in conn.execute(
+            _EXPECTED, {"ids": matters, "at": query.at, "sense": query.sense}
+        ).fetchall()
+    }
+    return [
+        replace(f, expected=awaited[f.node][0], late=awaited[f.node][1]) if f.node in awaited else f
+        for f in found
+    ]
 
 
 # the stored quotes of the evidence a matter's own mails give it: the matter node's, its live `part_of` edges'

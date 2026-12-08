@@ -1,0 +1,23 @@
+{
+  "_comment": "Synthetic. The values are the pisa-undo/1 vector of core/tests/test_approval_sign.py (UNDO_VECTOR). That vector has no private key, so the signature is by a throwaway P-256 key made for this fixture alone (its private half was discarded); verify it with signing_public_key_der_b64 over challenge.canonical, ECDSA SHA-256, DER, base64.",
+  "challenge_request": {
+    "action": "undo",
+    "approval_id": "0d4c1f0a-5b1e-4f6a-9a37-2f5e7c1b8d90",
+    "interrupt_id": "undo-0d4c1f0a-5b1e-4f6a-9a37-2f5e7c1b8d90"
+  },
+  "challenge": {
+    "nonce": "n0nce-undo-example",
+    "canonical": "pisa-undo/1\nserver=srv-a41d77c0e5f3a41d77c0e5\ndevice=11111111-2222-4333-8444-555555555555\ninterrupt_id=undo-0d4c1f0a-5b1e-4f6a-9a37-2f5e7c1b8d90\ndigest=7d1c1d3b6b0a1f0a8e2d0a4e9a1f5c3b2d7e6f8091a2b3c4d5e6f708192a3b4c\npolicy=3\nfloor=biometric\nnonce=n0nce-undo-example\nexpires_at=2026-12-05T10:05:00Z",
+    "expires_at": "2026-12-05T10:05:00Z",
+    "action": "undo",
+    "policy": 3,
+    "floor": "biometric"
+  },
+  "signing_public_key_der_b64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqGJCXT1mpPNDam3IL3+XyTjOLo9ZWocvR2SSI1il8XrzDlc62tGdwGIIiXi04nvbrwyat3xKmwOHgQJP6DuDrw==",
+  "undo_body": {
+    "nonce": "n0nce-undo-example",
+    "signature": "MEUCIGHDaOSRsflXKievnkvT7Y9VUFa5sY+hFfLmTEwl9HyUAiEApQ5IywrqG4C1fvtMlivePwl78+IBXgOnLVF131VBehc=",
+    "keyId": "iphone-se-1",
+    "digest": "7d1c1d3b6b0a1f0a8e2d0a4e9a1f5c3b2d7e6f8091a2b3c4d5e6f708192a3b4c"
+  }
+}

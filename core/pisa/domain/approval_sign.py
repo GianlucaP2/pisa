@@ -47,6 +47,11 @@ CANONICAL_KEYS = (
     "nonce",
     "expires_at",
 )
+# the canonical text of a signed undo (`pisa-undo/1`, contract 2.10): what the phone's key signs to take an
+# approval back. Like `pisa-approval/3`, no line holds outside text; there is no `decision` (an undo is one
+# thing) and no recipients count (the digest covers the recipients)
+UNDO_HEADER = "pisa-undo/1"
+UNDO_KEYS = ("server", "device", "interrupt_id", "digest", "policy", "floor", "nonce", "expires_at")
 FLOORS = ("device", "presence", "biometric")
 INTERRUPT_REASON = "pisa.approval"
 # what a resume can be refused with (CONTRACT-2 §6.1 step 6)
@@ -163,6 +168,31 @@ def canonical(
     return "\n".join([CANONICAL_HEADER, *(_line(k, v) for k, v in zip(CANONICAL_KEYS, values, strict=True))])
 
 
+def canonical_undo(
+    *,
+    server: str,
+    device: str,
+    interrupt_id: str,
+    digest_hex: str,
+    policy: int,
+    floor: str,
+    nonce: str,
+    expires_at: str,
+) -> str:
+    """`pisa-undo/1` (contract 2.10): the exact bytes the phone's key signs to undo an approval. Fixed key
+    order (`UNDO_KEYS`), `\\n` separators, no trailing newline. `interrupt_id` is `undo-<approval_id>`
+    (`undo_interrupt_id_for`), `digest_hex` the approval's `pisa-approval-digest/2`, `policy` the signing
+    policy's version and `floor` the kind of key it asks, as in `pisa-approval/3`."""
+    if not interrupt_id.startswith(UNDO_INTERRUPT_PREFIX) or len(interrupt_id) == len(UNDO_INTERRUPT_PREFIX):
+        raise ValueError("an undo's interrupt is undo-<approval_id>")
+    if len(digest_hex) != 64 or any(c not in "0123456789abcdef" for c in digest_hex):
+        raise ValueError("bad digest")
+    if floor not in FLOORS or int(policy) < 1:
+        raise ValueError("bad policy or floor")
+    values = (server, device, interrupt_id, digest_hex, str(int(policy)), floor, nonce, expires_at)
+    return "\n".join([UNDO_HEADER, *(_line(k, v) for k, v in zip(UNDO_KEYS, values, strict=True))])
+
+
 def parse_canonical(text: str) -> dict[str, str]:
     """What the phone does before it signs: refuse anything that is not exactly this shape."""
     lines = text.split("\n")
@@ -183,6 +213,14 @@ def parse_canonical(text: str) -> dict[str, str]:
 # --- the interrupt --------------------------------------------------------------------------------------
 def interrupt_id_for(approval_id: str) -> str:
     return f"int-{approval_id}"
+
+
+UNDO_INTERRUPT_PREFIX = "undo-"
+
+
+def undo_interrupt_id_for(approval_id: str) -> str:
+    """The interrupt a signed undo names (contract 2.10): `undo-<approval_id>`."""
+    return f"{UNDO_INTERRUPT_PREFIX}{approval_id}"
 
 
 def approval_of_interrupt(interrupt_id: str) -> str | None:

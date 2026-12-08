@@ -77,6 +77,11 @@ class MailMessage:
     # the iCalendar UIDs of the invitations it carries (text/calendar or .ics parts): an event with one of
     # these UIDs arrived by email (`services/foreign.py`)
     invites: tuple[str, ...] = ()
+    # the RFC 5322 threading headers, without angle brackets: the message's own Message-ID, the first id of
+    # In-Reply-To, every id of References. None where the read gave no headers (Gmail MCP's full content).
+    rfc_message_id: str | None = None
+    in_reply_to: str | None = None
+    references: tuple[str, ...] | None = None
     # the text without its quoted history, the quoted history apart, and the cut rules' version
     # (`domain/mail_segments.py`); `body` stays as it was
     new_text: str | None = None
