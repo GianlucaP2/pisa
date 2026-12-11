@@ -90,12 +90,12 @@ def test_no_app_id_is_a_note_not_a_finding(
     assert said("app_id_unset") in out and said("ok") in out
 
 
-def test_the_notes_say_the_two_settings_share_a_team_with_the_maps_key() -> None:
+def test_the_notes_name_the_two_settings_and_no_longer_the_maps_key() -> None:
     for lang in ("en", "it"):
         note = said("app_id_unset", lang)
         assert "PISA_APNS_TEAM_ID" in note and "PISA_APNS_TOPIC" in note
-        assert "Apple Maps" in note and ("pisa app" in note or "app pisa" in note), note
-    assert "same team" in said("app_id_unset") and "stesso team" in said("app_id_unset", "it")
+        assert "Apple Maps" not in note and ("pisa app" in note or "app pisa" in note), note
+    assert "same team" not in said("app_id_unset") and "stesso team" not in said("app_id_unset", "it")
 
 
 def test_every_new_text_is_in_both_languages_and_names_pisa_in_lower_case() -> None:

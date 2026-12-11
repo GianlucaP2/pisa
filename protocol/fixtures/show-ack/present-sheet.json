@@ -1,0 +1,42 @@
+{
+  "note": "what pisa sends: an a2ui-surface activity in the reply's run; present_id is Pisa's own and never on the wire: the ack names the surface",
+  "surfaceId": "sheet:44444444-4444-4444-8444-444444444444",
+  "content": {
+    "a2ui_operations": [
+      {
+        "version": "1.0",
+        "createSurface": {
+          "surfaceId": "sheet:44444444-4444-4444-8444-444444444444",
+          "catalogId": "urn:pisa:a2ui:catalog:core:1",
+          "components": [
+            {
+              "id": "c1",
+              "component": "Text",
+              "text": "Il piano a tappe",
+              "variant": "title"
+            },
+            {
+              "id": "c2",
+              "component": "Text",
+              "text": "Sei fasi, da gennaio a giugno."
+            },
+            {
+              "id": "root",
+              "component": "Column",
+              "children": [
+                "c1",
+                "c2"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "pisa": {
+      "focus": "take",
+      "fallbackText": "Il piano a tappe\nSei fasi, da gennaio a giugno.",
+      "purpose": "vedere il risultato",
+      "lang": "it-IT"
+    }
+  }
+}

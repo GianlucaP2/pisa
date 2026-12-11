@@ -302,7 +302,7 @@ def test_stanotte_is_absent_from_the_default_tools_and_present_after_search_tool
 
     without, with_ = offered(False), offered(True)
     first = [t.name for t in with_ if not t.defer_loading]
-    assert "stanotte" not in first and len(first) == 34  # the first request's 34 tools stay 34
+    assert "stanotte" not in first and len(first) == 40  # the first request's 40 tools stay 40
     assert first == [t.name for t in without if not t.defer_loading]
     deferred = hidden[0]
     assert "stanotte" in {t.name for t in deferred}
@@ -676,7 +676,8 @@ def test_the_first_request_is_byte_identical_with_the_night_voice_s_tables_empty
         )
         db.execute("TRUNCATE messages, conversations, pisa_decisions, notifications, devices CASCADE")
     assert seen[0] == seen[1]  # +0 chars and +0 tools with the night's and this feature's rows
-    assert "stanotte" not in json.loads(seen[0][3]) and len(json.loads(seen[0][3])) == 34
+    # no provider key here: three place and web tools are not there (`UNSET_TOOLS`)
+    assert "stanotte" not in json.loads(seen[0][3]) and len(json.loads(seen[0][3])) == 37
 
 
 def test_the_night_step_is_wired_and_never_reaches_out_on_its_own(client) -> None:  # type: ignore[no-untyped-def]

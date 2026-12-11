@@ -504,7 +504,8 @@ class ProfileService:
         row = await (
             await conn.execute("SELECT name, lat, lon FROM places WHERE id = %s", (place_id,))
         ).fetchone()
-        return (row[0], float(row[1]), float(row[2])) if row and row[1] is not None else None
+        # a Google place keeps no name (D-183): "" here, and the caller names it with the user's words
+        return (row[0] or "", float(row[1]), float(row[2])) if row and row[1] is not None else None
 
     async def _find_home(self, query: str) -> uuid.UUID:
         """The one place the user's words name (a search under the places ledger)."""
@@ -529,6 +530,7 @@ class ProfileService:
             if pid is None or place is None:
                 raise PisaError("not_found", "There is no such place.", "Pick the place again")
             name, lat, lon = place
+            name = name or " ".join((query or "").split())
             home = await home_store.set_owner(conn, lat=lat, lon=lon, name=name, place_id=str(pid))
         _log.info("profile_home_set", source="owner")
         return home.public()
@@ -572,6 +574,7 @@ class ProfileService:
             if found is None:
                 return "Not set: that place has no position. Ask the user to pick it in About you."
             name, lat, lon = found
+            name = name or " ".join(place.split())  # their words, for a place known only from Google
             if tainted:
                 write = {"op": "home", "place_id": str(pid), "name": name}
                 return await self._ask(conn, write, device, lang, asked, TAINTED)
@@ -927,6 +930,7 @@ class ProfileService:
             if found is None:
                 return "Not set: that place is gone. Ask the user to pick it in About you."
             name, lat, lon = found
+            name = name or str(pending.get("name") or "")
             await home_store.set_owner(conn, lat=lat, lon=lon, name=name, place_id=pending["place_id"])
         _log.info("profile_home_set", source="voice", confirmed=True)
         return f"Home set: {name}. Say it back in a few words."

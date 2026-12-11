@@ -404,11 +404,13 @@ class TalkScreen:
         blocks: frozenset[str] | None = None,
         *,
         glyph_matrix: bool = False,
+        contract: str | None = None,
     ) -> None:
         self._link = link
         self.glyph_matrix = glyph_matrix
         self.kinds = kinds
         self.blocks = blocks  # the drawing blocks the phone draws (None: none)
+        self.contract = contract  # the contract its live session negotiated (None: no live session)
         self._lang = lang
         self._shows: dict[str, dict[str, Any]] = {}  # show id → the object shown (still on the screen)
         self._latest: dict[str, str] = {}  # object id → its latest show id
@@ -2497,6 +2499,7 @@ class Opening:
     kinds: frozenset[str] = frozenset(OBJECT_KINDS) - {"sheet", "drawing"}
     glyph_matrix: bool = False  # the phone negotiated core:4 on its live session
     blocks: frozenset[str] | None = None  # the drawing blocks the phone draws (its WebSocket hello's)
+    contract: str | None = None  # the contract its live session negotiated (None: no live session)
     chosen: Callable[[str, str], Awaitable[str | None]] = lambda object_id, option: _no_words()
     # a tap on a drawing's element (its object id, the element id) → the turn's words
     # ("Sul disegno: …"), None when gone
@@ -2741,7 +2744,12 @@ class TalkService:
                 )  # fmt: skip
                 run.timeline.add("gate", decision="on", route=opening.route, model=gated[0].model)
             run.screen = TalkScreen(
-                link, opening.kinds, lang, opening.blocks, glyph_matrix=opening.glyph_matrix
+                link,
+                opening.kinds,
+                lang,
+                opening.blocks,
+                glyph_matrix=opening.glyph_matrix,
+                contract=opening.contract,
             )
             run.first_line = opening.line
             if self._reflex is not None:
@@ -3274,7 +3282,8 @@ class TalkService:
             )
         ).fetchall()
         return Fresh(
-            now=f"{now:%A %d %B %Y, %H:%M}", place=place[0] if place else "", next_item=next_item.strip(),
+            now=f"{now:%A %d %B %Y, %H:%M}", place=(place[0] or "") if place else "",
+            next_item=next_item.strip(),
             weather=weather, approvals=tuple(a for (a,) in asked), plan=plan is not None,
         )  # fmt: skip
 

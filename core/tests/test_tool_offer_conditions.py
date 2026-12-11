@@ -1,8 +1,9 @@
 """Which tools a turn offers is decided by what the turn holds, never by the user's words.
 
 A tool declares `when=` (`pisa.domain.offers`); a family is offered while its service is there; a connector
-or a phone extension that is off takes its tools away. Eleven rules stay on the words, in
-`pisa.brain.routing_words` (the v0.1.8 remainder), under the language ratchet below.
+or a phone extension that is off takes its tools away; the tier loads the rest, and the catalog in the prompt
+names what is left (D-184 §7). No rule stays on the words: `pisa.brain.routing_words` only holds two hint
+lines, under the language ratchet below.
 """
 
 import asyncio
@@ -246,34 +247,36 @@ def test_a_connector_or_an_extension_that_is_off_takes_its_tools_away(
     assert not held & set(got) and {"prepare_call", "money_recent"} <= set(got)
 
 
-# --- the eleven rules that stay on the words ---------------------------------------------
+# --- the eleven rules that were on the words are gone ---------------------------------------
 
-THE_ELEVEN = {
-    "remember_at_place": ("ricordami quando sono da Esselunga di comprare il latte", "remember_at_place"),
-    "close_day": ("chiudiamo", "close_day"),
-    "wish_skill": ("vorrei che tu potessi dirmi la massima di domani", "wish_skill"),
-    "note_hunch": ("stasera di nuovo sushi", "note_hunch"),
-    "tell_the_team": ("segnalalo al team", "tell_the_team"),
-    "show_sheet": ("fammi vedere un grafico delle spese", "show_sheet"),
-    "keep_intention": ("ricordami di chiamare Anna", "keep_intention"),
-    "set_task_country": ("questo si può fare ovunque", "set_task_country"),
-    "remember_instruction": ("la prossima volta dimmelo prima", "remember_instruction"),
-    "forget_instruction": ("dimentica quella delle tabelle", "forget_instruction"),
-    "save_note": ("segnati che il codice del garage è nel cassetto", "save_note"),
+# the words that offered a tool at once until 0.1.17
+WAS_THE_ELEVEN = {
+    "remember_at_place": "ricordami quando sono da Esselunga di comprare il latte",
+    "close_day": "chiudiamo",
+    "wish_skill": "vorrei che tu potessi dirmi la massima di domani",
+    "note_hunch": "stasera di nuovo sushi",
+    "tell_the_team": "segnalalo al team",
+    "show_sheet": "fammi vedere un grafico delle spese",
+    "keep_intention": "ricordami di chiamare Anna",
+    "set_task_country": "questo si può fare ovunque",
+    "remember_instruction": "la prossima volta dimmelo prima",
+    "forget_instruction": "dimentica quella delle tabelle",
+    "save_note": "segnati che il codice del garage è nel cassetto",
 }
 
 
-def test_the_eleven_rules_offer_their_tool_on_their_words() -> None:
-    assert set(routing_words.RULES) == set(THE_ELEVEN) and len(routing_words.RULES) == 11
-    for rule, (words, tool) in THE_ELEVEN.items():
-        assert routing_words.says(rule, words), rule
-        assert tool in routing_words.tools_for(words), rule
-        assert not routing_words.says(rule, "che ore sono?"), rule
-    assert routing_words.tools_for("che ore sono?") == frozenset()
-    # a place named keeps its note a place note
-    assert "keep_intention" not in routing_words.tools_for(
-        "ricordami quando sono da Esselunga di comprare il pane"
+def test_those_words_offer_nothing_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What was said changes nothing in what is loaded: the same tools as for any other sentence (the tier
+    loads `show_places` on every turn; `show_sheet` and the rest are in the catalog)."""
+    plain = offered(Situation(), monkeypatch)
+    for tool, words in WAS_THE_ELEVEN.items():
+        assert offered(Situation(words=words), monkeypatch) == plain, tool
+    assert (
+        plain["show_places"] == "loaded"
+        and plain["show_sheet"] == "search"
+        and plain["close_day"] == "search"
     )
+    assert not hasattr(routing_words, "RULES") and not hasattr(routing_words, "tools_for")
 
 
 def test_the_hint_lines_name_a_tool_the_turn_has() -> None:
@@ -297,28 +300,27 @@ def _ratchet() -> Any:
     return rules
 
 
-# The one allowlist: the v0.1.8 remainder. Eleven rules, and the regexes with words they hold today.
-ROUTING_WORDS_RULES = 11
-ROUTING_WORDS_REGEXES = 6
+# The one allowlist: two hint lines (not offers), and the regexes with words they hold today.
+ROUTING_WORDS_REGEXES = 2
 
 
 def test_no_language_rules() -> None:
     """The routing code reads no word: no regex with letters in the conversation's routing functions, in the
     conditions (`domain/offers.py`) or in the service that reads the state. `routing_words.py` is the one
-    exception, and it holds exactly eleven rules."""
+    exception, and it holds exactly two hint regexes."""
     rules = _ratchet()
     code = [
         CORE / "pisa" / "brain" / "conversation.py",
         CORE / "pisa" / "brain" / "registry.py",
         CORE / "pisa" / "brain" / "tool_search.py",
+        CORE / "pisa" / "brain" / "tool_catalog.py",
         CORE / "pisa" / "domain" / "offers.py",
         CORE / "pisa" / "services" / "offers.py",
     ]
     assert rules.regex_sites(code) == []
-    for module in code[3:]:
+    for module in code[4:]:
         assert "import re" not in module.read_text() and "from re " not in module.read_text()
     allowed = CORE / "pisa" / "brain" / "routing_words.py"
-    assert len(routing_words.RULES) == ROUTING_WORDS_RULES
     assert len(rules.regex_sites([allowed])) == ROUTING_WORDS_REGEXES
     # tool_choice.py is gone (no alias), and the offers' own `offers()` names no rule module of its own
     assert not (CORE / "pisa" / "domain" / "tool_choice.py").exists()

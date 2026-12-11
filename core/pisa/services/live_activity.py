@@ -225,7 +225,9 @@ class LiveActivityService:
                         "SELECT id::text, name, address FROM places WHERE id = ANY(%s::uuid[])", (ids,)
                     )
                 ).fetchall()
-            places = {pid: (address or name).split(",")[0].strip() for pid, name, address in rows}
+            places = {  # a Google place keeps neither (D-183): the item's own words then
+                pid: (address or name).split(",")[0].strip() for pid, name, address in rows if address or name
+            }
         content = rules.content_state(
             overlaid.get("items", []), now, places, lang, day_end.astimezone(self._owner.zone)
         )

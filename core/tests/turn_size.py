@@ -30,7 +30,7 @@ TURNS: list[tuple[str, str | None]] = [
     ("cosa ho oggi?", None),
     ("sposta la palestra a domani", None),
     ("che tempo fa domani?", None),
-    ("trovami un bar qui vicino", "map_search"),
+    ("rispondi a Marco che arrivo alle nove", "draft_reply"),
     ("metti il pacco in alta priorità", "set_task_priority"),
 ]
 

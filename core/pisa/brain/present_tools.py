@@ -30,6 +30,8 @@ from pisa.brain.spoken import TERMINAL, Round, presented
 from pisa.brain.untrusted import current
 from pisa.domain import coverage, decisions, visual
 from pisa.domain import layout as layouts
+from pisa.domain import protocol_versions as versions
+from pisa.domain.places import GOOGLE_ATTRIBUTION, GOOGLE_COORDS_FROM
 from pisa.domain.sheet import (
     CHIPS,
     DRAWING_TYPES,
@@ -57,9 +59,11 @@ from pisa.domain.sheet import (
 )  # fmt: skip
 from pisa.domain.tasks import day_named
 from pisa.domain.tool_output import TEXT
+from pisa.logging import get_logger
 
 Focus = Literal["take", "offer", "quiet"]
 Status = Literal["shown", "queued", "deferred", "unavailable", "unsupported", "sent_unconfirmed"]
+_log = get_logger("pisa.brain.present")
 Section = Literal[
     "briefing", "reminders_quiet", "places_modes", "voice", "companion", "planner", "models", "spend",
     "keys_devices", "connectors", "about_you", "low_priority",
@@ -641,6 +645,30 @@ _ACK_WORDS = {
 }
 
 
+# Why a show was not confirmed, as a closed code (logged, and read by the model beside the status). The
+# words after each code are what the model reads.
+# TODO(A1 wording): drafts, plain
+REASON_WORDS = {
+    "not_on_device_kinds": "this app does not list a {kind} among the objects it shows",
+    "no_device": "no phone is connected to this conversation",
+    "ack_timeout": "the phone did not confirm within the wait; it may still show it",
+    "not_sent": "the message could not be sent (the connection or this reply's run had ended)",
+    "invalid_present": "pisa's own object broke the wire schema",
+    "fallback_not_sent": "the older card could not be sent",
+    "refused_by_device": "the phone refused it ({detail})",
+    "invalid_ack": "the phone's confirmation was malformed ({detail})",
+}
+_CODE = re.compile(r"[a-z0-9_]{1,40}")
+
+
+def refusal_code(base: str, detail: str | None = None) -> str:
+    """`base`, or `base:<detail>` for a device's own reason, kept only when it is a short code of letters,
+    digits and underscores (never free text from the phone)."""
+    if detail is None or not _CODE.fullmatch(detail):
+        return base if detail is None else f"{base}:other"
+    return f"{base}:{detail}"
+
+
 def needs_words(kind: str, words: str) -> bool:
     """In a turn that read outside text, does showing this kind need the user's words asking to see?"""
     return kind in _NEEDS_WORDS and not _SEE.search(words)
@@ -654,10 +682,15 @@ class Ack:
     object_id: str
     kind: str
     surface: str = "none"
+    reason: str = ""  # a closed code (REASON_WORDS) when the object was not confirmed on a screen
 
     def text(self) -> str:
         surface = "glasses' display" if self.surface == "glasses_display" else "phone"
         line = _ACK_WORDS[self.status].format(surface=surface, kind=self.kind)
+        base, _, detail = self.reason.partition(":")
+        why = REASON_WORDS.get(base, "").format(kind=self.kind, detail=detail or "no reason given")
+        if self.reason:
+            line = f"{line} Reason {self.reason}: {why}." if why else f"{line} Reason {self.reason}."
         return f"{line} (object {self.object_id})"
 
 
@@ -665,11 +698,14 @@ class Device(Protocol):
     """The user's device on the socket this turn (the gateway's session)."""
 
     kinds: frozenset[str]  # the object kinds it shows; empty: an app that only knows `card`
+    # the contract minor its client speaks (the negotiated one; None: it named none). Read with getattr: a
+    # device may not carry it. Google's coordinates and the places frame go only from GOOGLE_COORDS_FROM.
     # the drawing blocks it draws; None: none (a
     # drawing goes as a table or a list). Read with getattr: a device may not carry it.
 
-    async def present(self, message: dict[str, Any]) -> tuple[str, str] | None:
-        """Send `present`; the device's (status, surface), or None when no `presented` came in time."""
+    async def present(self, message: dict[str, Any]) -> tuple[str, ...] | None:
+        """Send `present`; the device's (status, surface[, reason code]), or None when no `presented` came in
+        time."""
         ...
 
     async def focus(
@@ -701,6 +737,31 @@ class Shown:
     data: dict[str, Any] | None = None
     outside: bool = False
     closed: bool = False  # the phone closed it (object_event closed): a tap on it answers nothing
+
+
+def without_coords(data: dict[str, Any], points: set[tuple[float, float]]) -> dict[str, Any]:
+    """A sheet without these coordinates (Google's, for a client that may not get them): its rows lose them,
+    its map their pins, and a map left with no pin goes."""
+    if not points:
+        return data
+
+    def theirs(item: dict[str, Any]) -> bool:
+        lat, lon = item.get("lat"), item.get("lon")
+        return lat is not None and lon is not None and (float(lat), float(lon)) in points
+
+    blocks: list[dict[str, Any]] = []
+    for b in data.get("blocks") or []:
+        if b.get("type") == "map":
+            pins = [p for p in b.get("pins") or [] if not theirs(p)]
+            if pins:
+                blocks.append({**b, "pins": pins})
+        elif b.get("type") == "findings":
+            rows = [{k: v for k, v in r.items() if k not in ("lat", "lon")} if theirs(r) else r
+                    for r in b.get("rows") or []]  # fmt: skip
+            blocks.append({**b, "rows": rows})
+        else:
+            blocks.append(b)
+    return {**data, "blocks": blocks}
 
 
 OBJECTS_KEPT = timedelta(hours=24)  # FACT: an object older than a day is gone from the phone's history too
@@ -751,6 +812,9 @@ class Presenter:
     plain: bool = False  # they said "disegna meno": a drawing goes as its table or list, by code
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     showed: list[str] = field(default_factory=list)  # the objects this turn put on a screen
+    # the `present` frames' objects as sent (kind, object_id, revision, ref or data), the latest of each:
+    # kept with the turn's reply so a relaunched app redraws them (migration 0049)
+    frames: list[dict[str, Any]] = field(default_factory=list)
     on_screen: list[str] = field(default_factory=list)  # of those, the ones the phone said it shows now
     # Pisa's stored plan options by their id: {option id: (summary, why)}, None when expired
     stored_options: Callable[[str], Awaitable[dict[str, tuple[str, str]] | None]] | None = None
@@ -797,17 +861,33 @@ class Presenter:
         the caller's own count (a drawing's redraws), else from the clock."""
         now = self.clock()
         prune(self.objects, now)
+        if (
+            kind in ("places", "compare", "sheet")
+            and data is not None
+            and (plain := self._google_list(kind, data)) is not None
+        ):
+            # an older client draws the frame on Apple's map, uncredited: the plain list, as an app without
+            # the places frame gets a note (A1, E1 B2)
+            title, lines = plain
+            kind, object_id = "note", f"note:{uuid.uuid4()}"
+            data, keep = {"title": title, "lines": lines, "kind": "info"}, None
+            note = self.cards.note
+            fallback = (lambda: note(title, lines, "info")) if note is not None else None
         # from the clock (milliseconds), so a restart never shows a revision again
         before = self.objects.get(object_id)
         if revision is None:
             revision = max(int(now.timestamp() * 1000), before.revision + 1 if before is not None else 0)
         present_id = str(uuid.uuid4())
+        sent: dict[str, Any] | None = None
         if self.device is not None and kind in self.device.kinds:
             body: dict[str, Any] = {"object_id": object_id, "kind": kind, "revision": revision}
             if kind == "sheet" and data is not None:  # what this phone draws
                 keep = data if keep is None else keep
                 data = visual.answers_for_phone(data, getattr(self.device, "blocks", None), self.lang)
+                if not self.google_coords():
+                    data = without_coords(data, self._google_points())
             body |= {"ref": ref} if ref is not None else {"data": data}
+            sent = dict(body)
             message: dict[str, Any] = {
                 "present_id": present_id, "reply_to": self.reply_to, "object": body,
                 "purpose": " ".join(purpose.split())[:120], "focus": focus, "lang": self.lang,
@@ -817,14 +897,27 @@ class Presenter:
             if expires_at is not None:
                 message["expires_at"] = expires_at.isoformat()
             answer = await self.device.present(message)
-            ack = _ack(answer, object_id, kind)
+            ack = _ack(answer, object_id, kind, silent="ack_timeout")
         elif (self.device is None or not self.device.kinds) and fallback is not None:
-            ack = Ack("shown" if await fallback() else "unavailable", object_id, kind, "phone")
+            delivered = await fallback()  # the older card: no frame, so nothing kept for the history
+            ack = Ack(
+                "shown" if delivered else "unavailable",
+                object_id,
+                kind,
+                "phone",
+                "" if delivered else "fallback_not_sent",
+            )
         elif self.device is None:
-            ack = Ack("unavailable", object_id, kind)
+            ack = Ack("unavailable", object_id, kind, reason="no_device")
         else:
-            ack = Ack("unsupported", object_id, kind)
+            ack = Ack("unsupported", object_id, kind, reason="not_on_device_kinds")
+        if ack.reason or ack.status in ("unavailable", "unsupported", "sent_unconfirmed"):
+            _log.info(
+                "show_not_confirmed", tool=tool, kind=kind, status=ack.status, code=ack.reason or "none"
+            )
         if ack.status not in ("unavailable", "unsupported"):
+            if sent is not None:
+                self.frames = [f for f in self.frames if f["object_id"] != object_id] + [sent]
             self.objects[object_id] = Shown(
                 kind, revision, self.lang, dict(options or {}), present_id, now, expires_at, link,
                 keep if keep is not None else data if kind == "sheet" else None, bool(current().outside()),
@@ -836,6 +929,68 @@ class Presenter:
         decisions.note("show", tool, said, ref=object_id, rail=rail, outcome=ack.status, key=present_id)
         presented(self.loop, tool, ack.status)
         return ack
+
+    def google_coords(self) -> bool:
+        """This client may get Google's coordinates and the places frame: it speaks contract
+        GOOGLE_COORDS_FROM or later. No device: nothing goes to a client (a turn without a screen)."""
+        if self.device is None:
+            return True
+        contract = getattr(self.device, "contract", None)
+        return contract is not None and versions.negotiated_at_least(contract, GOOGLE_COORDS_FROM)
+
+    def _google_ids(self) -> set[str]:
+        """This turn's places of Google's (its map found them credited GOOGLE_ATTRIBUTION)."""
+        return {pid for pid, f in self.facts().items() if f.get("attribution") == GOOGLE_ATTRIBUTION}
+
+    def _google_points(self) -> set[tuple[float, float]]:
+        google = self._google_ids()
+        return {(float(f["lat"]), float(f["lon"])) for pid, f in self.facts().items()
+                if pid in google and f.get("lat") is not None and f.get("lon") is not None}  # fmt: skip
+
+    def _google_list(self, kind: str, data: dict[str, Any]) -> tuple[str, list[str]] | None:
+        """The frame as a plain list credited GOOGLE_ATTRIBUTION (its title, its lines: each place's name and
+        why, or its cells, as today's card has them), when it shows a Google place to a client that may not
+        get it; None to show the frame. Places, compare rows and a sheet's place rows."""
+        if self.google_coords():
+            return None
+        google, points = self._google_ids(), self._google_points()
+        title = str(data.get("title") or "")[:120]
+        if kind == "places":
+            places = data.get("places") or []
+            if not {str(p.get("place_id")) for p in places} & google:
+                return None
+            lines = [f"{p['name']}: {p['why']}"[:200] for p in places]
+        elif kind == "compare":
+            rows = data.get("rows") or []
+            if not {str(r.get("place_id")) for r in rows} & google:
+                return None
+            lines = [f"{r['name']}: " + " · ".join(str(c.get("value") or "?") for c in r.get("cells") or [])
+                     for r in rows]  # fmt: skip
+        else:
+            rows = [
+                r
+                for b in data.get("blocks") or []
+                if b.get("type") == "findings"
+                for r in b.get("rows") or []
+            ]
+            if not any(self._row_is_google(r, google, points) for r in rows):
+                return None
+            lines = [f"{r['name']}: {r['why']}" if r.get("why") else str(r["name"]) for r in rows]
+        return title, [*(line[:200] for line in lines[: NOTE_LINES - 1]), GOOGLE_ATTRIBUTION]
+
+    @staticmethod
+    def _row_is_google(row: dict[str, Any], google: set[str], points: set[tuple[float, float]]) -> bool:
+        lat, lon = row.get("lat"), row.get("lon")
+        return str(row.get("place_id")) in google or (
+            lat is not None and lon is not None and (float(lat), float(lon)) in points
+        )
+
+    def place_names(self) -> dict[str, str]:
+        """This turn's places by id, with the names its tools found: what `conversation_history.keepable`
+        takes out of the kept frames (Google's names are never stored, D-183)."""
+        names = {p.place_id: p.title for p in self.noted().values() if p.title}
+        names |= {pid: str(f["name"]) for pid, f in self.facts().items() if f.get("name")}
+        return names
 
     def place(self, ref: str) -> tuple[str, str] | None:
         """(place_id, name) of the one place this turn found that `ref` names (its id or its name)."""
@@ -860,14 +1015,17 @@ class ChoiceOption(BaseModel):
     detail: str | None = Field(default=None, description="≤ 80 characters, optional")
 
 
-def _ack(answer: tuple[str, str] | None, object_id: str, kind: str) -> Ack:
-    """The device's answer, or sent_unconfirmed when it didn't come within ACK_WAIT_S."""
+def _ack(answer: tuple[str, ...] | None, object_id: str, kind: str, *, silent: str = "") -> Ack:
+    """The device's answer, or sent_unconfirmed (`silent`: its code) when it didn't come within ACK_WAIT_S.
+    An answer of three carries the code the session names (not sent, a malformed confirmation, the phone's own
+    refusal)."""
     if answer is None:
-        return Ack("sent_unconfirmed", object_id, kind)
-    return Ack(cast(Status, answer[0]), object_id, kind, answer[1])
+        return Ack("sent_unconfirmed", object_id, kind, reason=silent)
+    status, surface = cast(Status, answer[0]), answer[1]
+    return Ack(status, object_id, kind, surface, answer[2] if len(answer) > 2 else "")
 
 
-def _criterion(name: str) -> str | None:
+def compare_criterion(name: str) -> str | None:
     """Which fact of a place a criterion asks for (the user's words too)."""
     low = name.casefold()
     for fact, words in (
@@ -881,7 +1039,7 @@ def _criterion(name: str) -> str | None:
     return None
 
 
-def _cell(fact: str | None, facts: dict[str, Any], origin: str) -> dict[str, str]:
+def compare_cell(fact: str | None, facts: dict[str, Any], origin: str) -> dict[str, str]:
     """One compare cell from this turn's facts about the place; what wasn't checked is unknown."""
     unknown = {"status": "unknown", "value": "", "source": ""}
     if fact == "distance" and origin == "here":
@@ -965,7 +1123,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             )  # fmt: skip
         return done(ack) + (" No plan for that day yet: its agenda is shown." if agenda else "")
 
-    @tool(agent, "read", tier="always", shows=True, output=TEXT)
+    @tool(agent, "read", tier="voice", shows=True, output=TEXT)
     async def show_place(
         place: str, detail: Literal["card", "full"] = "card", focus: Focus = "offer", purpose: str = ""
     ) -> str:
@@ -999,7 +1157,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
 
     # show_places is the research toolset's: registered there, in this place of the order.
 
-    @tool(agent, "read", tier="always", shows=True, output=TEXT)
+    @tool(agent, "read", tier="voice", shows=True, output=TEXT)
     async def compare_places(
         place_ids: list[str],
         criteria: list[str],
@@ -1029,11 +1187,12 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         named = [" ".join(c.split())[:40] for c in criteria if c.strip()][:CRITERIA_MAX]
         outside = bool(current().outside())
         if outside:  # RAIL: after outside text, only criteria Pisa reads from its own facts
-            named = [c for c in named if _criterion(c) is not None]
+            named = [c for c in named if compare_criterion(c) is not None]
         if not named:
             return "Not shown: name at least one criterion."
         rows = [{"place_id": i, "name": str(facts[i].get("name", ""))[:120],
-                 "cells": [_cell(_criterion(c), facts[i], origin) for c in named]} for i in ids]  # fmt: skip
+                 "cells": [compare_cell(compare_criterion(c), facts[i], origin) for c in named]}
+                for i in ids]  # fmt: skip
         fixed = COMPARE_TITLE.get(p.lang, COMPARE_TITLE["en-US"])
         title = (
             fixed if outside else " ".join(purpose.split())[:120] or fixed

@@ -14,16 +14,18 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import SecretStr
 
 from pisa.brain.models.gateway import ModelGateway
+from pisa.connectors import osm
+from pisa.connectors.osm import OsmConfig
 from pisa.db.pool import open_pool
 from pisa.infra.hard_limit import DEFAULT, HardLimits
 from pisa.infra.keys import KeyStore
 from pisa.services.place_assistant import PlaceAssistantData
-from pisa.services.place_providers import PlaceProviderService, set_maps_key
+from pisa.services.place_providers import PlaceProviderService
 from pisa.services.places import PlacesService
 from pisa.services.weather import WeatherService
 from tests.conftest import FAKE_KEY, Clock, FakeModels, dsn, pair
 from tests.owner import owner_at
-from tests.places_fake import FakePlaces
+from tests.places_fake import OSM_HOST, FakePlaces
 from tests.support.fake_secrets import google_api_key
 from tests.test_push import p8
 from tests.weather_fake import fake_meteo
@@ -31,8 +33,29 @@ from tests.weather_fake import fake_meteo
 TZ = "Europe/Rome"
 HERE_MILAN = (45.465, 9.0920)
 MAPS_KEY_ID = "MAPSKEY123"
+OSM_CONFIG = OsmConfig(
+    "photon", f"https://{OSM_HOST}", "https://nominatim.example.test", "https://overpass.example.test"
+)
 GOOGLE_KEY = google_api_key("-test-google-key-0000")  # fake
 TAVILY_KEY = "tvly-test-key-0000"  # fake
+
+
+async def _no_wait(_: float) -> None:
+    return None
+
+
+async def seed_apple_key(conn: psycopg.AsyncConnection[Any], store: KeyStore) -> None:
+    """An Apple Maps key as an older server stored it, whatever setup now says (`set_maps_key` refuses)."""
+    from psycopg.types.json import Jsonb
+
+    await conn.execute(
+        "INSERT INTO server_secrets (name, ciphertext, meta, set_at) VALUES ('maps', %s, %s, now()) "
+        "ON CONFLICT (name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, meta = EXCLUDED.meta",
+        (store.seal(p8()[0]), Jsonb({"key_id": MAPS_KEY_ID})),
+    )
+    await conn.execute(
+        "INSERT INTO place_providers (provider, set_at) VALUES ('apple', now()) ON CONFLICT DO NOTHING"
+    )
 
 
 @dataclass
@@ -56,6 +79,7 @@ async def place_env(
     *,
     keys: tuple[str, ...] = ("apple", "google", "tavily"),
     hard: HardLimits = DEFAULT,
+    osm_on: bool = False,
 ) -> AsyncIterator[PlaceEnv]:
     pool = await open_pool(dsn_, max_size=6)
     await pool.wait()
@@ -70,13 +94,24 @@ async def place_env(
             clock=clock,
             hard_limits=hard,
         )
+        osm.reset()  # OpenStreetMap on: a fresh limiter that never waits, and no cache from another test
+        if osm_on:
+            for base in (OSM_CONFIG.photon_url, OSM_CONFIG.nominatim_url, OSM_CONFIG.overpass_url):
+                osm._LIMITERS[base] = osm.Limiter(sleep=_no_wait)  # pyright: ignore[reportPrivateUsage]
         providers = PlaceProviderService(
-            pool, store, http, team_id="EXAMPLETEAM", owner=owner_at(TZ), clock=clock, hard_limits=hard
+            pool,
+            store,
+            http,
+            team_id="EXAMPLETEAM",
+            owner=owner_at(TZ),
+            clock=clock,
+            hard_limits=hard,
+            osm=OSM_CONFIG if osm_on else None,
         )
         async with pool.connection() as conn:
             await store.set(conn, "openai", FAKE_KEY)
             if "apple" in keys:
-                await set_maps_key(conn, store, MAPS_KEY_ID, p8()[0])
+                await seed_apple_key(conn, store)
         if "google" in keys:
             await providers.set_key("google", GOOGLE_KEY)
         if "tavily" in keys:

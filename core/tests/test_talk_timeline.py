@@ -451,7 +451,10 @@ def test_d_a_voice_turn_offers_the_core_tools(client, db, fake_models, secrets_k
     spoken = model.requests[-1]
     assert spoken["names"] <= tool_search.VOICE_ALWAYS | {"search_tools"}
     assert tool_search.VOICE_ALWAYS < tool_search.ALWAYS
-    assert spoken["tools"] < economy["tools"] * 0.6  # The cards' schemas are found on demand
+    # 0.1.18 (D-184 §7, the catalog): a spoken turn now also loads the place, web and show tools, so it is no
+    # longer under 60 % of a typed turn's tool schemas (about 80 % measured); it stays smaller than a typed
+    # turn.
+    assert spoken["tools"] < economy["tools"] * 0.85
     print(f"\neconomy: instructions {economy['instructions']}, tools {economy['tools']} chars "
           f"({len(economy['names'])}); voice: instructions {spoken['instructions']}, tools {spoken['tools']} "
           f"chars ({len(spoken['names'])})")  # fmt: skip

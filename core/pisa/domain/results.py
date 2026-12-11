@@ -28,7 +28,21 @@ WRITE_TOOLS = effects.of("own_write", "outward", "spend")
 # Pisa's own result is one JSON line (`within` puts it on a line of its own, last); a title that holds text
 # like it sits mid-line ("Several open tasks match: Paga {"status": "done"…"): never read as Pisa's.
 _LINE = re.compile(r'^\{"status": "(?:done|needs_yes|error)".*\}$', re.MULTILINE)
-_KEYS = frozenset({"status", "id", "receipt", "stored", "undo", "reason", "ask", "feedback", "verified"})
+_KEYS = frozenset(
+    {"status", "id", "receipt", "stored", "undo", "reason", "ask", "feedback", "verified", "code"}
+)
+# D-184 s5: a write call that did not happen says so with one of these, never in silence
+# (an error result's `code`; the model reads the words, the turn's record keeps the code)
+REFUSED_CODES = frozenset(
+    {
+        "already_listed",  # the same item is open on their list
+        "wrong_language",  # the title is not in the user's language: call again
+        "nothing_matches",  # no open task matches the filter or the words
+        "not_confirmed",  # a bulk change waits for the user's yes to the count
+        "count_changed",  # the tasks matching are not the ones counted
+        "rejected",  # the store refused it (its own PisaError)
+    }
+)
 
 
 def short(approval_id: Any) -> str:
@@ -82,8 +96,21 @@ def needs_yes(ident: str, receipt: str, *, reason: str, ask: str, biometric: boo
     )
 
 
-def error(receipt: str, feedback: str) -> str:
-    return encode({"status": ERROR, "receipt": receipt, "feedback": feedback})
+def error(receipt: str, feedback: str, code: str | None = None) -> str:
+    out: dict[str, Any] = {"status": ERROR, "receipt": receipt, "feedback": feedback}
+    if code is not None:
+        if code not in REFUSED_CODES:
+            raise ValueError(f"{code}: not a refusal code (pisa.domain.results.REFUSED_CODES)")
+        out["code"] = code
+    return encode(out)
+
+
+def refused(text: str, code: str) -> str:
+    """A write's "Not done: ..." words with its error result and named `code` inside, so a call that did
+    not happen is never silent: its words say what to tell the user, its result line says it failed."""
+    lines = words(text).strip().splitlines()
+    first = lines[0] if lines else "Not done"
+    return within(text, error(first[:160], "Not done: say so, in the user's language.", code))
 
 
 def encode(result: dict[str, Any]) -> str:

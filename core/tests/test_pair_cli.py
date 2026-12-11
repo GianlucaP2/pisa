@@ -334,10 +334,9 @@ def test_setup_explains_the_places_providers(app_settings: Any, db: psycopg.Conn
     assert guide.text("maps.state", lang, phone=phone, osm=osm, apple=off, google=off) in text
     assert guide.text("web.state", lang, tavily=off) in text
     assert guide.text("maps.next", lang) in text and guide.text("web.next", lang) in text
-    for provider in ("apple", "google", "tavily"):
+    for provider in ("google", "tavily"):
         assert guide.text(f"places.{provider}", lang) in text
     assert "https://console.cloud.google.com/apis/credentials" in text and "https://app.tavily.com" in text
-    assert "pisa secrets set-maps --key-id" in text and guide.text("places.apple_cmd", lang) in text
     assert db.execute("SELECT count(*) FROM place_providers").fetchone() == (0,)
 
 

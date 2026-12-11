@@ -51,6 +51,15 @@ class TravelEstimate:
 
 
 @dataclass(frozen=True)
+class Leg:
+    """One leg of a route from Google (Routes API computeRoutes): never the model's numbers."""
+
+    minutes: int  # rounded up: never late
+    distance_m: int | None
+    polyline: str | None  # Google's encoded polyline
+
+
+@dataclass(frozen=True)
 class Review:
     author: str | None
     rating: float | None
@@ -108,6 +117,7 @@ class ProviderPlace:
     description_flag_uri: str | None = None
     # the credit the data's licence asks to be shown with it ("© OpenStreetMap contributors", ODbL), else None
     attribution: str | None = None
+    google_maps_uri: str | None = None  # "Open in Google Maps" (Google's googleMapsUri)
 
 
 class PlaceResults(list[dict[str, Any]]):
@@ -169,4 +179,10 @@ class PlaceDetails(Protocol):
     async def find_id(self, query: str, *, near: Coord | None, lang: str) -> tuple[str, Coord | None] | None:
         """The provider's id and position for a place known by name and position (the caller checks the
         position is the same spot before linking the id)."""
+        ...
+
+    async def find_ids_at(
+        self, query: str, *, center: Coord, radius_m: float, lang: str
+    ) -> list[tuple[str, Coord | None]]:
+        """The ids and positions of the places of a kind inside a small box around a point."""
         ...

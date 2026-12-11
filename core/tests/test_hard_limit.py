@@ -18,12 +18,13 @@ from tests.test_ledger import ask
 from tests.test_research_eval import research
 
 TEXT_SEARCH = "google.text_search_enterprise_atmosphere"  # $40 per 1,000 after 1,000 free a month
+MAP_SEARCH = "google.text_search_pro"  # what map_search asks since 0.1.18: $32 per 1,000 after 5,000 free
 
 
-def place_calls(db: psycopg.Connection, units: int, at: datetime) -> None:
+def place_calls(db: psycopg.Connection, units: int, at: datetime, sku: str = TEXT_SEARCH) -> None:
     db.execute(
         "INSERT INTO place_calls (provider, sku, units, at, ok) VALUES ('google', %s, %s, %s, true)",
-        (TEXT_SEARCH, units, at),
+        (sku, units, at),
     )
 
 
@@ -63,12 +64,27 @@ def test_ai_spend_stops_paid_maps_too(db, secrets_key) -> None:  # type: ignore[
     called."""
     hard = HardLimits(hard_limit.DEFAULT.daily_eur, Decimal(3))
     ai_spent(db, "2.99", datetime(2026, 10, 5, 9, tzinfo=UTC))
-    place_calls(db, 1000, datetime(2026, 10, 5, 9, tzinfo=UTC))  # the month's free searches: the next is paid
+    place_calls(
+        db, 5000, datetime(2026, 10, 5, 9, tzinfo=UTC), MAP_SEARCH
+    )  # the free searches: the next is paid
     turn = research(
         db, secrets_key, "Un bar?", [("map_search", {"query": "bar", "provider": "google"})], "No.", hard=hard
     )
     assert "Pisa's hard spending limit is reached" in turn.result("map_search")
     assert turn.world.routes("google.search") == []
+
+
+def test_each_sku_counts_against_its_own_free_allowance(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    """1,000 searches of the old Atmosphere SKU burn nothing of map_search's Pro SKU: its search is still
+    free, so the hard limit lets it through (a free call passes no limit)."""
+    hard = HardLimits(hard_limit.DEFAULT.daily_eur, Decimal(3))
+    ai_spent(db, "2.99", datetime(2026, 10, 5, 9, tzinfo=UTC))
+    place_calls(db, 1000, datetime(2026, 10, 5, 9, tzinfo=UTC), TEXT_SEARCH)
+    turn = research(
+        db, secrets_key, "Un bar?", [("map_search", {"query": "bar", "provider": "google"})], "No.", hard=hard
+    )
+    assert "Pisa's hard spending limit is reached" not in turn.result("map_search")
+    assert len(turn.world.routes("google.search")) == 1
 
 
 def test_the_daily_limit_holds(db: psycopg.Connection, secrets_key: str) -> None:

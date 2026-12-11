@@ -1,0 +1,319 @@
+{
+ "radius_m": 3000,
+ "cities": {
+  "florence": {
+   "en": "Florence",
+   "it": "Firenze",
+   "lat": 43.771,
+   "lon": 11.256
+  },
+  "rome": {
+   "en": "Rome",
+   "it": "Roma",
+   "lat": 41.903,
+   "lon": 12.496
+  },
+  "milan": {
+   "en": "Milan",
+   "it": "Milano",
+   "lat": 45.464,
+   "lon": 9.19
+  }
+ },
+ "queries": [
+  {
+   "id": "florence-breakfast-en",
+   "city": "florence",
+   "kind": "breakfast",
+   "lang": "en",
+   "text": "breakfast in Florence"
+  },
+  {
+   "id": "florence-lunch-en",
+   "city": "florence",
+   "kind": "lunch",
+   "lang": "en",
+   "text": "lunch in Florence"
+  },
+  {
+   "id": "florence-aperitivo-en",
+   "city": "florence",
+   "kind": "aperitivo",
+   "lang": "en",
+   "text": "aperitivo in Florence"
+  },
+  {
+   "id": "florence-dinner-en",
+   "city": "florence",
+   "kind": "dinner",
+   "lang": "en",
+   "text": "dinner in Florence"
+  },
+  {
+   "id": "florence-bar-en",
+   "city": "florence",
+   "kind": "bar",
+   "lang": "en",
+   "text": "bar in Florence"
+  },
+  {
+   "id": "florence-pharmacy-en",
+   "city": "florence",
+   "kind": "pharmacy",
+   "lang": "en",
+   "text": "pharmacy in Florence"
+  },
+  {
+   "id": "florence-museum-en",
+   "city": "florence",
+   "kind": "museum",
+   "lang": "en",
+   "text": "museum in Florence"
+  },
+  {
+   "id": "rome-breakfast-en",
+   "city": "rome",
+   "kind": "breakfast",
+   "lang": "en",
+   "text": "breakfast in Rome"
+  },
+  {
+   "id": "rome-lunch-en",
+   "city": "rome",
+   "kind": "lunch",
+   "lang": "en",
+   "text": "lunch in Rome"
+  },
+  {
+   "id": "rome-aperitivo-en",
+   "city": "rome",
+   "kind": "aperitivo",
+   "lang": "en",
+   "text": "aperitivo in Rome"
+  },
+  {
+   "id": "rome-dinner-en",
+   "city": "rome",
+   "kind": "dinner",
+   "lang": "en",
+   "text": "dinner in Rome"
+  },
+  {
+   "id": "rome-bar-en",
+   "city": "rome",
+   "kind": "bar",
+   "lang": "en",
+   "text": "bar in Rome"
+  },
+  {
+   "id": "rome-pharmacy-en",
+   "city": "rome",
+   "kind": "pharmacy",
+   "lang": "en",
+   "text": "pharmacy in Rome"
+  },
+  {
+   "id": "rome-museum-en",
+   "city": "rome",
+   "kind": "museum",
+   "lang": "en",
+   "text": "museum in Rome"
+  },
+  {
+   "id": "milan-breakfast-en",
+   "city": "milan",
+   "kind": "breakfast",
+   "lang": "en",
+   "text": "breakfast in Milan"
+  },
+  {
+   "id": "milan-lunch-en",
+   "city": "milan",
+   "kind": "lunch",
+   "lang": "en",
+   "text": "lunch in Milan"
+  },
+  {
+   "id": "milan-aperitivo-en",
+   "city": "milan",
+   "kind": "aperitivo",
+   "lang": "en",
+   "text": "aperitivo in Milan"
+  },
+  {
+   "id": "milan-dinner-en",
+   "city": "milan",
+   "kind": "dinner",
+   "lang": "en",
+   "text": "dinner in Milan"
+  },
+  {
+   "id": "milan-bar-en",
+   "city": "milan",
+   "kind": "bar",
+   "lang": "en",
+   "text": "bar in Milan"
+  },
+  {
+   "id": "milan-pharmacy-en",
+   "city": "milan",
+   "kind": "pharmacy",
+   "lang": "en",
+   "text": "pharmacy in Milan"
+  },
+  {
+   "id": "milan-museum-en",
+   "city": "milan",
+   "kind": "museum",
+   "lang": "en",
+   "text": "museum in Milan"
+  },
+  {
+   "id": "florence-breakfast-it",
+   "city": "florence",
+   "kind": "breakfast",
+   "lang": "it",
+   "text": "colazione a Firenze"
+  },
+  {
+   "id": "florence-lunch-it",
+   "city": "florence",
+   "kind": "lunch",
+   "lang": "it",
+   "text": "pranzo a Firenze"
+  },
+  {
+   "id": "florence-aperitivo-it",
+   "city": "florence",
+   "kind": "aperitivo",
+   "lang": "it",
+   "text": "aperitivo a Firenze"
+  },
+  {
+   "id": "florence-dinner-it",
+   "city": "florence",
+   "kind": "dinner",
+   "lang": "it",
+   "text": "cena a Firenze"
+  },
+  {
+   "id": "florence-bar-it",
+   "city": "florence",
+   "kind": "bar",
+   "lang": "it",
+   "text": "bar a Firenze"
+  },
+  {
+   "id": "florence-pharmacy-it",
+   "city": "florence",
+   "kind": "pharmacy",
+   "lang": "it",
+   "text": "farmacia a Firenze"
+  },
+  {
+   "id": "florence-museum-it",
+   "city": "florence",
+   "kind": "museum",
+   "lang": "it",
+   "text": "museo a Firenze"
+  },
+  {
+   "id": "rome-breakfast-it",
+   "city": "rome",
+   "kind": "breakfast",
+   "lang": "it",
+   "text": "colazione a Roma"
+  },
+  {
+   "id": "rome-lunch-it",
+   "city": "rome",
+   "kind": "lunch",
+   "lang": "it",
+   "text": "pranzo a Roma"
+  },
+  {
+   "id": "rome-aperitivo-it",
+   "city": "rome",
+   "kind": "aperitivo",
+   "lang": "it",
+   "text": "aperitivo a Roma"
+  },
+  {
+   "id": "rome-dinner-it",
+   "city": "rome",
+   "kind": "dinner",
+   "lang": "it",
+   "text": "cena a Roma"
+  },
+  {
+   "id": "rome-bar-it",
+   "city": "rome",
+   "kind": "bar",
+   "lang": "it",
+   "text": "bar a Roma"
+  },
+  {
+   "id": "rome-pharmacy-it",
+   "city": "rome",
+   "kind": "pharmacy",
+   "lang": "it",
+   "text": "farmacia a Roma"
+  },
+  {
+   "id": "rome-museum-it",
+   "city": "rome",
+   "kind": "museum",
+   "lang": "it",
+   "text": "museo a Roma"
+  },
+  {
+   "id": "milan-breakfast-it",
+   "city": "milan",
+   "kind": "breakfast",
+   "lang": "it",
+   "text": "colazione a Milano"
+  },
+  {
+   "id": "milan-lunch-it",
+   "city": "milan",
+   "kind": "lunch",
+   "lang": "it",
+   "text": "pranzo a Milano"
+  },
+  {
+   "id": "milan-aperitivo-it",
+   "city": "milan",
+   "kind": "aperitivo",
+   "lang": "it",
+   "text": "aperitivo a Milano"
+  },
+  {
+   "id": "milan-dinner-it",
+   "city": "milan",
+   "kind": "dinner",
+   "lang": "it",
+   "text": "cena a Milano"
+  },
+  {
+   "id": "milan-bar-it",
+   "city": "milan",
+   "kind": "bar",
+   "lang": "it",
+   "text": "bar a Milano"
+  },
+  {
+   "id": "milan-pharmacy-it",
+   "city": "milan",
+   "kind": "pharmacy",
+   "lang": "it",
+   "text": "farmacia a Milano"
+  },
+  {
+   "id": "milan-museum-it",
+   "city": "milan",
+   "kind": "museum",
+   "lang": "it",
+   "text": "museo a Milano"
+  }
+ ]
+}

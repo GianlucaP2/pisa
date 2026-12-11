@@ -96,7 +96,7 @@ def add_ritual_tools(
             lat,
             lon,
             radius_m=radius,
-            place_name=name,
+            place_name=place,  # as they named it: their words, never a map's name (D-183)
             place_id=place_id,
             turn_id=turn.turn_id or None,
             device_id=turn.device,

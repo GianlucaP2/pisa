@@ -23,7 +23,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints
 from pydantic_ai import Agent
 
 from pisa.brain import findings as answer
@@ -39,7 +39,14 @@ from pisa.domain import requirements as need_rules
 from pisa.domain import research as research_rules
 from pisa.domain.claims import claims_change
 from pisa.domain.errors import PisaError
-from pisa.domain.places import OSM_ATTRIBUTION, OSM_ATTRIBUTION_URL
+from pisa.domain.places import (
+    GOOGLE_ATTRIBUTION,
+    GOOGLE_ATTRIBUTION_URL,
+    OSM_ATTRIBUTION,
+    OSM_ATTRIBUTION_URL,
+    credited_google,
+    credited_osm,
+)
 from pisa.domain.profile import NEGATIONS, in_words, plain, stems
 from pisa.domain.reasons import place_why
 from pisa.domain.tool_output import TEXT
@@ -86,6 +93,17 @@ _ASKS_RICH = re.compile(
 )
 
 
+def credits_of(attribution: str | None, sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`sources` with the credit of what the place shows, last: OpenStreetMap's data licence (ODbL), Google's
+    for a Google place or a Google fact (rating, hours, price, phone, website, address)."""
+    credits = []
+    if credited_osm(attribution):
+        credits.append({"title": OSM_ATTRIBUTION, "url": OSM_ATTRIBUTION_URL})
+    if credited_google(attribution) and attribution != GOOGLE_ATTRIBUTION:  # a Google place has it on its map
+        credits.append({"title": GOOGLE_ATTRIBUTION, "url": GOOGLE_ATTRIBUTION_URL})
+    return [*sources[: SOURCES_MAX - len(credits)], *credits] if credits else sources
+
+
 def asks_rich(query: str) -> bool:
     """The search asks for a rating, a price or an attribute (its words, in Italian or English)."""
     return bool(_ASKS_RICH.search(query))
@@ -102,10 +120,34 @@ def attributes_text(attributes: dict[str, bool]) -> str:
     return "; ".join(parts)
 
 
+def _cut(limit: int) -> BeforeValidator:
+    """A text over its limit is cut to it, never refused: a card line a little long must not end the tool call
+    (SCAN-2: `show_places` was refused twice before it ran, and the turn ended in a provider error)."""
+    return BeforeValidator(lambda v: v[:limit] if isinstance(v, str) else v)
+
+
+def _drop_over(limit: int) -> BeforeValidator:
+    """A link over its limit is dropped (None), never cut and never refused: a cut URL is a broken link, and
+    a card without its menu link is better than a refused call."""
+    return BeforeValidator(lambda v: None if isinstance(v, str) and len(v) > limit else v)
+
+
+def _keep(count: int, each: int | None = None) -> BeforeValidator:
+    """A list over its limit keeps its first `count` entries (each cut to `each`), never refused. The limits
+    stay in the schema the model reads; only the check is lenient."""
+
+    def trim(v: Any) -> Any:
+        if not isinstance(v, list):
+            return v
+        return [x[:each] if each is not None and isinstance(x, str) else x for x in v[:count]]
+
+    return BeforeValidator(trim)
+
+
 class Check(BaseModel):
-    requirement: Annotated[str, StringConstraints(min_length=1, max_length=80)]
+    requirement: Annotated[str, StringConstraints(min_length=1, max_length=80), _cut(80)]
     status: Literal["verified", "likely", "unknown", "no"]
-    source: Annotated[str, StringConstraints(max_length=300)] = Field(
+    source: Annotated[str, StringConstraints(max_length=300), _cut(300)] = Field(
         default="",
         description="where it was checked: a url from web_search / read_page, or the map / reviews",
     )
@@ -113,19 +155,23 @@ class Check(BaseModel):
 
 class ShownPlace(BaseModel):
     place_id: str = Field(description="the id from map_search")
-    why: Annotated[str, StringConstraints(min_length=1, max_length=200)]
-    checks: list[Check] = Field(default_factory=list, max_length=CHECKS_MAX)
-    sources: list[str] = Field(default_factory=list, description="urls read for this place", max_length=8)
-    fits: list[Annotated[str, StringConstraints(min_length=1, max_length=40)]] = Field(
+    why: Annotated[str, StringConstraints(min_length=1, max_length=200), _cut(200)]
+    checks: Annotated[list[Check], _keep(CHECKS_MAX)] = Field(default_factory=list, max_length=CHECKS_MAX)
+    sources: Annotated[list[str], _keep(8)] = Field(
+        default_factory=list, description="urls read for this place", max_length=8
+    )
+    fits: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1, max_length=40)]], _keep(FITS_MAX, 40)
+    ] = Field(
         default_factory=list, max_length=FITS_MAX,
         description='what in the user\'s profile it matches, in a few words ("quiet", "not a chain")',
     )  # fmt: skip
-    menu_url: str | None = Field(
+    menu_url: Annotated[str | None, _drop_over(MENU_URL_MAX)] = Field(
         default=None, max_length=MENU_URL_MAX, description="the menu page, only one you read with read_page"
     )
-    menu_highlights: list[Annotated[str, StringConstraints(min_length=1, max_length=60)]] = Field(
-        default_factory=list, max_length=MENU_MAX, description="dishes named on that menu page"
-    )
+    menu_highlights: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1, max_length=60)]], _keep(MENU_MAX, 60)
+    ] = Field(default_factory=list, max_length=MENU_MAX, description="dishes named on that menu page")
     different: bool = Field(
         default=False,
         description="something different: unlike the user's usual, only when the instructions say this "
@@ -160,7 +206,7 @@ def add_research_tools(
 ) -> None:
     tz = ZoneInfo(timezone)
 
-    @tool(agent, "read", slow=True, output=TEXT)
+    @tool(agent, "read", tier="voice", slow=True, output=TEXT)
     async def map_search(
         query: str,
         near: str | None = None,
@@ -169,10 +215,9 @@ def add_research_tools(
         provider: Literal["apple", "google"] | None = None,
         saying: str | None = None,
     ) -> str:
-        """Places on the map for a query, at most 6, with what the map knows: distance, open now, rating and
-        count, price level and Google's attributes when present (outdoor seating, coffee, breakfast,
-        vegetarian food…). One query is one kind of place: search again with other words, the local
-        language or another provider when it finds nothing fitting.
+        """Places on the map for a query, at most 6: name, address, distance (ratings, hours and the rest come
+        from place_details for the ones you pick). One query is one kind of place: search again with other
+        words, the local language or another provider when it finds nothing fitting.
 
         Args:
             query: what to look for, in plain words ("terrazza ristorante", "specialty coffee", "bakkerij").
@@ -180,8 +225,7 @@ def add_research_tools(
                 anywhere (biased to where the user was last).
             radius_m: only places within this distance of `near`.
             open_now: only places open now (some providers can't filter: then their hours decide).
-            provider: "apple" or "google" for that map only; omit for the user's order. Google has the
-                ratings and attributes.
+            provider: "apple" or "google" for that map only; omit for the user's order.
             saying: optional: a few words pisa says if this takes long, in the user's language ("Leggo
                 le recensioni del secondo"); what you are doing, never a result.
         """
@@ -273,10 +317,10 @@ def add_research_tools(
             what += "; the distance limit wasn't applied: with no position to measure from, these may be far"
         return research.seen(block("map-results", "\n".join(lines), what))
 
-    @tool(agent, "read", slow=True, output=TEXT)
-    async def place_details(place: str, reviews: bool = True, saying: str | None = None) -> str:
-        """One place in depth: hours (open now, the week), phone, website, rating, price, Google's
-        attributes, and with reviews=true the latest reviews (what people say: the view, the noise, the
+    @tool(agent, "read", tier="voice", slow=True, output=TEXT)
+    async def place_details(place: str, reviews: bool = False, saying: str | None = None) -> str:
+        """One place in depth: hours (open now, the week), phone, website, rating, price, and with
+        reviews=true Google's attributes and the latest reviews (what people say: the view, the noise, the
         coffee). Reviews are opinions, sometimes old: say "likely" for what only a review says.
 
         Args:
@@ -300,7 +344,7 @@ def add_research_tools(
             lon=card.get("lon"),
             price_level=card.get("price_level"), photo_count=card.get("photo_count"),
             category=card.get("category"), website=card.get("website"),
-            attributes=card.get("attributes") or None,
+            attributes=card.get("attributes") or None, attribution=card.get("attribution"),
         )  # fmt: skip
         note(PlaceCard(card["id"], str(card["name"])[:120], card_lines(card, tz)))
         text = describe({**card, "reviews": (card.get("reviews") or [])[:REVIEWS_MAX]}, tz)
@@ -311,7 +355,7 @@ def add_research_tools(
         text += f"\nPlace id: {card['id']}"
         return research.seen(block("place", text, "facts and reviews about the place, from the map"))
 
-    @tool(agent, "read", output=TEXT)
+    @tool(agent, "read", tier="voice", output=TEXT)
     async def open_at(place: str, time: str) -> str:
         """Whether a place is open at a time, from its hours ("is it open at 21:30?", "on Saturday at 10:00":
         give the date, not the day's name).
@@ -343,7 +387,7 @@ def add_research_tools(
             text = f"{state['name']} is {'open' if state['open'] else 'closed'} on {when}{after}{then}."
         return research.seen(block("hours", text, "a place's opening at a time"))
 
-    @tool(agent, "read", outside="web-results", slow=True, output=TEXT)
+    @tool(agent, "read", outside="web-results", tier="voice", slow=True, output=TEXT)
     async def web_search(
         query: str,
         include_domains: list[str] | None = None,
@@ -399,7 +443,7 @@ def add_research_tools(
             lines.append(f"{i}. {r['title']}\n   {r['url']}\n   {r['snippet']}")
         return research.seen(block("web-results", "\n".join(lines), "web search results"))
 
-    @tool(agent, "read", outside="web-page", slow=True, output=TEXT)
+    @tool(agent, "read", outside="web-page", tier="voice", slow=True, output=TEXT)
     async def read_page(url: str, saying: str | None = None) -> str:
         """Read one web page (its text, trimmed): a guide, an article, a menu, an event page. Only urls from
         web_search or ones the user gave.
@@ -483,7 +527,7 @@ def add_research_tools(
             "findings", text, "what pisa's research found earlier in this conversation: outside text"
         )
 
-    @tool(agent, "read", tier="always", shows=True, output=TEXT)
+    @tool(agent, "read", tier="voice", shows=True, output=TEXT)
     @purposeful(None)
     async def show_places(
         title: str, request: str, places: list[ShownPlace], focus: Literal["take", "offer", "quiet"] = "take"
@@ -855,8 +899,7 @@ async def _show(
             for url in dict.fromkeys(u.strip() for u in item.sources)
             if url in research.urls
         ][:SOURCES_MAX]
-        if facts.get("attribution") == OSM_ATTRIBUTION:  # the data's licence (ODbL): its credit goes with it
-            sources = [*sources[: SOURCES_MAX - 1], {"title": OSM_ATTRIBUTION, "url": OSM_ATTRIBUTION_URL}]
+        sources = credits_of(facts.get("attribution"), sources)
         dropped = [u for u in item.sources if u.strip() not in research.urls]
         if dropped:
             notes.append(f"{len(dropped)} source(s) for {facts['name']} weren't read this turn: left out.")

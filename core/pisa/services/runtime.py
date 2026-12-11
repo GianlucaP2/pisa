@@ -342,6 +342,9 @@ class Runtime:
             # the free fallbacks: OpenStreetMap (PISA_OSM_ENABLED), OpenRouteService with the user's own key
             osm=OsmConfig.from_settings(settings) if settings.osm_enabled else None,
             ors_url=settings.openrouteservice_url,
+            google_server_key=settings.google_maps_server_key.get_secret_value()
+            if settings.google_maps_server_key
+            else None,
         )
         # Pisa's own identity (never the user's phone keys), its signed reads, UCP carts; published, Pisa
         # reads pages itself, signed (Tavily the fallback)
@@ -438,7 +441,7 @@ class Runtime:
             ),
         )  # fmt: skip
         dossier = cast(DossierService, voice1.dossier)
-        place_notes = PlaceNotesService(pool, owner=owner, clock=clock)
+        place_notes = PlaceNotesService(pool, owner=owner, clock=clock, coords=places.coords)
         # never drop an intention. Its cues ride the reminders (a task), the place notes (the
         # phone's regions) and attend (an event, a "still waiting?"); its tools found by search_tools, never
         # a line of any turn's prompt. One morning, the loops' nudges wait for the dossier.
@@ -566,7 +569,9 @@ class Runtime:
         # Pisa's memory of their days; the night's steps (its stop, its budget), `recall` deferred
         from pisa.brain.episodes import gateway_digest
 
-        episodes = EpisodeService(pool, owner=owner, clock=clock, digest=gateway_digest(gateway))
+        episodes = EpisodeService(
+            pool, owner=owner, clock=clock, digest=gateway_digest(gateway), places=places
+        )
         # the night learns their tastes and habits from what they said (its €0.05, the night's
         # budget), candidates under
         from pisa.brain.memory import gateway_estimate, gateway_extract

@@ -215,7 +215,7 @@ def add_place_tools(
                 research.note_travel(result["place_id"], result["minutes"])
         return seen(block("travel", text, "the travel time"))
 
-    @tool(agent, "read", slow=True, output=TEXT)
+    @tool(agent, "read", tier="voice", slow=True, output=TEXT)
     async def walk_times(
         places: list[str], mode: Literal["walk", "drive", "transit", "bike"] = "walk"
     ) -> str:

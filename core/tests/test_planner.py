@@ -121,6 +121,7 @@ def squeezed_day(db: psycopg.Connection) -> dict[str, str]:
 
 
 def test_the_squeezed_hour_with_real_places(db, secrets_key, squeezed_day) -> None:  # type: ignore[no-untyped-def]
+    """Routes default to Google since 0.1.18 (places run on Google): the legs are Google's."""
     set_settings(db, {"places": {"default_mode": "walk"}, "planner": {"buffer_min": 5}})
     at_location(db, OFFICE, rome(2026, 10, 20, 8, 59))
     plan = run(db, secrets_key, rome(2026, 10, 20, 9, 0), lambda p, env: p.plan())
@@ -129,7 +130,7 @@ def test_the_squeezed_hour_with_real_places(db, secrets_key, squeezed_day) -> No
         "lon": OFFICE[1],
         "label": "here",
     }
-    assert plan["unplanned"] == [] and plan["sources"] == {"routes": "apple", "skipped": []}
+    assert plan["unplanned"] == [] and plan["sources"] == {"routes": "google", "skipped": []}
     assert_ordered_and_apart(plan)
     tasks = [i for i in plan["items"] if i["kind"] == "task"]
     assert [t["title"] for t in tasks] in (
@@ -142,7 +143,7 @@ def test_the_squeezed_hour_with_real_places(db, secrets_key, squeezed_day) -> No
     post = next(t for t in tasks if t["title"] == "Spedire il pacco")
     assert post["why"].startswith("Scade oggi; Poste Italiane chiude alle 13:35")
     travel = [i for i in plan["items"] if i["kind"] == "travel"]
-    assert len(travel) == 3 and all(t["mode"] == "walk" and t["provider"] == "apple" for t in travel)
+    assert len(travel) == 3 and all(t["mode"] == "walk" and t["provider"] == "google" for t in travel)
     first = travel[0]
     assert first["leave_at"] == first["start"] and first["title"] == f"{first['minutes']} min on foot"
     assert first["to_place_id"] in (squeezed_day["poste"], squeezed_day["shop"])
@@ -228,19 +229,20 @@ def test_without_a_route_provider_times_are_estimated(db, secrets_key, squeezed_
 
 def test_travel_cells_are_reused_for_the_day(db, secrets_key, squeezed_day) -> None:  # type: ignore[no-untyped-def]
     """M6: cells between places serve the whole day; the row from where the user is serves an hour around
-    its departure, from about the same place (~100 m)."""
+    its departure, from about the same place (~100 m). Routes are Google's by default since 0.1.18: each
+    row is one Route Matrix call."""
     at_location(db, OFFICE, rome(2026, 10, 20, 8, 59))
     fake = FakePlaces()
     run(db, secrets_key, rome(2026, 10, 20, 9, 0), lambda p, env: p.plan(), fake=fake)
-    assert len(fake.routes("apple.etas")) == 4  # one row from here, one from each place
+    assert len(fake.routes("google.matrix")) == 4  # one row from here, one from each place
     fake = FakePlaces()
     run(db, secrets_key, rome(2026, 10, 20, 9, 14), lambda p, env: p.plan(), fake=fake)
     at_location(db, (OFFICE[0] + 0.0002, OFFICE[1]), rome(2026, 10, 20, 9, 50))  # 22 m: GPS jitter
     run(db, secrets_key, rome(2026, 10, 20, 9, 55), lambda p, env: p.plan(), fake=fake)
-    assert fake.routes("apple.etas") == []  # all from the cache
+    assert fake.routes("google.matrix") == []  # all from the cache
     at_location(db, OFFICE, rome(2026, 10, 20, 10, 15))
     run(db, secrets_key, rome(2026, 10, 20, 10, 16), lambda p, env: p.plan(), fake=fake)
-    assert len(fake.routes("apple.etas")) == 1  # over an hour later: the origin row only
+    assert len(fake.routes("google.matrix")) == 1  # over an hour later: the origin row only
 
 
 # --- re-plan triggers -------------------------------------------------------------------------------------

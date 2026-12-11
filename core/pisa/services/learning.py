@@ -631,7 +631,8 @@ class LearningService:
         return {pid: (name, category) for pid, name, category in rows}
 
     async def _names(self, conn: AsyncConnection, subjects: set[str]) -> dict[str, str]:
-        return {pid: name for pid, (name, _) in (await self._places(conn, subjects)).items()}
+        # a Google place keeps no name (D-183): its claim says "a place"
+        return {pid: name for pid, (name, _) in (await self._places(conn, subjects)).items() if name}
 
     # --- travelling -----------------------------------------------------------------------------------------
 

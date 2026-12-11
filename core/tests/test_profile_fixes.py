@@ -12,7 +12,6 @@ from typing import Any
 
 import psycopg
 import pytest
-from pydantic import ValidationError
 
 from pisa.brain.research_tools import ShownPlace
 from pisa.domain import profile as rules
@@ -247,15 +246,15 @@ def test_the_apps_first_talk_resumes_one_in_progress(client, db, secrets_key, au
     assert "Now: section 4 (places you love" in nxt.instructions  # not started over
 
 
-# --- M4: a photo from the search's photo names --------------------------------------------------------------
+# --- M4: a photo is asked of Google when it is wanted -------------------------------------------------------
 
 
-def test_a_photo_after_a_search_needs_no_details_call(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+def test_a_photo_asks_google_for_its_name_then_its_url(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     world = ResearchWorld()
 
     async def go() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         async with place_env(dsn(db), secrets_key, world, Clock(RomeNow)) as env:
-            found = await env.places.search("osteria naviglio", near=None, rich=True, provider="google")
+            found = await env.places.search("osteria naviglio", near=None, provider="google")
             place = uuid.UUID(found[0]["id"])
             first = await env.places.photo(place, 0, 500)
             again = await env.places.photo(place, 0, 700)  # snaps to the same width: not paid twice
@@ -263,30 +262,29 @@ def test_a_photo_after_a_search_needs_no_details_call(db, secrets_key) -> None: 
             return first, again, small
 
     first, again, small = asyncio.run(go())
-    assert world.routes("google.details") == []  # the search's photo names, no details call
     assert first["url"].endswith("=w800") and again["url"] == first["url"] and small["url"].endswith("=w400")
+    # a photo's name is asked of Google (photos only) for each URL it fetches, and dropped
+    assert world.routes("google.details") == ["google.details", "google.details"]
     assert world.routes("google.media") == ["google.media", "google.media"]
 
 
-def test_a_place_without_photos_isnt_asked_for_details_on_every_request(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+def test_a_photo_a_place_hasnt_is_not_found(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     world = ResearchWorld()
 
     async def go() -> list[int]:
         async with place_env(dsn(db), secrets_key, world, Clock(RomeNow)) as env:
-            found = await env.places.search("bistrot", near=None, provider="google")  # no photo names
+            found = await env.places.search("bistrot", near=None, provider="google")  # no photos
             place = uuid.UUID(found[0]["id"])
-            world.fail["google.details"] = (500, {"error": {"code": 500, "message": "boom"}})
-            world.always.add("google.details")
             codes = []
-            for _ in range(3):
+            for _ in range(2):
                 try:
                     await env.places.photo(place, 0, 800)
                 except Exception as err:
                     codes.append(getattr(err, "code", "?"))
             return codes
 
-    assert asyncio.run(go()) == ["not_found"] * 3
-    assert len(world.routes("google.details")) == 1
+    assert asyncio.run(go()) == ["not_found"] * 2
+    assert world.routes("google.media") == []  # the app asks only for the photos the sheet counted
 
 
 # --- M5: a menu's dishes come from the page Pisa read
@@ -305,6 +303,7 @@ def test_menu_dishes_not_on_the_page_are_left_out(db, secrets_key) -> None:  # t
         "Un'osteria?",
         [
             ("map_search", {"query": "osteria naviglio", "provider": "google"}),
+            ("place_details", lambda r: {"place": osteria(r)}),
             ("web_search", {"query": "menu osteria ponte"}),
             ("read_page", {"url": menu}),
             (
@@ -507,8 +506,14 @@ def test_fits_skip_generic_words_and_name_a_dislike_only_negated(db, secrets_key
 
 
 def test_a_menu_url_is_at_most_2000_characters() -> None:
-    with pytest.raises(ValidationError):
-        ShownPlace(place_id="x", why="y", menu_url="https://example.it/" + "m" * 2000)
+    """An over-long menu URL is dropped (None), and the card is kept. It is neither cut (a cut URL is a broken
+    link) nor refused (a long link must not end the whole show_places call)."""
+    card = ShownPlace(place_id="x", why="y", menu_url="https://example.it/" + "m" * 2000)
+    assert card.menu_url is None and card.place_id == "x" and card.why == "y"
+    assert (
+        ShownPlace(place_id="x", why="y", menu_url="https://example.it/menu").menu_url
+        == "https://example.it/menu"
+    )
 
 
 def test_the_outcome_log_is_kept_once_per_card_place_and_action(db, secrets_key) -> None:  # type: ignore[no-untyped-def]

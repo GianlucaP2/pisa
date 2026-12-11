@@ -9,7 +9,7 @@ places (the phone's maps, OpenStreetMap, Apple Maps, Google Maps), Web research 
 connected from the app) and Notifications (on the phone itself with no key by default, relay, direct or none,
 and what the server needs for each), each ending with what is set and what is next; and pairing (`pisa pair`).
 Every answer has a flag, so a script can run it with `--yes` and no prompt; what a flag does not give is then
-kept as it is (`--places google|apple` answers Maps & places, `--places tavily` Web research)."""
+kept as it is (`--places google` answers Maps & places, `--places tavily` Web research)."""
 
 import argparse
 import asyncio
@@ -435,7 +435,7 @@ _PUSH_WORDS = {
 }  # fmt: skip
 
 
-# the providers a key can be typed in for here (Apple Maps' is a .p8 file: `pisa secrets set-maps`)
+# the providers a key can be typed in for here
 TYPED_PLACE_KEYS = ("google", "tavily")
 
 
@@ -449,6 +449,9 @@ async def _place_service(settings: Settings, pool: Any, http: Any) -> Any:
         pool, KeyStore(settings.secrets_key), http, team_id=settings.apns_team_id,
         owner=provide(settings, lambda: datetime.now(UTC)), hard_limits=hard_limit.limits(settings),
         disabled=settings.review_mode,
+        google_server_key=(
+            settings.google_maps_server_key.get_secret_value() if settings.google_maps_server_key else None
+        ),
     )  # fmt: skip
 
 
@@ -502,24 +505,25 @@ async def step_maps(
     async with httpx.AsyncClient() as http:  # never used: statuses and set_key call no provider
         service = await _place_service(settings, pool, http)
         ready = {s["id"]: bool(s["configured"]) for s in await service.statuses()}
-        phone = settings.phone_maps_enabled and not service.disabled
         state = {True: guide.text("push.on", lang), False: guide.text("push.off", lang)}
-        on = {p: state[ready.get(p, False)] for p in ("osm", "apple", "google")}
-        prompt.say(guide.text("maps.state", lang, phone=state[phone], **on))
-        for provider in ("apple", "google"):
-            prompt.say(f"  {guide.text(f'places.{provider}', lang)}")
+        on = {p: state[ready.get(p, False)] for p in ("osm", "google")}
+        prompt.say(guide.text("maps.state", lang, **on))
+        if (
+            settings.osm_enabled and not service.disabled
+        ):  # the position OpenStreetMap is sent, said whenever it is on
+            prompt.say(guide.doctor_text("osm_position_sent", lang))
+        prompt.say(f"  {guide.text('places.google', lang)}")
         given = args.places if args.places in ("google", "apple", "skip") else None
         choice = prompt.ask(guide.text("maps.ask", lang), given, "skip").strip().lower()
         if choice == "apple":
-            prompt.say(guide.text("places.apple_cmd", lang))
+            prompt.say(guide.doctor_text("apple_stopped_setup", lang))  # Apple Maps is stopped (0.1.18)
         elif choice == "google":
             if await _store_place_key(prompt, args, settings, service, "google", lang):
                 ready["google"] = True
         else:
             prompt.say(guide.text("skipped", lang))
         if not await _paid_next(prompt, service, ready, ("google",), lang):
-            keyed = ready.get("apple") or ready.get("google")
-            prompt.say(guide.text("next.none" if keyed else "maps.next", lang))
+            prompt.say(guide.text("next.none" if ready.get("google") else "maps.next", lang))
 
 
 async def step_web(
@@ -706,8 +710,7 @@ def add_setup_parser(sub: Any, func: Callable[[argparse.Namespace], int]) -> Non
     )  # fmt: skip
     setup.add_argument(
         "--places", choices=("google", "tavily", "apple", "skip"),
-        help="a key to store: google (Maps & places) or tavily (Web research); apple: `pisa secrets "
-        "set-maps`",
+        help="a key to store: google (Maps & places) or tavily (Web research); apple is refused (stopped)",
     )  # fmt: skip
     setup.add_argument("--places-key-stdin", action="store_true", help="places: read the key from stdin")
     setup.add_argument("--pair", metavar="NAME", help="pair a device with this name at the end")

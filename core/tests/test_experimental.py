@@ -653,7 +653,10 @@ def test_with_reminders_off_a_reminder_said_after_keep_intention_wrote_is_still_
         "world": {}, "turns": [{"owner": words}], "script": [script], "expect": {},
     }  # fmt: skip
     turn = _play(client, db, fake_models, secrets_key, clock, http_handler, scenario).turns[-1]
-    assert [name for name, _ in turn.calls] == ["keep_intention", *(["finish"] if by_finish else [])]
+    # keep_intention is found first (nothing offers it for their words): the search, then the write
+    assert [name for name, _ in turn.calls] == [
+        "search_tools", "keep_intention", *(["finish"] if by_finish else [])
+    ]  # fmt: skip
     assert db.execute("SELECT count(*) FROM intentions").fetchone() == (1,)  # kept, on their list
     assert "NO-LINE" not in turn.reply, turn.reply
     for promise in ("ricorder", "ti ricordo", "remind you"):

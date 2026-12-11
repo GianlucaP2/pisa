@@ -74,7 +74,8 @@ def test_a_card_v2_cites_the_owners_taste_and_a_menu_it_read(db, secrets_key) ->
     # The fits name the user's claims; "vista mare" is in no claim: left out (never invented).
     assert place["fits"] == ["tranquillo", "non una catena"]
     assert "`fits` name only what is in the user's profile" in turn.result("show_places")
-    assert (place["lat"], place["lon"], place["photo_count"], place["price_level"]) == (45.451, 9.08, 3, 2)
+    # photos are counted when he opens the sheet (Atmosphere), not at the search
+    assert (place["lat"], place["lon"], place["photo_count"], place["price_level"]) == (45.451, 9.08, 0, 2)
     assert place["closes_at"].endswith("+02:00") and place["opens_at"] is None  # open now: until 23:00
     assert place["menu_url"] == MENU
     assert db.execute("SELECT url, highlights FROM place_menus").fetchone() == (

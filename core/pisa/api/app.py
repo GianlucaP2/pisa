@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from pisa import __version__
+from pisa.api import app_config as app_config_api
 from pisa.api import (
     approvals,
     briefings,
@@ -84,7 +85,14 @@ _log = get_logger("pisa.api")
 
 def error_response(err: PisaError) -> JSONResponse:
     return JSONResponse(
-        {"error": {"code": err.code, "message": err.message, "action": err.action, **err.extra}},
+        {
+            "error": {
+                "code": err.shown_code,
+                "message": err.shown_message,
+                "action": err.shown_action,
+                **err.extra,
+            }
+        },
         status_code=err.http_status,
     )
 
@@ -258,6 +266,7 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
         rituals_api.router, dependencies=[feature("rituals")]
     )  # before places: /v1/places/notes isn't a place id
     app.include_router(places.router, dependencies=[feature("places")])
+    app.include_router(app_config_api.router)  # the Maps key for a paired device
     app.include_router(connections_api.router)  # Collegamenti: every outside service, the paid OK
     app.include_router(notices_api.router)  # what waits to reach the user: listed, cancelled
     app.include_router(owner_api.router)  # the addresses the user writes from, confirmed once

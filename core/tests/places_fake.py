@@ -19,6 +19,8 @@ SPEED_M_PER_MIN = {"drive": 500, "transit": 300, "walk": 80, "bike": 250}
 APPLE_MODE = {"Automobile": "drive", "Transit": "transit", "Walking": "walk", "Cycling": "bike"}
 GOOGLE_MODE = {"DRIVE": "drive", "TRANSIT": "transit", "WALK": "walk", "BICYCLE": "bike"}
 TRAFFIC_FACTOR = 1.25  # driving with traffic
+OSM_HOST = "photon.example.test"
+ROUTE_POLYLINE = "_p~iF~ps|U_ulLnnqC_mqNvxq`@"  # the line computeRoutes answers (Google's own example)
 
 
 def load(name: str) -> Any:
@@ -85,9 +87,11 @@ class FakePlaces:
                 return "google.media"
             return "google.details"
         if host == "routes.googleapis.com":
-            return "google.matrix"
+            return "google.routes" if path.endswith(":computeRoutes") else "google.matrix"
         if host == "api.tavily.com":
             return "tavily." + path.strip("/")
+        if host == OSM_HOST:  # OpenStreetMap's Photon, as the tests' OsmConfig names it
+            return {"/api": "osm.search", "/reverse": "osm.reverse"}[path]
         raise AssertionError(f"unexpected request to {request.url}")
 
     # --- Apple ---------------------------------------------------------------------------------------------
@@ -153,14 +157,43 @@ class FakePlaces:
         q = parse_qs(urlparse(str(request.url)).query)["q"][0]
         return httpx.Response(200, json={"results": load("apple_geocode.json").get(text_key(q), [])})
 
+    # --- OpenStreetMap (Photon) ---------------------------------------------------------------------------
+
+    @staticmethod
+    def photon(
+        osm_id: int, name: str, lat: float, lon: float, **props: Any
+    ) -> dict[str, Any]:  # a Photon feature
+        return {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [lon, lat]},
+            "properties": {"osm_type": "N", "osm_id": osm_id, "name": name, **props},
+        }
+
+    def _osm_search(self, request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": []})
+
+    def _osm_reverse(self, request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": []})
+
     # --- Google --------------------------------------------------------------------------------------------
 
     def _google_search(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["x-goog-api-key"]
         mask = request.headers["x-goog-fieldmask"]
         body = json.loads(request.content)
-        found = [p for p in self.google_search["places"]
-                 if _matches(body["textQuery"], p["displayName"]["text"], p["formattedAddress"])]  # fmt: skip
+        box = body.get("locationRestriction", {}).get("rectangle")
+        if box is not None:  # a kind of place inside a box: the query is matched to the primary type
+            low, high = box["low"], box["high"]
+            found = [p for p in self.google_search["places"]
+                     if _matches(body["textQuery"], p["primaryType"].replace("_", " "))
+                     and low["latitude"] <= p["location"]["latitude"] <= high["latitude"]
+                     and low["longitude"] <= p["location"]["longitude"] <= high["longitude"]]  # fmt: skip
+        else:
+            found = [
+                p
+                for p in self.google_search["places"]
+                if _matches(body["textQuery"], p["displayName"]["text"], p["formattedAddress"])
+            ]
         places = [_mask(p, mask, "places.") for p in found]
         size = body.get("pageSize", 20)
         return httpx.Response(200, json={"places": places[:size]})
@@ -212,6 +245,21 @@ class FakePlaces:
                        "staticDuration": f"{static}s"}  # fmt: skip
             out.append(element)
         return httpx.Response(200, json=out)
+
+    def _google_routes(self, request: httpx.Request) -> httpx.Response:
+        """Routes API computeRoutes: one route from the origin to the destination, with its polyline."""
+        assert request.headers["x-goog-api-key"] and request.headers["x-goog-fieldmask"]
+        body = json.loads(request.content)
+        mode = GOOGLE_MODE[body["travelMode"]]
+        origin = body["origin"]["location"]["latLng"]
+        dest = body["destination"]["location"]["latLng"]
+        if (dest["latitude"], dest["longitude"]) in self.no_route:
+            return httpx.Response(200, json={})
+        metres = _metres((origin["latitude"], origin["longitude"]), (dest["latitude"], dest["longitude"]))
+        seconds = round(metres / SPEED_M_PER_MIN[mode] * 60)
+        route = {"duration": f"{seconds}s", "distanceMeters": round(metres),
+                 "polyline": {"encodedPolyline": ROUTE_POLYLINE}}  # fmt: skip
+        return httpx.Response(200, json={"routes": [route]})
 
     # --- Tavily --------------------------------------------------------------------------------------------
 

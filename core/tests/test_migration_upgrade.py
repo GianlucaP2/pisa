@@ -62,6 +62,69 @@ def _device(conn: psycopg.Connection) -> None:
         "INSERT INTO devices (id, name, platform) VALUES (%s, 'test phone', 'ios') ON CONFLICT DO NOTHING",
         (DEVICE,),
     )
+    conn.execute(
+        "INSERT INTO conversations (id, device_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+        (uuid.UUID(int=0x3000), DEVICE),
+    )
+
+
+def _message(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    return {"conversation_id": uuid.UUID(int=0x3000), "content": f"message {i}", "lang": "it-IT", **row}
+
+
+PLACE = uuid.UUID("00000000-0000-4000-8000-000000000002")
+
+
+def _place(conn: psycopg.Connection) -> None:
+    conn.execute(
+        "INSERT INTO places (id, name, created_at, updated_at) VALUES (%s, 'Posto', %s, %s) "
+        "ON CONFLICT DO NOTHING",
+        (PLACE, NOW, NOW),
+    )
+
+
+def _place_cache(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    # another provider's: 0048 removes Google's (its own test), so the count after the upgrade holds
+    return {
+        "place_id": PLACE,
+        "provider": "osm",
+        "content": Jsonb({}),
+        "fetched_at": NOW,
+        "expires_at": NOW + timedelta(hours=24),
+        **row,
+    }
+
+
+def _places(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    # every coords_source; Google's (0048 clears their name and address) beside the others
+    source = row.get("coords_source")
+    return {
+        "id": uuid.UUID(int=0x4000 + i), "name": f"Posto {i}", "address": f"Via Esempio {i}, Roma",
+        "lat": 41.9, "lon": 12.5, "created_at": NOW, "updated_at": NOW,
+        "google_place_id": f"ChIJesempio{i:04d}" if source in ("google", "apple") else None,
+        "apple_id": f"I{i:04d}" if source == "apple" else None,
+        "osm_id": f"node/{i}" if source == "osm" else None,
+        **row,
+    }  # fmt: skip
+
+
+def _place_insight(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    # a place with no Google id: 0050 removes Google's (its own test), so the count after the upgrade holds
+    return {
+        "id": uuid.UUID(int=0x5000 + i), "place_id": PLACE, "question": None,
+        "summary": "Una terrazza sul canale, dicono le guide.", "facts": Jsonb([]),
+        "sources": Jsonb([{"title": "Guida", "url": "https://example.com/guida"}]),
+        "created_at": NOW, "expires_at": NOW + timedelta(days=30), **row,
+    }  # fmt: skip
+
+
+def _place_note(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    # 0050 lets its position be empty: a note on a place keeps what it had
+    return {
+        "id": uuid.UUID(int=0x6000 + i), "text": "prendere il pane", "lat": 41.9, "lon": 12.5,
+        "radius_m": 150,
+        "place_name": "Posto", "place_id": PLACE, "created_at": NOW, **row,
+    }  # fmt: skip
 
 
 def _approval(i: int, row: dict[str, Any]) -> dict[str, Any]:
@@ -129,6 +192,11 @@ SEEDS: dict[str, Callable[[int, dict[str, Any]], dict[str, Any]]] = {
     "google_ai_tier_log": _tier_log,
     "llm_calls": _llm_call,
     "email_messages": _email,
+    "messages": _message,
+    "place_cache": _place_cache,
+    "place_insights": _place_insight,
+    "place_notes": _place_note,
+    "places": _places,
 }
 
 
@@ -195,6 +263,7 @@ def _seed(
     conn: psycopg.Connection, keep: Callable[[str, dict[str, Any]], bool] = lambda t, r: True
 ) -> dict[str, int]:
     _device(conn)
+    _place(conn)
     counts: dict[str, int] = {}
     for table in sorted(SEEDS):
         rows = [r for r in _rows(conn, table) if keep(table, r)]
@@ -207,7 +276,10 @@ def _seed(
                 ),
                 list(row.values()),
             )
-        counts[table] = len(rows)
+        # what is in the table (the place `_place` made too), so the upgrade's count is checked against it
+        counts[table] = conn.execute(
+            sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))
+        ).fetchone()[0]  # type: ignore[index]
     return counts
 
 
@@ -633,3 +705,72 @@ def test_0047_marks_old_undone_rows_legacy_and_refuses_an_unsigned_or_unrecorded
             "VALUES ('n-undo', 'undo', 'c', '{}', %s, %s)",
             (NOW, NOW + timedelta(minutes=5)),
         )
+
+
+def test_0048_removes_the_google_details_a_0_1_17_server_kept(
+    own_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-183: pisa keeps of a Google place only its place_id and coordinates; the 24-hour details rows go."""
+    _migrate_with(own_url, _through("0047_signed_undo.sql"), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        _place(conn)
+        for provider, kind in (("google", "details"), ("google", "details_reviews"), ("osm", "details")):
+            conn.execute(
+                "INSERT INTO place_cache (place_id, provider, kind, content, fetched_at, expires_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (PLACE, provider, kind, Jsonb({"phone": "+39 06 0000 0001"}), NOW, NOW + timedelta(hours=24)),
+            )
+    assert "0048_places_google_retention.sql" in migrate(own_url)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        assert conn.execute("SELECT provider FROM place_cache").fetchall() == [("osm",)]
+
+
+def test_0050_removes_the_insights_a_0_1_17_server_built_on_googles_content(
+    own_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-183 (E1's S1): a summary of a Google place was built on its name, address and reviews; Apple's and
+    OpenStreetMap's places keep theirs."""
+    _migrate_with(own_url, _through("0049_turn_shown.sql"), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        for i, source in enumerate(("google", "apple", "osm")):
+            place = _places(i, {"coords_source": source})
+            if source == "apple":  # Apple's place, no Google id linked
+                place["google_place_id"] = None
+            conn.execute(
+                "INSERT INTO places (id, name, google_place_id, apple_id, osm_id, lat, lon, created_at, "
+                "updated_at) VALUES (%(id)s, %(name)s, %(google_place_id)s, %(apple_id)s, %(osm_id)s, "
+                "%(lat)s, %(lon)s, %(created_at)s, %(updated_at)s)",
+                place,
+            )
+            conn.execute(
+                "INSERT INTO place_insights (id, place_id, question, summary, facts, sources, created_at, "
+                "expires_at) VALUES (%s, %s, NULL, %s, '[]', '[]', %s, %s)",
+                (uuid.UUID(int=0x5100 + i), place["id"], f"Trattoria Esempio {source}: 4.7 stelle, terrazza",
+                 NOW, NOW + timedelta(days=30)),
+            )  # fmt: skip
+    assert "0050_google_legacy_rows.sql" in migrate(own_url)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        kept = conn.execute("SELECT summary FROM place_insights ORDER BY summary").fetchall()
+        assert kept == [
+            ("Trattoria Esempio apple: 4.7 stelle, terrazza",),
+            ("Trattoria Esempio osm: 4.7 stelle, terrazza",),
+        ]
+        assert conn.execute("SELECT count(*) FROM places").fetchone() == (3,)  # the places and their ids stay
+
+
+def test_0050_lets_a_place_note_have_no_position(own_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-183 (E1's S4): a note's position goes with its place's Google coordinates at 30 days."""
+    _migrate_with(own_url, _through("0049_turn_shown.sql"), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        _place(conn)
+        conn.execute(
+            "INSERT INTO place_notes (id, text, lat, lon, radius_m, place_id, created_at) "
+            "VALUES (%s, 'x', 41.9, 12.5, 150, %s, %s)",
+            (uuid.UUID(int=0x6100), PLACE, NOW),
+        )
+        with pytest.raises(psycopg.errors.NotNullViolation):
+            conn.execute("UPDATE place_notes SET lat = NULL, lon = NULL")
+    assert "0050_google_legacy_rows.sql" in migrate(own_url)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        conn.execute("UPDATE place_notes SET lat = NULL, lon = NULL")
+        assert conn.execute("SELECT count(*), count(lat) FROM place_notes").fetchone() == (1, 0)

@@ -86,6 +86,7 @@ def gplace(
         "formattedAddress": address,
         "location": {"latitude": lat, "longitude": lon},
         "primaryType": kind,
+        "googleMapsUri": f"https://maps.google.com/?cid={place_id}",
         "rating": rating,
         "userRatingCount": count,
         "priceLevel": price,

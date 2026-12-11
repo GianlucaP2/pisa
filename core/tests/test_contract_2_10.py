@@ -51,15 +51,15 @@ def device(db: Any) -> tuple[str, str]:
 
 
 # -- the version
-def test_the_server_speaks_2_10_last_and_compares_minors_as_numbers() -> None:
-    assert versions.CONTRACT == "2.10" and versions.CONTRACTS[-2:] == ("2.9", "2.10")
+def test_the_server_speaks_2_10_and_compares_minors_as_numbers() -> None:
+    assert versions.CONTRACTS[versions.CONTRACTS.index("2.10") - 1] == "2.9" and "2.10" in versions.CONTRACTS
     assert versions.negotiated_at_least("2.10", "2.10") and versions.negotiated_at_least("2.10", "2.9")
     assert not versions.negotiated_at_least("2.9", "2.10") and not versions.negotiated_at_least("2.0", "2.10")
     assert not ("2.10" > "2.9")  # as text it would sort before 2.9: that is why the helper exists
 
 
 def test_discovery_describes_2_10(client: Any) -> None:
-    assert client.get("/v1/server").json()["contract"]["versions"][-1] == "2.10"
+    assert "2.10" in client.get("/v1/server").json()["contract"]["versions"]
     said = SCHEMAS["DiscoveryContract"]["properties"]["versions"]["description"]
     assert "2.10: questions and maybe-late lines carry real content" in said and "phone-keys list" in said
 

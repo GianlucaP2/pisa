@@ -53,9 +53,10 @@ class TalkTurns:
         kinds = live.screen.kinds if live is not None else frozenset()
         blocks = getattr(live.screen, "blocks", None) if live is not None else None
         glyph_matrix = live is not None and protocol_versions.A2UI_CATALOG_V4_ID in live.negotiated.catalogs
+        contract = live.negotiated.contract if live is not None else None
         return Opening(route=route, line=line, ask_id=ask_id if line else None, chosen=self.chosen,
                        asked=self.asked, decide=self.decide, blocks=blocks, in_card=self.in_card,
-                       spoken=self.spoken, glyph_matrix=glyph_matrix,
+                       spoken=self.spoken, glyph_matrix=glyph_matrix, contract=contract,
                        **({"kinds": kinds} if kinds else {}))  # fmt: skip
 
     def in_card(self, turn_id: str | None, text: str, lang: str) -> bool:

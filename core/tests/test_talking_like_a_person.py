@@ -15,6 +15,7 @@ import pytest
 from tests.actions_fake import ActionsGoogle, connect
 from tests.assistant_env import rome, set_settings
 from tests.conftest import deadline, pair
+from tests.support.fake_secrets import google_api_key
 from tests.test_acting import Model, patches, row, said, socket_turns
 
 PROTOCOL = Path(__file__).resolve().parents[2] / "protocol"
@@ -478,10 +479,12 @@ def test_the_research_guide_joins_once_a_research_tool_is_called(  # type: ignor
         yield "Ok."
 
     fake_models.default = model
+    providers = client.app.state.runtime.place_providers  # a maps provider is set up: map_search is there
+    client.portal.call(lambda: providers.set_key("google", google_api_key("-test-1234")))  # fake
     socket_turns(client, db, secrets_key, Model("x", []), "Com'è il Bistrot dell'Ansa?")
-    first, *found, after = seen  # the words name no research ("Com'è"): the tool call brings the guide
+    first, after = seen  # the words name no research ("Com'è"): the tool call brings the guide
+    # map_search is loaded: no search round between the two requests
     assert "How to research" not in first and "How to research" in after
-    assert len(found) == 1 and "How to research" not in found[0]  # Finding map_search is no research
 
 
 # --- the eval set (rules 10-28): code where the rule is code, the real cheap model behind a flag ------------

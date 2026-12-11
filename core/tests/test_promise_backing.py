@@ -109,7 +109,9 @@ def _scripted(tool: str, args: dict[str, Any], reply: str, offered: list[set[str
         if offered is not None:
             offered.append({t.name for t in info.function_tools})
         rounds.append(1)
-        if len(rounds) == 1 and not _calls(messages):  # once: a withheld tool's call comes back refused
+        # twice at most (the first is the search that finds a deferred tool): a withheld tool's call comes
+        # back refused
+        if len(rounds) <= 2 and tool not in _calls(messages):
             yield {0: DeltaToolCall(name=tool, json_args=json.dumps(args))}
             return
         yield reply

@@ -97,7 +97,10 @@ MADE_BY_PISA: LiteralString = (
 )
 _EVENTS_SQL: LiteralString = (
     "SELECT DISTINCT ON (e.id) e.id, e.title, e.starts_at, e.ends_at, e.place_id::text, "  # noqa: S608
-    "p.lat, p.lon, p.name, p.category, e.attendees, e.kind_owner, e.min_stay_owner, " + MADE_BY_PISA + ", "
+    "p.lat, p.lon, "
+    "coalesce(p.name, e.location) AS name, p.category, e.attendees, e.kind_owner, e.min_stay_owner, "
+    + MADE_BY_PISA
+    + ", "
     "e.attended_at FROM calendar_events e LEFT JOIN places p ON p.id = e.place_id "
     "WHERE NOT e.all_day AND e.starts_at < %s AND (e.ends_at > %s OR (e.id = ANY(%s) "
     "AND e.ends_at > %s)) ORDER BY e.id, e.calendar_id"
@@ -1006,7 +1009,8 @@ class PlannerService:
         async with self._pool.connection() as conn:
             row = await (
                 await conn.execute(
-                    "SELECT e.id, e.title, p.id::text, p.lat, p.lon, p.name, p.category FROM "
+                    "SELECT e.id, e.title, p.id::text, p.lat, p.lon, "
+                    "coalesce(p.name, e.location) AS name, p.category FROM "
                     "calendar_events e "
                     "JOIN places p ON p.id = e.place_id WHERE e.all_day AND p.lat IS NOT NULL "
                     "AND e.start_date <= %s AND e.end_date > %s AND e.end_date - e.start_date >= 2 "
@@ -1076,7 +1080,8 @@ class PlannerService:
 
         async def one(pid: str) -> None:
             place_id = uuid.UUID(pid)
-            name, category = await self._places.label(place_id)
+            # the plan is stored: a Google place's name is never in it (D-183), only the owner's or pisa's
+            name, category = await self._places.kept(place_id)
             entry: dict[str, Any] = {"coord": None, "name": name, "category": category, "windows": None}
             out[pid] = entry
             try:

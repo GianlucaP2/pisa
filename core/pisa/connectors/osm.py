@@ -395,9 +395,24 @@ class _Geocoder(_Backend):
         self.cache.put(key, places)
         return places
 
+    async def reverse(self, point: Coord, *, lang: str) -> ProviderPlace | None:
+        """The place at a point, for its city. Only the point rounded to ~1 km goes out (a city needs no
+        more): never the user's exact position."""
+        area = rounded(point, CACHE_AREA_DECIMALS)
+        key = ("reverse", area, lang[:2].lower())
+        if (hit := self.cache.get(key)) is not None:
+            return hit[0] if hit else None
+        found = self._parse(await self._ask_reverse(area, lang[:2].lower()))
+        places = [place for place, _ in found][:1]
+        self.cache.put(key, places)
+        return places[0] if places else None
+
     async def _ask(
         self, query: str, near: Coord | None, limit: int, lang: str, bound: tuple[float, ...] | None = None
     ) -> Any:
+        raise NotImplementedError
+
+    async def _ask_reverse(self, point: Coord, lang: str) -> Any:
         raise NotImplementedError
 
     def _parse(self, data: Any) -> list[Parsed]:
@@ -423,6 +438,14 @@ class Photon(_Geocoder):
         if bound is not None:  # minLon,minLat,maxLon,maxLat: only places inside
             params["bbox"] = ",".join(f"{v:.3f}" for v in bound)
         return await self.call("GET", f"{self.base}/api", self.sku, limit_s=TIMEOUT, params=params)
+
+    async def _ask_reverse(self, point: Coord, lang: str) -> Any:
+        params = {"lat": f"{point[0]:.{CACHE_AREA_DECIMALS}f}", "lon": f"{point[1]:.{CACHE_AREA_DECIMALS}f}"}
+        if lang in PHOTON_LANGS:
+            params["lang"] = lang
+        return await self.call(
+            "GET", f"{self.base}/reverse", self.sku, limit_s=TIMEOUT, params=params | {"limit": "1"}
+        )
 
     def _parse(self, data: Any) -> list[Parsed]:
         features = data.get("features") if isinstance(data, dict) else None
@@ -476,7 +499,16 @@ class Nominatim(_Geocoder):
             params["viewbox"] = f"{lon - d:.3f},{lat + d:.3f},{lon + d:.3f},{lat - d:.3f}"
         return await self.call("GET", f"{self.base}/search", self.sku, limit_s=TIMEOUT, params=params)
 
+    async def _ask_reverse(self, point: Coord, lang: str) -> Any:
+        params = {
+            "lat": f"{point[0]:.{CACHE_AREA_DECIMALS}f}", "lon": f"{point[1]:.{CACHE_AREA_DECIMALS}f}",
+            "format": "jsonv2", "zoom": "10", "addressdetails": "1", "accept-language": lang,
+        }  # fmt: skip
+        return await self.call("GET", f"{self.base}/reverse", self.sku, limit_s=TIMEOUT, params=params)
+
     def _parse(self, data: Any) -> list[Parsed]:
+        if isinstance(data, dict):  # /reverse answers one place
+            data = [data]
         return [p for p in map(_nominatim_place, data if isinstance(data, list) else []) if p]
 
 
@@ -617,6 +649,13 @@ class OsmPlaces:
         return await self._geocoder.search(
             query, near=near, limit=max(1, min(limit, SEARCH_MAX)), lang=lang, within_m=within_m
         )
+
+    def usage_for_geocode(self) -> Usage:
+        return Usage(self._geocoder.sku)  # free, like every OSM call
+
+    async def reverse_geocode(self, coord: Coord, *, lang: str) -> ProviderPlace | None:
+        """The place at a point (its address names the city), from the point rounded to ~1 km."""
+        return await self._geocoder.reverse(coord, lang=lang)
 
     async def geocode(self, text: str, *, near: Coord | None, lang: str) -> list[ProviderPlace]:
         """Street addresses for a text ("Via Esempio 1, Milano"): the results that name a street (a whole

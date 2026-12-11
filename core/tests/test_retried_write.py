@@ -44,7 +44,8 @@ def test_a_retried_keep_intention_that_saved_is_said_as_saved(  # type: ignore[n
         "turns": [{"owner": words}], "script": [script], "expect": {},
     }  # fmt: skip
     turn = _play(client, db, fake_models, secrets_key, clock, http_handler, scenario).turns[-1]
-    assert [name for name, _ in turn.calls] == ["keep_intention", "keep_intention"]
+    # found by the search first (no word offers it), then the refused write and its retry
+    assert [name for name, _ in turn.calls] == ["search_tools", "keep_intention", "keep_intention"]
     assert db.execute("SELECT count(*) FROM intentions").fetchone() == (1,)  # saved
     assert turn.reply.strip() == reply, turn.reply  # never "It didn't work"
     assert "didn't work" not in turn.reply and "non ci sono riuscito" not in turn.reply

@@ -240,12 +240,13 @@ def test_a_turn_carries_the_common_tools_and_finds_the_rest() -> None:
     # stop_everything is always offered, but needs Pisa's store (the eval has none, as for the views)
     # show_glyph_matrix too: it is offered only to an app that negotiated core:4 (the eval's has no canvas)
     always = set(tool_search.ALWAYS) - {"stop_everything", "show_glyph_matrix"}
-    assert names == always | {"search_tools"} and len(names) <= 33  # + finish
+    assert names == always | {"search_tools"} and len(names) <= 43  # + finish; the places and the web by tier
     deferred = ev.deferred_definitions(offered)
-    assert {"set_task_priority", "map_search", "draft_reply", "remember_about_me"} <= set(deferred)
+    assert {"set_task_priority", "draft_reply", "remember_about_me"} <= set(deferred)
+    assert "map_search" in always and "map_search" not in deferred  # loaded by its tier
     found = tool_search.search(None, ["set_task_priority"], list(deferred.values()))
     assert found[0] == "set_task_priority"  # a name the instructions give is always found first
-    assert "map_search" in tool_search.search(None, ["map search places"], list(deferred.values()))
+    assert "set_task_priority" in tool_search.search(None, ["task priority"], list(deferred.values()))
     assert tool_search.search(None, ["xyzzy"], list(deferred.values())) == []
 
 

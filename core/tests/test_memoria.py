@@ -475,8 +475,9 @@ def test_a_note_is_found_after_a_reset(client, db, fake_models, secrets_key, clo
         ("Cancello", "Il codice del cancello è 4721", "turn")
     ]
     assert result.turns[1].reply == "Il codice del cancello è 4721."
-    # offered at once, never behind search_tools: "annota" points to save_note, a kept note to find_note
-    assert [n for n, _ in result.turns[0].calls] == [SAVE] and [n for n, _ in result.turns[1].calls] == [FIND]
+    # save_note is found by search (their words offer nothing); a kept note offers find_note at once, with no search
+    assert [n for n, _ in result.turns[0].calls] == ["search_tools", SAVE]
+    assert [n for n, _ in result.turns[1].calls] == [FIND]
     assert (
         db.execute("SELECT count(*) FROM conversations").fetchone()[0] == 2
     )  # a new conversation: nothing carried

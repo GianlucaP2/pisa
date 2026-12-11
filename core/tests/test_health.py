@@ -121,7 +121,12 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 # op's class is `saved_approval` (confirmed).
 # 0.1.16 (R8): descriptions only: the two perception reads serve real content to a 2.10 client, the
 # key-promotion setting is served (no 501 sentence), and the undo route covers the `applied` card.
-PUBLISHED_CONTRACT_SHA256 = "2a7bc4615f825dfc8d10f1f250fdf227736ccbd18d0cdf763ef4eb11ef333e18"
+# 0.1.18 (google places): GET /v1/app/config (AppConfig, MapsConfig); PlaceDetails gains place_id, rating,
+# rating_count, reservable, google_maps_uri and attribution (all nullable).
+# 0.1.18 (contract 2.11, all additive): GET /v1/conversations and /v1/conversations/{id}/turns
+# (ConversationList, ConversationTurns, ShownObject), the turn error codes (ErrorBody's code enum),
+# the discovery's 2.11 line.
+PUBLISHED_CONTRACT_SHA256 = "bd095d721e04657a27f6f6a39935d7a073a2bea0a76cbf81b001ddff13bbaec0"
 
 
 def _contract(doc: dict[str, object]) -> str:

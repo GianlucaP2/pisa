@@ -158,7 +158,8 @@ class DayRehearsal:
             events = await (
                 await conn.execute(
                     "SELECT e.id, e.calendar_id, e.title, e.starts_at, e.ends_at, e.place_id::text, "
-                    "coalesce(e.attendees, 0), c.access_role, p.name FROM calendar_events e "
+                    "coalesce(e.attendees, 0), c.access_role, "
+                    "coalesce(p.name, e.location) AS name FROM calendar_events e "
                     "JOIN calendars c ON c.id = e.calendar_id LEFT JOIN places p ON p.id = e.place_id "
                     # an event Pisa made on their yes stays in tomorrow's plan (they must see it)
                     "WHERE NOT e.all_day AND e.status <> 'cancelled' AND coalesce(e.accepted, true) "
@@ -174,7 +175,8 @@ class DayRehearsal:
             tasks = await (
                 await conn.execute(
                     "SELECT t.id::text, t.title, t.due_at, t.due_kind, t.duration_min, t.expected_from, "
-                    "t.expected_until, t.place_id::text, p.name FROM tasks t LEFT JOIN places p ON p.id = "
+                    "t.expected_until, t.place_id::text, "
+                    "coalesce(p.name, t.place_text) AS name FROM tasks t LEFT JOIN places p ON p.id = "
                     "t.place_id WHERE t.status = 'open' AND t.priority < 3 AND ((t.expected_from >= %s AND "
                     "t.expected_from < %s) OR (t.due_at >= %s AND t.due_at < %s)) ORDER BY t.due_at",
                     (lo, hi, lo, hi),

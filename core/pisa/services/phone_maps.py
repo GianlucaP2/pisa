@@ -30,6 +30,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pisa.domain import phone_maps as rules
+from pisa.domain import places as place_rules
 from pisa.domain.places import Mode
 from pisa.logging import get_logger
 from pisa.ports.places import Coord, PlaceProviderError, ProviderPlace, TravelEstimate, Usage
@@ -46,6 +47,12 @@ Send = Callable[[str, dict[str, Any]], bool]
 """(event name, value) → whether it went: `pisa.maps.search` or `pisa.maps.eta` in the turn's run."""
 
 current: ContextVar["PhoneMaps | None"] = ContextVar("phone_maps", default=None)
+
+
+def active() -> "PhoneMaps | None":
+    """This turn's phone, None while `APPLE_MAPS_STOPPED` (0.1.18, A1 11 Dec: the phone's answers are Apple
+    Map Data, which pisa may not store or give the model): the server asks the phone nothing."""
+    return None if place_rules.APPLE_MAPS_STOPPED else current.get()
 
 
 @contextmanager
@@ -75,6 +82,8 @@ class PhoneMaps:
 
     async def ask(self, name: str, value: dict[str, Any]) -> rules.MapsResult | None:
         """Send one request and wait for its answer: the answer, or None (not sent, or none within WAIT_S)."""
+        if place_rules.APPLE_MAPS_STOPPED:
+            return None  # never sent
         request_id = str(value["requestId"]).lower()
         answer: asyncio.Future[rules.MapsResult] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = (name, answer)
@@ -93,6 +102,9 @@ class PhoneMaps:
     def answer(self, result: rules.MapsResult, device_id: str) -> bool:
         """The phone's `pisa.maps.result` (already checked): True when it answered a request of this session's
         still waiting. One for another device, an unknown or expired id, or a second answer is dropped."""
+        if place_rules.APPLE_MAPS_STOPPED:
+            _log.info("phone_maps_result_dropped", device_id=self.device_id)  # by kind only: nothing is kept
+            return False
         if device_id.lower() != self.device_id:
             _log.warning("phone_maps_result_other_device", device_id=device_id)
             return False

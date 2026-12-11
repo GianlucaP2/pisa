@@ -1,5 +1,7 @@
-"""A device's conversations: a new one at the user's word (`POST /v1/conversations/new`), and all of them
-deleted (`DELETE /v1/conversations/{threadId}`).
+"""A device's conversations: a new one at the user's word (`POST /v1/conversations/new`), the earlier ones
+read back (`GET /v1/conversations`, `GET /v1/conversations/{id}/turns`: what a relaunched app redraws, with
+what each turn showed), and all of them deleted (`DELETE /v1/conversations/{threadId}`; what it deletes is
+what they read).
 
 The server keeps one thread id per device, `conversation:<deviceId>` (CONTRACT-2 §3.1), holding its
 conversations over time: a new one after 30 minutes of silence, or at `POST /v1/conversations/new`. The thread
@@ -15,13 +17,13 @@ Tasks, reminders and Memoria stay. Deleting it again answers 204 too."""
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Path, Response
+from fastapi import APIRouter, Path, Query, Response
 
 from pisa.api import schemas
 from pisa.api.deps import DeviceDep, RuntimeDep, SignedDep
 from pisa.api.rest import ERROR_RESPONSES
 from pisa.domain.errors import PisaError
-from pisa.services import retention
+from pisa.services import conversation_history, retention
 from pisa.services.runtime import Runtime
 from pisa.services.session_registry import SessionRegistry
 
@@ -59,6 +61,57 @@ def start_fresh(runtime: Runtime, device_id: uuid.UUID) -> None:
     session = live.session(device_id) if isinstance(live, SessionRegistry) else None
     if session is not None:
         session.new_conversation()
+
+
+@router.get("", response_model=schemas.ConversationList)
+async def listed(
+    device: DeviceDep,
+    runtime: RuntimeDep,
+    limit: Annotated[int, Query(ge=1, le=100, description="how many conversations, 1 to 100")] = 20,
+    before: Annotated[
+        uuid.UUID | None,
+        Query(description="the `next_before` of the previous page: the conversations older than it"),
+    ] = None,
+) -> dict[str, Any]:
+    """This device's conversations, newest first (by their newest message): id, started_at, last_at, the
+    user's first words (at most 80 characters) and their turn count. A conversation with no message yet is
+    not listed.
+    Only this device's own; another device's are never in it."""
+    async with runtime.pool.connection() as conn:
+        items, next_before = await conversation_history.conversations(conn, device.id, limit, before)
+    return {"items": items, "next_before": next_before}
+
+
+@router.get("/{conversation_id}/turns", response_model=schemas.ConversationTurns)
+async def turns(
+    conversation_id: Annotated[
+        uuid.UUID, Path(description="a conversation of this device (`GET /v1/conversations`)")
+    ],
+    device: DeviceDep,
+    runtime: RuntimeDep,
+    limit: Annotated[int, Query(ge=1, le=200, description="how many turns, 1 to 200")] = 50,
+    before: Annotated[
+        int | None, Query(ge=1, description="the `next_before` of the previous page: the turns older than it")
+    ] = None,
+) -> dict[str, Any]:
+    """A conversation's turns as the server kept them: role, text, time, `spoken` (said in a talk) and
+    `shown`, the objects the turn put on the screen as they were sent (kind, object_id, revision, and `ref` or
+    `data`), so
+    the app can draw them again. The page is the newest `limit` turns before `before`, oldest first. 404
+    `not_found` for a conversation this device doesn't have (another device's included)."""
+    async with runtime.pool.connection() as conn:
+        # a Google place a turn showed is read again from Google (D-183: none of its content is kept)
+        found = await conversation_history.turns(
+            conn, device.id, conversation_id, limit, before, places=runtime.places
+        )
+    if found is None:
+        raise PisaError(
+            "not_found",
+            "This device has no such conversation.",
+            "List this device's conversations with GET /v1/conversations",
+        )
+    page, next_before = found
+    return {"conversation_id": conversation_id, "turns": page, "next_before": next_before}
 
 
 @router.post("/new", response_model=schemas.NewConversation)

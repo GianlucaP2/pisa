@@ -34,7 +34,11 @@ def _block(text: str, what: str) -> str:
 
 def _refused(err: PisaError) -> str:
     """A refusal is an `error` result, with what to do about it."""
-    return results.error(f"not done: {err.message}", err.message + (f" ({err.action})" if err.action else ""))
+    return results.error(
+        f"not done: {err.message}",
+        err.message + (f" ({err.action})" if err.action else ""),
+        "rejected",
+    )
 
 
 def add_action_tools(

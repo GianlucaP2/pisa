@@ -518,6 +518,7 @@ def test_the_stable_prefix_is_cached_and_the_turns_own_lines_come_after_it(  # t
     from pydantic_ai.models.test import TestModel
 
     from pisa.brain.conversation import UNSET_LINE, TurnContext, build_agent, system_prompt
+    from pisa.brain.tool_catalog import HEADER
     from tests.test_acting import socket_turns
 
     seen: list[Any] = []
@@ -537,7 +538,9 @@ def test_the_stable_prefix_is_cached_and_the_turns_own_lines_come_after_it(  # t
     # the cached prefix: the system prompt, then this install's fixed lines (what isn't set up yet: no place
     # provider has a key here), the same on every turn until the configuration changes
     unset = UNSET_LINE.format(unset="place search; travel times; web research")
-    assert parts[0].content == (system_prompt(lang="it-IT") + unset).strip() and not parts[0].dynamic
+    head = (system_prompt(lang="it-IT") + unset).strip()
+    assert parts[0].content.startswith(head) and not parts[0].dynamic
+    assert HEADER.strip() in parts[0].content.removeprefix(head)  # then the catalog of the deferred tools
     assert all(p.dynamic for p in parts[1:]) and "The user spoke Italian" in parts[1].content
 
 

@@ -506,7 +506,7 @@ def test_travel_times_go_phone_then_google_then_openrouteservice(db, secrets_key
             assert got[0] == [TravelEstimate(3, None, 1000)] and got[1] == "phone" and seen == []
             with using(Phone([], eta="denied")):
                 got = await places.travel_between(here, [there], "transit")
-            assert got[1] == "google" and got[2] == ["phone: denied", "apple: not configured"]
+            assert got[1] == "google" and got[2] == ["phone: denied"]
             with using(Phone([], eta="denied")):  # leaving later than now: never asked of the phone
                 got = await places.travel_between(here, [there], "walk", depart_at=NOW + timedelta(hours=2))
             assert got[1] == "google" and got[2][0] == "phone: unsupported"
@@ -610,3 +610,101 @@ def test_a_phone_maps_result_taints_the_turn_as_google_s_and_openstreetmap_s_do(
         assert outside == ["map-results"], provider  # the same taint, whoever found the places
         receipt = json.loads(refused)["receipt"]
         assert receipt == "call_place: not done: this turn carries outside text (map-results)", provider
+
+
+# --- 0.1.18: the server never asks the phone's maps (A1, 11 Dec) -------------------------------------------
+
+
+def _phone_frames(s: Any) -> list[str]:
+    return [
+        f["event"]["name"]
+        for f in s.live.kept()
+        if f.get("event", {}).get("name") in (rules.SEARCH, rules.ETA)
+    ]
+
+
+async def _answering(s: Any, eta: bool = False) -> None:
+    """A phone that answers every request it is sent (so a request sent is a request answered)."""
+    done: set[str] = set()
+    while True:
+        for f in s.live.kept():
+            event = f.get("event", {})
+            value = event.get("value") or {}
+            if event.get("name") in (rules.SEARCH, rules.ETA) and value["requestId"] not in done:
+                done.add(value["requestId"])
+                got = (
+                    {"eta": {"seconds": 60, "distanceMeters": 100, "mode": "walk"}}
+                    if event["name"] == rules.ETA
+                    else {"places": [FARMACIA]}
+                )
+                await s.custom(rules.RESULT, {"requestId": value["requestId"], "ok": True} | got)
+        await asyncio.sleep(0.01)
+
+
+@pytest.mark.apple_stopped
+def test_a_search_never_asks_the_phone_and_keeps_nothing_of_it(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    """A live session whose welcome granted `pisa.maps`: the search sends no `pisa.maps.search`, writes no
+    places row of the phone's, and what the model gets is OpenStreetMap's."""
+    assert session().turn_senders(None)["phone_maps"] is not None  # the welcome granted it
+
+    async def go() -> None:
+        s = _session(wait_s=NO_ANSWER_WAIT_S)
+        phone = asyncio.create_task(_answering(s))
+        try:
+            async with maps_env(db, secrets_key) as (_, places, _):
+                with using(s.phone_maps):
+                    found = await places.search("farmacia", near=None, rich=True)
+        finally:
+            phone.cancel()
+        assert _phone_frames(s) == []  # nothing was sent to the phone
+        assert [(f["name"], f["provider"]) for f in found] == [("Farmacia Aperta", "osm")]
+        assert db.execute("SELECT count(*) FROM places WHERE name = 'Farmacia Esempio'").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM places WHERE coords_source = 'phone'").fetchone() == (0,)
+
+    run(go())
+
+
+@pytest.mark.apple_stopped
+def test_a_travel_time_never_asks_the_phone_it_comes_from_google_or_openrouteservice(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    here, there = TESTVILLE, (45.01, 9.01)
+
+    async def go() -> None:
+        s = _session(wait_s=NO_ANSWER_WAIT_S)
+        phone = asyncio.create_task(_answering(s))
+        try:
+            async with maps_env(db, secrets_key, google=True) as (_, places, seen):
+                with using(s.phone_maps):
+                    got = await places.travel_between(here, [there], "walk")
+                assert got[1] == "google" and "routes.googleapis.com" in seen
+            async with maps_env(db, secrets_key, ors=True) as (_, places, seen):
+                with using(s.phone_maps):
+                    got = await places.travel_between(here, [there], "walk")
+                assert got[1] == "openrouteservice" and got[0] == [TravelEstimate(10, None, 800)]
+            async with maps_env(db, secrets_key) as (_, places, _):  # neither: the existing "can't" answer
+                with using(s.phone_maps), pytest.raises(PisaError) as caught:
+                    await places.travel_between(here, [there], "walk")
+                assert caught.value.detail == "provider_not_configured"
+        finally:
+            phone.cancel()
+        assert _phone_frames(s) == []  # no `pisa.maps.eta` either
+
+    run(go())
+
+
+@pytest.mark.apple_stopped
+def test_a_result_that_arrives_anyway_is_dropped_and_logged_by_kind(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    from structlog.testing import capture_logs
+
+    async def go() -> list[Any]:
+        s = _session()
+        rid = str(uuid.uuid4())
+        waiting = asyncio.get_running_loop().create_future()
+        s.phone_maps._pending[rid] = (rules.SEARCH, waiting)  # pyright: ignore[reportPrivateUsage]
+        with capture_logs() as logs:
+            await s.custom(rules.RESULT, {"requestId": rid, "ok": True, "places": [FARMACIA]})
+        assert not waiting.done()  # it answered nothing
+        return logs
+
+    logs = run(go())
+    assert "Farmacia" not in str(logs) and "Via Esempio" not in str(logs)
+    assert any(entry["event"] == "phone_maps_result_dropped" for entry in logs)

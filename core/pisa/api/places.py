@@ -4,12 +4,21 @@ times."""
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Body, Query, Response
+from fastapi import APIRouter, Body, Query, Request, Response
 
 from pisa.api import schemas
-from pisa.api.deps import DeviceDep, LangDep, RuntimeDep, SignedDep, require_ai_consent
+from pisa.api.deps import (
+    DeviceDep,
+    LangDep,
+    RuntimeDep,
+    SignedDep,
+    client_at_least,
+    client_contract,
+    require_ai_consent,
+)
 from pisa.api.rest import ERROR_RESPONSES
 from pisa.domain.errors import PisaError
+from pisa.domain.places import GOOGLE_ATTRIBUTION, GOOGLE_COORDS_FROM, map_links
 from pisa.services.phone_keys import digest
 from pisa.services.places import NEARBY_MAX, From, PlacesService, parse_coord
 
@@ -33,6 +42,23 @@ def _moment(value: str | None, what: str) -> datetime | None:
             "validation_failed", f"{what} must be an RFC 3339 date-time with its offset.", "Fix the request"
         )
     return moment
+
+
+def _for_client(request: Request, place: dict[str, Any]) -> dict[str, Any]:
+    """A place as this client may get it: a Google place (credited GOOGLE_ATTRIBUTION alone) keeps its
+    coordinates only for a client that says contract 2.11 or later (`X-Pisa-Contract`); an older one, or one
+    that names none, gets it without them, in its links too (A1, E1 B2). OpenStreetMap's are unchanged, with
+    Google's credit beside theirs when they show a Google fact."""
+    if place.get("attribution") != GOOGLE_ATTRIBUTION or client_at_least(
+        client_contract(request), GOOGLE_COORDS_FROM
+    ):
+        return place
+    plain = place | {"lat": None, "lon": None}
+    if isinstance(links := place.get("links"), dict):
+        plain["links"] = links | {
+            "apple_maps": map_links(str(place.get("name") or ""), None, None, None)["apple_maps"]
+        }
+    return plain
 
 
 # --- provider keys, status and usage ------------------------------------------------------------------------
@@ -79,6 +105,7 @@ async def usage(_: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
 
 @router.get("/search", response_model=schemas.PlaceSearchResponse)
 async def search(
+    request: Request,
     _: DeviceDep,
     runtime: RuntimeDep,
     q: Annotated[
@@ -96,14 +123,18 @@ async def search(
     if q is None:
         if origin is None:
             raise PisaError("validation_failed", "Give q, or near for the places nearby.", "Fix the request")
-        return {"results": await runtime.places.nearby(origin, limit or NEARBY_MAX, open_now=open_now)}
-    return {"results": await runtime.places.search(q, near=origin, open_now=open_now, limit=limit or 5)}
+        found = await runtime.places.nearby(origin, limit or NEARBY_MAX, open_now=open_now)
+    else:
+        found = await runtime.places.search(q, near=origin, open_now=open_now, limit=limit or 5)
+    return {"results": [_for_client(request, r) for r in found]}
 
 
 @router.get("/{place_id}", response_model=schemas.Place, response_model_by_alias=True)
-async def place(place_id: str, _: DeviceDep, runtime: RuntimeDep, reviews: bool = True) -> dict[str, Any]:
+async def place(
+    place_id: str, request: Request, _: DeviceDep, runtime: RuntimeDep, reviews: bool = True
+) -> dict[str, Any]:
     """`reviews=false` for lists (Today): Google's reviews are its most expensive tier."""
-    return await runtime.places.card(PlacesService.parse_id(place_id), reviews=reviews)
+    return _for_client(request, await runtime.places.card(PlacesService.parse_id(place_id), reviews=reviews))
 
 
 @router.get("/{place_id}/details", response_model=schemas.PlaceDetails)
@@ -130,6 +161,7 @@ async def photo(
 @router.post("/{place_id}/research", response_model=schemas.Place, response_model_by_alias=True)
 async def research(
     place_id: str,
+    request: Request,
     device: DeviceDep,
     runtime: RuntimeDep,
     lang: LangDep,
@@ -139,8 +171,11 @@ async def research(
     # a model answers: 409 `ai_consent_required` until the user's AI consent covers it (health too, when the
     # question touches it), before any call (FL-1)
     await require_ai_consent(runtime, device, lang, question)
-    return await runtime.places.research(
-        PlacesService.parse_id(place_id), question.strip() if question else None
+    return _for_client(
+        request,
+        await runtime.places.research(
+            PlacesService.parse_id(place_id), question.strip() if question else None
+        ),
     )
 
 

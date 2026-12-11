@@ -25,7 +25,15 @@ from pisa.infra import ledger
 from pisa.infra.fx import refresh_usd_to_eur
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
-from pisa.services import change_backfill, erase, intake_purge, retention, step_runs, worker_steps
+from pisa.services import (
+    change_backfill,
+    erase,
+    google_legacy,
+    intake_purge,
+    retention,
+    step_runs,
+    worker_steps,
+)
 from pisa.services import settings as owner_settings
 from pisa.services.runtime import Runtime, erase_kit
 from pisa.settings import Settings
@@ -283,3 +291,10 @@ async def backfill_changes(settings: Settings, now: datetime | None = None) -> i
     async with await psycopg.AsyncConnection.connect(settings.database_url) as conn:
         async with conn.transaction():
             return await change_backfill.backfill_changes(conn, now or datetime.now(UTC))
+
+
+async def scrub_google_legacy(settings: Settings) -> int:
+    """At the worker's start: the Google content a 0.1.17 server kept in its conversations, as a 0.1.18 turn
+    keeps it (`services/google_legacy.py`). Idempotent. How many conversations were rewritten."""
+    async with await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True) as conn:
+        return await google_legacy.scrub(conn)

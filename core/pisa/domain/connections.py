@@ -159,14 +159,14 @@ SETUP: dict[str, dict[str, tuple[str, ...]]] = {
         "en": (
             "In Google Cloud, turn on billing and enable the Places API (New) and the Routes API.",
             "Make an API key restricted to those two APIs.",
-            "Paste the key into Pisa.",
-            "Give your OK to Google Maps and its monthly cap in Settings → Connections: Pisa doesn't call it before.",
+            "Paste the key into pisa.",
+            "Give your OK to Google Maps and its monthly cap in Settings → Connections: pisa doesn't call it before.",
         ),
         "it": (
             "In Google Cloud, attiva la fatturazione e abilita la Places API (New) e la Routes API.",
             "Crea una chiave API limitata a quelle due API.",
             "Incolla la chiave in Pisa.",
-            "Dai il tuo OK a Google Maps e al suo tetto mensile in Impostazioni → Collegamenti: prima Pisa non lo chiama.",
+            "Dai il tuo OK a Google Maps e al suo tetto mensile in Impostazioni → Collegamenti: prima pisa non lo chiama.",
         ),
     },
     "maps.openrouteservice": {
@@ -182,13 +182,13 @@ SETUP: dict[str, dict[str, tuple[str, ...]]] = {
     "web.tavily": {
         "en": (
             "Make a Tavily account at app.tavily.com and copy its API key.",
-            "Paste the key into Pisa.",
-            "Give your OK to Tavily and its monthly cap in Settings → Connections: Pisa doesn't call it before.",
+            "Paste the key into pisa.",
+            "Give your OK to Tavily and its monthly cap in Settings → Connections: pisa doesn't call it before.",
         ),
         "it": (
             "Crea un account Tavily su app.tavily.com e copia la sua chiave API.",
             "Incolla la chiave in Pisa.",
-            "Dai il tuo OK a Tavily e al suo tetto mensile in Impostazioni → Collegamenti: prima Pisa non lo chiama.",
+            "Dai il tuo OK a Tavily e al suo tetto mensile in Impostazioni → Collegamenti: prima pisa non lo chiama.",
         ),
     },
 }
@@ -268,15 +268,28 @@ def check_ack(provider: str, cap_cents: int, hard_monthly_cents: int) -> None:
         )
 
 
-def ack_needed_message(names: list[str], job_phrase: str) -> str:
+# TODO(A1 wording): the draft of what a paid provider waiting for the user's OK says. It names the provider and
+# the monthly cap the user set for maps and web research (Settings → Places: `places.monthly_cap_eur`; the
+# operator has no setting for it, only the server's hard monthly limit). Pisa's own words, English.
+ACK_WAITS_ONE = "{names} costs money and waits for your OK in Settings → Connections"
+ACK_WAITS_MANY = "{names} cost money and wait for your OK in Settings → Connections"
+ACK_CAP_NOTE = "(your monthly cap for maps and web research is {cap})"
+
+
+def cap_text(cap_eur: float) -> str:
+    return f"€{cap_eur:.2f}"
+
+
+def ack_waits(names: list[str], cap_eur: float) -> str:
+    """ "Google Maps costs money and waits for your OK in Settings → Connections (your monthly cap … is €20.00)"."""
+    template = ACK_WAITS_MANY if len(names) > 1 else ACK_WAITS_ONE
+    return f"{template.format(names=' and '.join(names))} {ACK_CAP_NOTE.format(cap=cap_text(cap_eur))}"
+
+
+def ack_needed_message(names: list[str], job_phrase: str, cap_eur: float) -> str:
     """A job none of whose providers may run because a paid one waits for the user's OK (the model reads it,
     the REST error carries it): one line, Pisa's own words."""
-    listed = " and ".join(names)
-    if len(names) > 1:
-        what = f"{listed} cost money and wait for your OK of their monthly caps"
-    else:
-        what = f"{listed} costs money and waits for your OK of its monthly cap"
-    return f"No provider for {job_phrase} is ready: {what} in Settings → Connections."
+    return f"No provider for {job_phrase} is ready: {ack_waits(names, cap_eur)}."
 
 
 ACK_ACTION = "Acknowledge it and its monthly cap in Settings → Connections (Collegamenti)"

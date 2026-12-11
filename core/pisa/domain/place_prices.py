@@ -42,11 +42,16 @@ _SKUS = (
     # Text Search Essentials (IDs only): unlimited and free.
     SkuPrice("google", "google.text_search_ids", "call", None, Decimal(0), GOOGLE_SOURCE),
     SkuPrice("google", "google.text_search_pro", "call", 5_000, Decimal("32.00"), GOOGLE_SOURCE),
-    # Rating, price, open now and the attributes in a search (map_search); checked 2026-10-23.
+    # No call asks it any more (map_search is Text Search Pro): kept for the months already recorded.
     SkuPrice(
         "google", "google.text_search_enterprise_atmosphere", "call", 1_000, Decimal("40.00"), GOOGLE_SOURCE
     ),
     SkuPrice("google", "google.place_details_enterprise", "call", 1_000, Decimal("20.00"), GOOGLE_SOURCE),
+    # A place's photo names (a photos-only Details call) and a leg (Routes API computeRoutes); the Pro
+    # tier is traffic-aware driving. Prices as Google's list, first paid tier.
+    SkuPrice("google", "google.place_details_pro", "call", 5_000, Decimal("17.00"), GOOGLE_SOURCE),
+    SkuPrice("google", "google.compute_routes_essentials", "call", 10_000, Decimal("5.00"), GOOGLE_SOURCE),
+    SkuPrice("google", "google.compute_routes_pro", "call", 5_000, Decimal("10.00"), GOOGLE_SOURCE),
     # A photo's short-lived URL (getMedia); checked 2026-10-23.
     SkuPrice("google", "google.place_photo", "call", 1_000, Decimal("7.00"), GOOGLE_SOURCE),
     SkuPrice(

@@ -33,8 +33,8 @@ def test_defaults_are_exactly_the_contract(client, auth) -> None:  # type: ignor
         "reminders": {"event_lead_min": 15, "task_lead_min": 15},
         "quiet": {"hours": {"start": "22:00", "end": "07:00"}, "until": None},
         "places": {
-            "routes": ["apple", "google"],
-            "search": ["apple", "google"],
+            "routes": ["google"],
+            "search": ["google"],
             "details": ["google"],
             "web": ["tavily"],
             "default_mode": "transit",
@@ -316,7 +316,7 @@ def test_places_merge_patch(client, auth) -> None:  # type: ignore[no-untyped-de
     assert body.status_code == 200, body.json()
     assert body.json()["places"] == {
         "routes": ["google"],
-        "search": ["apple", "google"],  # objects merge: untouched lists stay
+        "search": ["google"],  # objects merge: untouched lists stay
         "details": [],  # off
         "web": [],
         "default_mode": "walk",

@@ -282,7 +282,6 @@ def test_8_his_yes_to_keep_it_is_his_words_from_the_message_before() -> None:
 
 
 def test_9_a_promise_to_the_team_is_a_claim_only_the_note_backs() -> None:
-    from pisa.brain import routing_words
     from pisa.domain import claims, talk
 
     empty = claims.Record()
@@ -301,9 +300,9 @@ def test_9_a_promise_to_the_team_is_a_claim_only_the_note_backs() -> None:
         "Vuoi che lo segnali al team?",
     ):
         assert claims.team_claim(said) is None, said
-    # their words that ask it offer the tool; their work team, a question or another person never do
+    # their words that ask it; their work team, a question or another person never do
     for words in ("segnalalo al team", "dillo agli sviluppatori", "proponilo al team di sviluppo, è un bug"):
-        assert talk.asks_team(words) and "tell_the_team" in routing_words.tools_for(words), words
+        assert talk.asks_team(words), words
     for words in (
         "manda il report al team marketing",
         "puoi segnalarlo al team?",

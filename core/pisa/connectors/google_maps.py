@@ -4,13 +4,20 @@ what it needs.
 
 | call | mask | SKU |
 |---|---|---|
-| search (lists) | id, name, address, location, primary type | Text Search Pro |
-| rich search (map_search) | + rating, price, open now, attributes | Text Search Enterprise + Atmosphere |
+| search (lists, map_search) | id, name, address, location, primary type | Text Search Pro |
 | find_id | id + location (to check it is the same spot) | Text Search Pro |
-| details (card without reviews) | + phone, website, hours, rating, price level | Place Details Enterprise |
-| with reviews (place_details) | + reviews, editorial summary, attributes | Details Enterprise + Atmosphere |
-| travel | route matrix elements | Route Matrix Pro (driving, TRAFFIC_AWARE), else Essentials |
+| find_ids_at | the same, for a kind of place in a small box (a retired id; no name kept) | Text Search Pro |
+| provider test | id only | Text Search Essentials IDs Only (free) |
+| details (place_details, card) | + Maps link, phone, site, hours, rating, price | Details Enterprise |
+| sheet (he opens it) | + reviews, summaries, photo credits, attributes | Details Enterprise + Atmosphere |
+| photos (one photo asked) | photos only: that moment's names, never kept | Place Details Pro |
 | photo | getMedia, skipHttpRedirect: a short-lived URL | Place Photo |
+| route (one leg) | duration, distance, encoded polyline | Compute Routes Pro (driving), else Essentials |
+| travel | route matrix elements | Route Matrix Pro (driving, TRAFFIC_AWARE), else Essentials |
+
+`reservable` is an Atmosphere field at Google, so only the sheet asks it. No call asks Text Search
+Enterprise +
+Atmosphere any more: a search never carries ratings, hours or attributes.
 """
 
 import math
@@ -22,10 +29,11 @@ from typing import Any
 import httpx
 
 from pisa.connectors.door import guard
-from pisa.domain.places import Mode, Period, category_key
+from pisa.domain.places import GOOGLE_ATTRIBUTION, Mode, Period, category_key
 from pisa.failures import external_failure
 from pisa.ports.places import (
     Coord,
+    Leg,
     Meter,
     Photo,
     PlaceProviderError,
@@ -37,6 +45,7 @@ from pisa.ports.places import (
 
 PLACES = "https://places.googleapis.com/v1"
 ROUTES = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
+COMPUTE_ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes"
 SEARCH_RADIUS_M = 50_000.0  # the largest location bias Google accepts
 
 _LIST = ["id", "displayName", "formattedAddress", "location", "primaryType"]
@@ -44,8 +53,8 @@ SEARCH_MASK = ",".join(f"places.{f}" for f in _LIST)
 IDS_MASK = "places.id"  # the free SKU (Text Search Essentials, IDs only): the provider test
 FIND_MASK = "places.id,places.location"
 DETAILS_MASK = ",".join(
-    [*_LIST, "nationalPhoneNumber", "internationalPhoneNumber", "websiteUri", "regularOpeningHours",
-     "currentOpeningHours", "rating", "userRatingCount", "priceLevel"]
+    [*_LIST, "googleMapsUri", "nationalPhoneNumber", "internationalPhoneNumber", "websiteUri",
+     "regularOpeningHours", "currentOpeningHours", "rating", "userRatingCount", "priceLevel"]
 )  # fmt: skip
 # What the place offers, as Google says it (Atmosphere fields; absent when Google doesn't know).
 ATTRIBUTES = (
@@ -57,21 +66,8 @@ ATTRIBUTES = (
 DETAILS_REVIEWS_MASK = (
     DETAILS_MASK + ",reviews,editorialSummary,photos,reviewSummary,generativeSummary," + ",".join(ATTRIBUTES)
 )
-RICH_SEARCH_MASK = (
-    SEARCH_MASK
-    + ","
-    + ",".join(
-        f"places.{f}"
-        for f in (
-            "rating",
-            "userRatingCount",
-            "priceLevel",
-            "currentOpeningHours.openNow",
-            "photos",
-            *ATTRIBUTES,
-        )
-    )
-)
+PHOTOS_MASK = "photos"  # the names and attributions of a place's photos, asked when one photo is
+ROUTE_MASK = "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"
 PHOTOS_MAX = 10
 MATRIX_MASK = "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration"
 TRAVEL_MODE: dict[str, str] = {"drive": "DRIVE", "transit": "TRANSIT", "walk": "WALK", "bike": "BICYCLE"}
@@ -87,7 +83,7 @@ PRICE_LEVEL = {
 class GoogleMaps:
     id = "google"
     can_filter_open_now = True
-    can_search_rich = True  # rating, price, open now and attributes, at the richer price
+    can_search_rich = False  # a search is Text Search Pro: no rating, price, open now or attributes
 
     def __init__(
         self,
@@ -203,8 +199,8 @@ class GoogleMaps:
 
     # --- places -----------------------------------------------------------------------------------------
 
-    def usage_for_search(self, rich: bool = False) -> Usage:
-        return Usage("google.text_search_enterprise_atmosphere" if rich else "google.text_search_pro")
+    def usage_for_search(self, rich: bool = False) -> Usage:  # `rich` is never asked (can_search_rich)
+        return Usage("google.text_search_pro")
 
     async def search(
         self, query: str, *, near: Coord | None, open_now: bool, limit: int, lang: str, rich: bool = False
@@ -215,9 +211,8 @@ class GoogleMaps:
             body["locationBias"] = {"circle": {"center": _latlng(near), "radius": SEARCH_RADIUS_M}}
         if open_now:
             body["openNow"] = True
-        mask = RICH_SEARCH_MASK if rich else SEARCH_MASK
         data = await self._call(
-            "POST", f"{PLACES}/places:searchText", mask, self.usage_for_search(rich), body=body
+            "POST", f"{PLACES}/places:searchText", SEARCH_MASK, self.usage_for_search(), body=body
         )
         places = [_place(p) for p in data.get("places") or []]
         for place in places:
@@ -241,6 +236,49 @@ class GoogleMaps:
             raise PlaceProviderError("Google sent no photo URL.")
         return uri
 
+    async def photos(self, provider_id: str) -> list[Photo]:
+        """The names (and authors) of a place's photos, at this moment: asked when one photo is wanted,
+        used for
+        that request and dropped (Google's photo names are references, never stored)."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{4,300}", provider_id):
+            raise PlaceProviderError(f"{provider_id[:40]!r} is not a Google place id.")
+        data = await self._call(
+            "GET", f"{PLACES}/places/{provider_id}", PHOTOS_MASK, Usage("google.place_details_pro")
+        )
+        return _photos(data.get("photos"))
+
+    def usage_for_route(self, mode: Mode) -> Usage:
+        return Usage("google.compute_routes_pro" if mode == "drive" else "google.compute_routes_essentials")
+
+    async def route(
+        self, origin: Coord, destination: Coord, mode: Mode, depart_at: datetime | None
+    ) -> Leg | None:
+        """One leg (Routes API computeRoutes): its minutes (rounded up), distance and encoded polyline. One
+        leg
+        a call, for walking and transit alike; None when Google has no route."""
+        body: dict[str, Any] = {
+            "origin": _waypoint(origin),
+            "destination": _waypoint(destination),
+            "travelMode": TRAVEL_MODE[mode],
+        }
+        if mode == "drive":
+            body["routingPreference"] = "TRAFFIC_AWARE"
+        if depart_at is not None and depart_at > self._clock():
+            body["departureTime"] = _rfc3339(depart_at)
+        data = await self._call("POST", COMPUTE_ROUTES, ROUTE_MASK, self.usage_for_route(mode), body=body)
+        routes = data.get("routes") if isinstance(data, dict) else None
+        if not routes:
+            return None
+        seconds = _seconds(routes[0].get("duration"))
+        if seconds is None:
+            return None
+        polyline = (routes[0].get("polyline") or {}).get("encodedPolyline")
+        return Leg(
+            math.ceil(seconds / 60),
+            routes[0].get("distanceMeters"),
+            polyline if isinstance(polyline, str) else None,
+        )
+
     async def find_id(self, query: str, *, near: Coord | None, lang: str) -> tuple[str, Coord | None] | None:
         body: dict[str, Any] = {"textQuery": query, "pageSize": 1, "languageCode": lang[:2]}
         if near is not None:
@@ -254,6 +292,36 @@ class GoogleMaps:
         location = found[0].get("location") or {}
         lat, lon = location.get("latitude"), location.get("longitude")
         return str(found[0]["id"]), (lat, lon) if lat is not None and lon is not None else None
+
+    async def find_ids_at(
+        self, query: str, *, center: Coord, radius_m: float, lang: str
+    ) -> list[tuple[str, Coord | None]]:
+        """The places of a kind (`query`, e.g. "italian restaurant") inside a small box around a point: how a
+        place whose id Google retired is found again when no name of it is kept (D-183)."""
+        dlat = radius_m / 111_320
+        dlon = dlat / max(math.cos(math.radians(center[0])), 0.01)
+        body: dict[str, Any] = {
+            "textQuery": query,
+            "pageSize": 5,
+            "languageCode": lang[:2],
+            "locationRestriction": {
+                "rectangle": {
+                    "low": {"latitude": center[0] - dlat, "longitude": center[1] - dlon},
+                    "high": {"latitude": center[0] + dlat, "longitude": center[1] + dlon},
+                }
+            },
+        }
+        data = await self._call(
+            "POST", f"{PLACES}/places:searchText", FIND_MASK, Usage("google.text_search_pro"), body=body
+        )
+        out: list[tuple[str, Coord | None]] = []
+        for found in data.get("places") or []:
+            if not found.get("id"):
+                continue
+            location = found.get("location") or {}
+            lat, lon = location.get("latitude"), location.get("longitude")
+            out.append((str(found["id"]), (lat, lon) if lat is not None and lon is not None else None))
+        return out
 
     def usage_for_details(self, reviews: bool) -> Usage:
         return Usage(
@@ -384,6 +452,8 @@ def _place(data: dict[str, Any]) -> ProviderPlace:
         description=_text(data, "generativeSummary", "overview", "text"),
         description_disclosure=_text(data, "generativeSummary", "disclosureText", "text"),
         description_flag_uri=_text(data, "generativeSummary", "overviewFlagContentUri"),
+        attribution=GOOGLE_ATTRIBUTION,
+        google_maps_uri=_text(data, "googleMapsUri"),
     )
 
 

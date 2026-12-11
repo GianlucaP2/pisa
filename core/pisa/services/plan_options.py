@@ -35,7 +35,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
-from pisa.domain.places import distance_m
+from pisa.domain.places import distance_m, unread_label
 from pisa.logging import get_logger
 from pisa.planner.options import (
     MEAL_CATEGORIES,
@@ -121,8 +121,11 @@ class PlanOptionsService:
         lang = day.settings["language"]
         # A task the plan placed has no time of its own: a skip shows it where the plan had it.
         times = await self._planned_times(day.win.day, entry) if entry is not None else (None, None)
+        # Google's names of this turn's similar places, by place id: held for this call's labels, never
+        # stored (D-183; `_offer` keeps pisa's label in their place)
+        google: dict[str, str] = {}
         if goal == "alternative" and entry is not None:
-            day, entry, similar = await self._with_similar(day, target, entry, now, named, deadline)
+            day, entry, similar = await self._with_similar(day, target, entry, now, named, deadline, google)
         else:
             similar = []
         nxt = _next_stop(day, entry)
@@ -134,7 +137,7 @@ class PlanOptionsService:
         )
         if goal == "fit" and entry is not None and not any(_fits(c) for c, _ in solved) and _left(deadline):
             # No way to keep it at its place on time: similar places on the way, as for `alternative`.
-            there, moved, similar = await self._with_similar(day, target, entry, now, named, deadline)
+            there, moved, similar = await self._with_similar(day, target, entry, now, named, deadline, google)
             if similar:
                 after = _next_stop(there, moved)
                 found = _variants(there, moved, after, "alternative", similar, lang, times)
@@ -146,14 +149,21 @@ class PlanOptionsService:
         title = (
             entry.title if entry else ("Il resto della giornata" if lang == "it-IT" else "The rest of today")
         )
-        body = await self._offer(day, title, [c for c, _ in solved], now)
+        body = await self._offer(day, title, [c for c, _ in solved], now, google)
         _log.info("plan_options", goal=goal, offered=len(body["options"]), solved=len(solved))
         return body
 
     async def _offer(
-        self, day: Day, title: str, candidates: list[Candidate], now: datetime
+        self,
+        day: Day,
+        title: str,
+        candidates: list[Candidate],
+        now: datetime,
+        google: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """The best three, stored for 15 minutes under the day's fingerprint (apply checks it)."""
+        """The best three, stored for 15 minutes under the day's fingerprint (apply checks it). `google`:
+        Google's names of this call's places, in the answer but never in what is stored (pisa's label
+        there, D-183)."""
         best = rank(candidates)
         options_id = uuid.uuid4()
         tz = self._owner.zone
@@ -188,8 +198,9 @@ class PlanOptionsService:
             await conn.execute(
                 "INSERT INTO plan_options (id, day, fingerprint, body, created_at, expires_at) "
                 "VALUES (%s, %s, %s, %s, %s, %s)",
-                (options_id, day.win.day, day.fingerprint, Jsonb(body), now, now + OPTIONS_TTL),
-            )
+                (options_id, day.win.day, day.fingerprint, Jsonb(_unnamed(body, google or {}, lang)), now,
+                 now + OPTIONS_TTL),
+            )  # fmt: skip
         return body
 
     async def _invited(self, changes: list[Change]) -> dict[str, int]:
@@ -237,7 +248,9 @@ class PlanOptionsService:
         tasks = self._planner.tasks
         created = False
         if place_id is not None:
-            title = await self._places.name(_uuid(place_id))
+            # the task is stored: a Google place's name is never its title (D-183); the place card shows it
+            kept, _ = await self._places.kept(_uuid(place_id))
+            title = kept or unread_label(await self._owner.lang(self._pool))
             task = await tasks.create(
                 title=title, source_kind="manual", place_id=place_id, duration_min=duration_min
             )
@@ -332,11 +345,14 @@ class PlanOptionsService:
         now: datetime,
         named: list[str],
         deadline: float,
+        google: dict[str, str],
     ) -> tuple[Day, Entry, list[str]]:
-        """The day again with similar places in its travel matrix (unchanged when there are none)."""
+        """The day again with similar places in its travel matrix (unchanged when there are none). A Google
+        place keeps no name (D-183): its name from this call's search goes to `google` and labels it."""
+        found_names: dict[str, str] = {}
         try:
             similar = await asyncio.wait_for(
-                self._similar(day, entry, _next_stop(day, entry)), _left(deadline)
+                self._similar(day, entry, _next_stop(day, entry), found_names), _left(deadline)
             )
         except TimeoutError:
             _log.info("plan_options_search_failed", cause="time_limit")
@@ -346,6 +362,10 @@ class PlanOptionsService:
         again = await self._planner.gather(
             now, extra_places=similar, include_events=named, all_pairs=True, budget_s=_left(deadline)
         )
+        for pid in similar:
+            info = again.places.get(pid)
+            if info is not None and not info.get("name") and found_names.get(pid):
+                info["name"] = google[pid] = found_names[pid]  # this call's, in memory
         found = _find(again, target)
         return (again, found, similar) if found is not None else (day, entry, [])
 
@@ -731,7 +751,9 @@ class PlanOptionsService:
 
     # --- similar places -----------------------------------------------------------------------------------
 
-    async def _similar(self, day: Day, entry: Entry, nxt: Entry | None) -> list[str]:
+    async def _similar(
+        self, day: Day, entry: Entry, nxt: Entry | None, names: dict[str, str] | None = None
+    ) -> list[str]:
         """Up to four candidate places like the item's (their hours are then looked up), nearest to the way
         first. Searches go through the places service, its providers and the cap."""
         meal = meal_of(entry.title, entry.category)
@@ -767,10 +789,32 @@ class PlanOptionsService:
             )
             if off <= CORRIDOR_M or close:
                 scored.append((off, p["id"]))
+                if names is not None and p.get("name"):
+                    names[p["id"]] = str(p["name"])
         return [pid for _, pid in sorted(scored)[:ALTERNATIVES_CHECKED]]
 
 
 # --- variants ---------------------------------------------------------------------------------------------
+
+
+def _unnamed(body: dict[str, Any], google: dict[str, str], lang: str) -> dict[str, Any]:
+    """The options as stored: each Google name of this call replaced by pisa's label (D-183)."""
+    if not google:
+        return body
+    label = unread_label(lang)
+
+    def walk(value: Any) -> Any:
+        if isinstance(value, str):
+            for name in sorted(google.values(), key=len, reverse=True):
+                value = value.replace(name, label)
+            return value
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        if isinstance(value, dict):
+            return {k: walk(v) for k, v in value.items()}
+        return value
+
+    return walk(body)
 
 
 def _expired() -> PisaError:
@@ -866,7 +910,8 @@ def _variants(
             if best is None:
                 continue
             timing, (start, end) = best
-            label = summary(timing, lang, place=info["name"], after=nxt.title if nxt else None)  # type: ignore[arg-type]
+            place = info["name"] or unread_label(lang)  # a Google place: none of its name is stored
+            label = summary(timing, lang, place=place, after=nxt.title if nxt else None)
             changes = [_move(entry, start, end), _replace(entry, pid)]
             meal_start = start if meal_of(entry.title, entry.category) else None
             out.append(("alternative", changes, label, meal_start, info.get("windows") is None))

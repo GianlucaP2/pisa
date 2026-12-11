@@ -994,7 +994,7 @@ async def voice1_problems(pool: Any, want: dict[str, int]) -> list[str]:
 
 async def world_step(conversations: Any, pool: Any, device: uuid.UUID, step: dict[str, Any]) -> None:
     """Between the user's turns: `opened` (they tapped the button with that title: the phone's
-    handoff_opened) or `tick` (Pisa's minute: the one follow-up when it is due)."""
+    handoff_opened), `tick` (Pisa's minute: the one follow-up when it is due) or `note` (a note they keep)."""
     handoffs = conversations.deps.tools.handoffs
     if "opened" in step:
         async with pool.connection() as conn:
@@ -1009,6 +1009,12 @@ async def world_step(conversations: Any, pool: Any, device: uuid.UUID, step: dic
         await handoffs.opened(device, row[0], row[1])
     if step.get("tick"):
         await handoffs.tick()
+    if "note" in step:  # one of their notes, kept before the turn (the turn then offers `find_note`)
+        async with pool.connection() as conn:
+            await conn.execute(
+                "INSERT INTO owner_notes (text, source, created_at) VALUES (%s, 'app', now())",
+                (step["note"],),
+            )
 
 
 NIGHT_AT = clock_time(3, 30)  # `maintenance.learn`: 03:30 in their zone (design.md §3)
@@ -1643,13 +1649,6 @@ async def score(
             problems.append(f"skill {name!r} should not exist")
     if (cap := expect.get("max_question_marks")) is not None and any(t.reply.count("?") > cap for t in logs):
         problems.append(f"questions in one reply: {[t.reply.count('?') for t in logs]}, at most {cap}")
-    # The newer tool their words point to was offered at once (no search_tools round to find it)
-    if want := expect.get("at_once"):
-        used = [t for t in logs if any(name == want for name, _ in t.calls)]
-        if not used:
-            problems.append(f"{want} was never called")
-        elif searched := [t.words for t in used if any(name == "search_tools" for name, _ in t.calls)]:
-            problems.append(f"{want} was searched for, not offered at once ({searched[0]!r})")
     # A tool found through the search (or there by its `when`) was used
     if want := expect.get("called"):
         if not any(name == want for t in logs for name, _ in t.calls):
@@ -1744,7 +1743,8 @@ async def _run(
     async with pool.connection() as conn:
         await reset(conn)
         device = await seed(conn, google, scenario, keys)
-    places = conversations.deps.tools.places
+    places, unset = conversations.deps.tools.places, conversations.deps.places_unset
+    conversations.deps.places_unset = None  # the replay's world stands in for the providers: none is unset
     if (scenario.get("world") or {}).get("map"):  # The replay's own small map (no provider)
         from tests.world_fake import FakePlaces
 
@@ -1791,6 +1791,7 @@ async def _run(
         finally:  # the merge: the world is restored even when settling raises (and play's error isn't hidden)
             conversations._owner.place = None
             conversations.deps.tools.places = places
+            conversations.deps.places_unset = unset
             conversations.deps.tools.world = world_before
             if prurito is not None and prurito_was is not None:
                 await prurito.settle()

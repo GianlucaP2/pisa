@@ -479,12 +479,10 @@ def test_6_object_event_asked_carries_an_element_id_only() -> None:
             message_of(json.dumps(base | wrong))
 
 
-def test_his_words_ask_to_see_a_drawing_and_the_sheet_is_offered() -> None:
-    from pisa.brain.routing_words import tools_for
-
+def test_his_words_ask_to_see_a_drawing() -> None:
     for words in ("come fa un modello a parlare con un database?", "fammi un grafico delle massime",
                   "fammelo vedere dal lato del database", "draw how DNS works"):  # fmt: skip
-        assert visual.asks(words) and "show_sheet" in tools_for(words), words
+        assert visual.asks(words), words
     for words in ("che ore sono?", "piove domani?", "come funziona? solo testo"):
         assert not visual.asks(words), words
 

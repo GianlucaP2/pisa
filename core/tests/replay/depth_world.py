@@ -1217,6 +1217,9 @@ class DepthWorld:
         p = BY_ID[await self.find(text)]
         return coords(p), p.name, p.id
 
+    async def google_link(self, place_id: str, lang: str) -> tuple[str, str] | None:
+        return None  # the replay's world has no Google places
+
     async def weather(self, where: str | None, when: str | None) -> dict[str, Any]:
         raise PisaError("not_found", "The replay's world has no forecast.", "Say you can't tell the weather")
 

@@ -22,7 +22,13 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     """`pisa doctor`: what in this server's configuration weakens it, each with what to do. Offline: it reads
     the settings only. 0 when nothing is found, 1 with a warning per finding. `--live`: also opens a real
     session with natural mode's talker (`cli_doctor`), which spends a little."""
-    from pisa.cli_doctor import app_id_findings, app_id_note, gmail_catchup_note, gmail_stalled_findings
+    from pisa.cli_doctor import (
+        app_id_findings,
+        app_id_note,
+        apple_maps_findings,
+        gmail_catchup_note,
+        gmail_stalled_findings,
+    )
     from pisa.domain import executor, experimental, guide
     from pisa.infra.keys import KeyStore
 
@@ -35,6 +41,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     elif not _pairing_possible(settings):  # nothing can pair, so a new server can't be used
         findings.append("pairing_off")
     findings.extend(app_id_findings(settings))
+    findings.extend(apple_maps_findings(settings))  # a stored key or order, ignored since 0.1.18
     for key in findings:
         print(f"warning: {guide.doctor_text(key, settings.language)}", file=sys.stderr)
     if stalled := gmail_stalled_findings(settings):  # read live from the database, when it answers
@@ -70,6 +77,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     enabled = enabled_features(settings)
     if not experimental.on(executor.FEATURE, enabled):  # a note, not a finding: off is the default
         print(guide.doctor_text("executor_off", settings.language))
+    if settings.osm_enabled and not settings.review_mode:  # a note, not a finding: a disclosure
+        print(guide.doctor_text("osm_position_sent", settings.language))
     if app_id_note(settings):
         print(guide.doctor_text("app_id_unset", settings.language))
     if catchup := gmail_catchup_note(settings):  # a note, not a finding: it already happened
@@ -605,9 +614,13 @@ def _cmd_secrets_set_apns(args: argparse.Namespace) -> int:
 
 
 def _cmd_secrets_set_maps(args: argparse.Namespace) -> int:
+    from pisa.domain import places
     from pisa.infra.keys import KeyStore
-    from pisa.services.place_providers import set_maps_key
+    from pisa.services.place_providers import apple_refusal, set_maps_key
 
+    if places.APPLE_MAPS_STOPPED:  # 0.1.18: Apple Maps is never turned on (the Apple code goes in 0.1.19)
+        print(f"error: {apple_refusal().message}", file=sys.stderr)
+        return 2
     settings = get_settings()
     store = KeyStore(settings.secrets_key)
     if not store.can_store:

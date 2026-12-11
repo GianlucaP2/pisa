@@ -35,7 +35,7 @@ from tests.test_follow import (
     run,
     track,
 )
-from tests.test_plan_options import NOW, TZ, apple_place, make_trip_day
+from tests.test_plan_options import NOW, TZ, google_place, make_trip_day
 from tests.test_planner import place, with_place
 from tests.test_stays import CAFE, MUSEUM
 
@@ -287,7 +287,9 @@ def with_options(
 
 def sambalaya() -> FakePlaces:
     fake = FakePlaces()
-    fake.apple_search = {"results": [apple_place("Toko Sambalaya", (52.344, 4.867), "Restaurant")]}
+    fake.google_search = {
+        "places": [google_place("ChIJtokosambalaya01", "Toko Sambalaya", (52.344, 4.867), "restaurant")]
+    }
     return fake
 
 
@@ -308,12 +310,12 @@ def test_an_alternative_is_costed_at_its_own_place(db, secrets_key, trip_day) ->
         there = next(o for o in got["options"] if "Sambalaya" in o["summary"])
         return there, await service.apply(got["options_id"], there["id"])
 
-    option, applied = with_options(db, secrets_key, go, fake=sambalaya(), keys=("apple",))
+    option, applied = with_options(db, secrets_key, go, fake=sambalaya(), keys=("google",))
     assert trips(option["plan"]) == trips(applied)
     toko = next(i for i in applied["items"] if i.get("event_id") == trip_day["lunch"])
     leg = next(i for i in applied["items"] if i["kind"] == "travel" and i["to_place_id"] == toko["place_id"])
     assert leg["minutes"] < 8 and option["effects"]["extra_travel_min"] < 0  # nearer than Visbar, and says so
-    assert option["why"].endswith("orari non noti.")  # Apple gives no hours (answer 5)
+    assert option["why"].endswith("orari non noti.")  # Google's search gives no hours (answer 5)
 
 
 def test_one_options_set_applies_once(db, secrets_key, trip_day) -> None:  # type: ignore[no-untyped-def]
@@ -342,7 +344,7 @@ def test_undo_removes_the_whole_option(db, secrets_key, trip_day) -> None:  # ty
         made = await service.adjustments()
         return made, await service.undo(made[-1]["id"], device=None)  # the second row of the two
 
-    made, undone = with_options(db, secrets_key, go, fake=sambalaya(), keys=("apple",))
+    made, undone = with_options(db, secrets_key, go, fake=sambalaya(), keys=("google",))
     assert [a["action"] for a in made] == ["move", "replace_place"]
     assert made[0]["option_ref"] == made[1]["option_ref"]
     assert undone == ["move", "replace_place"]
@@ -418,7 +420,7 @@ def test_fit_offers_a_similar_place_when_nothing_fits_on_time(  # type: ignore[n
     async def go(service: PlanOptionsService, clock: Clock) -> dict[str, Any]:
         return await service.options({"event_id": trip_day["lunch"]}, "fit")
 
-    got = with_options(db, secrets_key, go, fake=sambalaya(), keys=("apple",))
+    got = with_options(db, secrets_key, go, fake=sambalaya(), keys=("google",))
     summaries = [o["summary"] for o in got["options"]]
     assert "Adesso da Toko Sambalaya" in summaries and "Salta Pranzo: Visbar Zilverschub" in summaries
 

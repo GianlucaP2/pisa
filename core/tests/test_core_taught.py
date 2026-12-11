@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from pisa.brain import routing_words
 from pisa.domain import memoria as memoria_rules
 from pisa.domain import note as rules
 from tests.conftest import pair
@@ -70,7 +69,6 @@ def test_a_telling_offers_remember_instruction(words: str) -> None:
 def test_a_request_does_not(words: str) -> None:
     assert not rules.teaches(words)
     assert not memoria_rules.asks_to_keep(words)
-    assert "remember_instruction" not in routing_words.tools_for(words)
 
 
 def test_the_cap_holds_in_the_database(db) -> None:  # type: ignore[no-untyped-def]

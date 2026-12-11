@@ -178,6 +178,14 @@ class Settings(CatalogSettings):
     # "Attività", "Evento") and no body; on, the body also carries the item's own words (never a stranger's:
     # an invite's or an email's title stays off the lock screen).
     phone_notify_details: bool = False
+    # Google Maps Platform keys (the operator's, from the environment; never in the repo or a log). The
+    # server key
+    # calls Places and Routes for every place search, detail sheet, photo and leg; with none, a key set
+    # from the
+    # app (Settings → Places) is used. The iOS key is the one the app draws its map with: restricted to the
+    # app's bundle id in Google Cloud, and given only to a paired device (`GET /v1/app/config`).
+    google_maps_server_key: SecretStr | None = None
+    google_maps_ios_key: SecretStr | None = None
     # OpenStreetMap, the places fallback after the phone and Google (`pisa/connectors/osm.py`): free, no key.
     # Off: no OSM service is ever called. The geocoder answers place searches (photon or nominatim); each
     # backend's base URL can be the operator's own instance. Overpass answers "a pharmacy near me".
@@ -322,6 +330,12 @@ class Settings(CatalogSettings):
     def proxy_networks(self) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
         """PISA_TRUSTED_PROXIES as networks (empty: no proxy is trusted)."""
         return tuple(ipaddress.ip_network(p, strict=False) for p in _parts(self.trusted_proxies))
+
+    @field_validator("google_maps_server_key", "google_maps_ios_key", mode="after")
+    @classmethod
+    def _maps_key(cls, value: SecretStr | None) -> SecretStr | None:
+        """An empty variable (the .env.example line) is no key."""
+        return value if value is not None and value.get_secret_value().strip() else None
 
     @field_validator("secrets_key", mode="after")
     @classmethod

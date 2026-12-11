@@ -20,10 +20,12 @@ welcome, the talk data channel and the AG-UI and A2UI frames all read them here.
 # /v1/questions/{id}/answer` and `/undo`, the signed ops `perception_on`, `perception_off` and
 # `perception_answer`, the erase family `perception`, and the features `perception` and `perception.cards`;
 # 2.10 (additive): questions and maybe-late lines carry real content, the `applied` card kind, the signed undo
-# (`pisa-undo/1`), the key promotion setting, the perception export, the texts digest, the phone-keys list.
+# (`pisa-undo/1`), the key promotion setting, the perception export, the texts digest, the phone-keys list;
+# 2.11 (additive): `GET /v1/conversations` and its turns with what each turn showed, `GET /v1/app/config`, the
+# place sheet's Google fields, the turn error codes the app localises, and the named show-ack refusal codes.
 # `negotiated_at_least` is how a route or a frame gates on a minor: the `/v2/live` welcome's `contract` is the
 # latest minor the app and this server share (`api/live.negotiate`), `services/session.Negotiated.contract`
-CONTRACT = "2.10"
+CONTRACT = "2.11"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -36,6 +38,7 @@ CONTRACTS = (
     "2.8",
     "2.9",
     "2.10",
+    "2.11",
 )  # every minor of it this server speaks: an app that lists any of them is served
 
 

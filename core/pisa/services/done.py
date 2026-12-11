@@ -45,7 +45,8 @@ Source = Literal["stay", "voice"]
 # A stay closes a task once a day, and never one the user reopened today (an Undo, of a stay's close or of a
 # voice one).
 _TASKS_SQL = (
-    "SELECT t.id::text, t.title, t.due_at, t.place_id::text, p.lat, p.lon, p.name, p.category, "
+    "SELECT t.id::text, t.title, t.due_at, t.place_id::text, p.lat, p.lon, "
+    "coalesce(p.name, t.place_text) AS name, p.category, "
     "t.source_kind, t.place_by_owner, t.created_at FROM tasks t JOIN places p ON p.id = t.place_id "
     "WHERE t.status = 'open' AND NOT EXISTS (SELECT 1 FROM done_by_presence d WHERE d.task_id = t.id "
     "AND d.day = %s AND (d.source = 'stay' OR d.undone_at IS NOT NULL))"
@@ -57,7 +58,9 @@ _NOT_ATTENDED = (
 )
 _EVENTS_SQL = (
     "SELECT DISTINCT ON (e.id) e.calendar_id, e.id, e.title, e.starts_at, e.ends_at, e.place_id::text, "  # noqa: S608
-    "p.lat, p.lon, p.name, p.category FROM calendar_events e JOIN places p ON p.id = e.place_id "
+    "p.lat, p.lon, "
+    "coalesce(p.name, e.location) AS name, p.category "
+    "FROM calendar_events e JOIN places p ON p.id = e.place_id "
     "WHERE NOT e.all_day AND e.status <> 'cancelled' AND " + _NOT_ATTENDED + "AND e.starts_at < %s "
     "AND e.ends_at > %s AND NOT EXISTS (SELECT 1 FROM done_by_presence d WHERE d.event_id = e.id "
     "AND (d.source = 'stay' OR d.undone_at IS NOT NULL)) ORDER BY e.id, e.calendar_id"
@@ -293,7 +296,8 @@ class DoneService:
         async with self._pool.connection() as conn:
             tasks = await (
                 await conn.execute(
-                    "SELECT t.id::text, t.title, p.id::text, p.name, p.category, t.due_at FROM tasks t "
+                    "SELECT t.id::text, t.title, p.id::text, "
+                    "coalesce(p.name, t.place_text) AS name, p.category, t.due_at FROM tasks t "
                     "LEFT JOIN places p ON p.id = t.place_id WHERE t.status = 'open' "
                     # one order for the question and the pick: "il secondo" names the same task both times
                     "ORDER BY t.created_at, t.title, t.id"
@@ -301,7 +305,8 @@ class DoneService:
             ).fetchall()
             events = await (
                 await conn.execute(
-                    "SELECT DISTINCT ON (e.id) e.calendar_id, e.id, e.title, p.id::text, p.name, p.category, "  # noqa: S608
+                    "SELECT DISTINCT ON (e.id) e.calendar_id, e.id, e.title, p.id::text, "  # noqa: S608
+                    "coalesce(p.name, e.location) AS name, p.category, "
                     "e.all_day, e.starts_at, e.ends_at FROM calendar_events e LEFT JOIN places p "
                     "ON p.id = e.place_id WHERE e.status <> 'cancelled' AND "
                     + _NOT_ATTENDED
@@ -359,7 +364,8 @@ class DoneService:
             home = await home_store.read(conn)
             rows = await (
                 await conn.execute(
-                    "SELECT e.calendar_id, e.id, e.title, p.id::text, p.name, p.category, p.lat, p.lon, "  # noqa: S608
+                    "SELECT e.calendar_id, e.id, e.title, p.id::text, "  # noqa: S608
+                    "coalesce(p.name, e.location) AS name, p.category, p.lat, p.lon, "
                     "e.starts_at, e.ends_at, EXISTS (SELECT 1 FROM thing_items ti JOIN thing_items mine "
                     "ON mine.thing_id = ti.thing_id AND mine.item_kind = 'task' AND mine.item_ref = ANY(%s) "
                     "WHERE ti.item_kind = 'event' AND ti.item_ref = e.id) FROM calendar_events e "

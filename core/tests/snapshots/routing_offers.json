@@ -7,12 +7,9 @@
  "aire_words_and_question": {
   "note_aire": "absent -> search"
  },
- "ask_again_words": {
-  "note_hunch": "search -> loaded"
- },
+ "ask_again_words": {},
  "ask_again_words_and_raised": {
-  "ask_again": "absent -> search",
-  "note_hunch": "search -> loaded"
+  "ask_again": "absent -> search"
  },
  "autonomy_yes_words": {},
  "autonomy_yes_words_and_proposal": {
@@ -26,12 +23,8 @@
  "cancel_reminder_words_and_a_reminder": {
   "cancel_reminder": "absent -> search"
  },
- "close_day_words": {
-  "close_day": "search -> loaded"
- },
- "country_words": {
-  "set_task_country": "search -> loaded"
- },
+ "close_day_words": {},
+ "country_words": {},
  "course_words": {},
  "course_words_and_courses": {
   "learn_ask": "absent -> search",
@@ -51,12 +44,9 @@
   "save_drawing": "absent -> search"
  },
  "drawing_words_box_off": {
-  "show_drawing": "search -> absent",
-  "show_sheet": "search -> loaded"
+  "show_drawing": "search -> absent"
  },
- "drawing_words_box_on": {
-  "show_sheet": "search -> loaded"
- },
+ "drawing_words_box_on": {},
  "email_words": {},
  "email_words_google_off": {
   "read_my_email": "loaded -> absent",
@@ -64,7 +54,9 @@
  },
  "events_words": {},
  "findings_kept": {
-  "my_findings": "absent -> loaded"
+  "my_findings": "absent -> loaded",
+  "show_findings": "search -> loaded",
+  "show_sheet": "search -> loaded"
  },
  "fog_words": {},
  "fog_words_and_places": {
@@ -76,19 +68,10 @@
   "health_summary": "search -> absent"
  },
  "help_words": {},
- "hunch_words": {
-  "note_hunch": "search -> loaded"
- },
- "instruction_forget_words": {
-  "forget_instruction": "search -> loaded",
-  "remember_instruction": "search -> loaded"
- },
- "instruction_keep_words": {
-  "remember_instruction": "search -> loaded"
- },
- "intention_words": {
-  "keep_intention": "search -> loaded"
- },
+ "hunch_words": {},
+ "instruction_forget_words": {},
+ "instruction_keep_words": {},
+ "intention_words": {},
  "intentions_plain_words": {
   "my_intentions": "absent -> search",
   "resume_intention": "absent -> search"
@@ -103,17 +86,13 @@
   "prepare_message": "search -> absent"
  },
  "money_words": {},
- "note_words": {
-  "save_note": "search -> loaded"
- },
+ "note_words": {},
  "notes_kept": {
   "find_note": "search -> loaded"
  },
  "obligations_words": {},
  "open_app_words": {},
- "place_note_words": {
-  "remember_at_place": "search -> loaded"
- },
+ "place_note_words": {},
  "plain": {
   "loaded": [
    "add_task",
@@ -133,10 +112,14 @@
    "get_plan",
    "get_tasks",
    "get_weather",
+   "map_search",
    "mark_done",
    "move_event",
    "my_recent_decisions",
+   "open_at",
+   "place_details",
    "read_my_email",
+   "read_page",
    "remember_to",
    "show_changes",
    "show_glyph_matrix",
@@ -148,6 +131,8 @@
    "show_setting",
    "stop_everything",
    "undo_last_change",
+   "walk_times",
+   "web_search",
    "what_now",
    "where_am_i"
   ],
@@ -190,7 +175,6 @@
    "list_documents",
    "list_place_notes",
    "low_priority_list",
-   "map_search",
    "money_back",
    "money_recent",
    "nearest_pharmacy",
@@ -198,9 +182,7 @@
    "next_departures",
    "note_hunch",
    "obligations",
-   "open_at",
    "open_in_app",
-   "place_details",
    "plan_options",
    "plan_stop",
    "plan_task",
@@ -211,7 +193,6 @@
    "prepare_shopping",
    "prepare_table",
    "propose_setting_change",
-   "read_page",
    "recall",
    "remember_about_me",
    "remember_about_person",
@@ -264,10 +245,8 @@
    "transit_alerts",
    "travel_time",
    "undo_adjustment",
-   "walk_times",
    "warranty_check",
    "weather_alerts",
-   "web_search",
    "what_did_i_do",
    "what_you_know_about_me",
    "while_i_was_away",
@@ -288,8 +267,10 @@
   "note_aire": "absent -> search",
   "resume_intention": "absent -> search",
   "save_drawing": "absent -> search",
+  "show_findings": "search -> loaded",
   "show_fog_of_war": "absent -> search",
   "show_map_of_life": "absent -> search",
+  "show_sheet": "search -> loaded",
   "show_view": "absent -> search",
   "storyline_progress": "absent -> search",
   "their_time": "absent -> search"
@@ -318,18 +299,14 @@
  "save_view_words": {},
  "save_view_words_sheet_on_screen": {},
  "setting_words": {},
- "sheet_words": {
-  "show_sheet": "search -> loaded"
- },
+ "sheet_words": {},
  "slots_words": {},
  "storyline_words": {},
  "storyline_words_and_storyline": {
   "storyline_progress": "absent -> search"
  },
  "table_words": {},
- "team_words": {
-  "tell_the_team": "search -> loaded"
- },
+ "team_words": {},
  "their_time_words": {},
  "their_time_words_and_zone": {
   "their_time": "absent -> search"
@@ -338,16 +315,10 @@
  "view_named_and_views": {
   "show_view": "absent -> search"
  },
- "waiting_words": {
-  "keep_intention": "search -> loaded"
- },
+ "waiting_words": {},
  "waiting_words_and_intentions": {
-  "keep_intention": "search -> loaded",
   "my_intentions": "absent -> search",
   "resume_intention": "absent -> search"
  },
- "wish_words": {
-  "remember_instruction": "search -> loaded",
-  "wish_skill": "search -> loaded"
- }
+ "wish_words": {}
 }

@@ -1,6 +1,6 @@
 [project]
 name = "pisa-assistant"
-version = "0.1.17"
+version = "0.1.18"
 description = "Pisa Core: the always-on personal assistant hub"
 
 requires-python = ">=3.12"
@@ -84,7 +84,7 @@ testpaths = ["tests"]
 addopts = "-ra"
 # pass or skip: pytest removes the run's temp dirs; a failed test's stay for the last 3 runs
 tmp_path_retention_policy = "failed"
-markers = ["db: needs the throwaway test Postgres (PISA_TEST_ADMIN_URL)", "sim_pack: renders the frozen packs with the private simulator in ../sim (about a minute of `uv run`); leave out with -m 'not sim_pack'"]
+markers = ["db: needs the throwaway test Postgres (PISA_TEST_ADMIN_URL)", "apple_stopped: runs with the Apple Maps refusal in force (the rest of the suite opens it, until the Apple code goes in 0.1.19)", "sim_pack: renders the frozen packs with the private simulator in ../sim (about a minute of `uv run`); leave out with -m 'not sim_pack'"]
 
 # Layer rules. Inner layers never import outer ones.
 [tool.importlinter]

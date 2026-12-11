@@ -215,8 +215,33 @@ def provider_failed(exc: Exception) -> bool:
     return isinstance(exc, (ModelAPIError, UnexpectedModelBehavior, httpx.HTTPError))
 
 
+# what the app is told for a failure's `detail` (D-184 s6); any other provider failure is `model_unavailable`
+_BAD_ANSWER = {"token_limit", "empty", "invalid_output"}
+
+
+def model_code_of(err: PisaError) -> str:
+    """The closed code the app shows for a provider's failure: never the provider's words."""
+    if err.code == "rate_limited":
+        return "rate_limited"
+    if err.detail == "timeout":
+        return "model_timeout"
+    if err.detail == "content_filter":
+        return "model_refused"
+    if err.detail in _BAD_ANSWER:
+        return "model_bad_answer"
+    return "model_unavailable"
+
+
 def map_provider_error(exc: Exception, spec: ProviderSpec, ref: ModelRef, secret: str | None) -> PisaError:
-    """Turn a Pydantic AI / SDK failure into a protocol error naming the provider and the HTTP status."""
+    """A Pydantic AI / SDK failure as a protocol error: the words name the provider and the HTTP status for
+    the operator's logs and settings; the app is shown only its `model_code`."""
+    err = _provider_error(exc, spec, ref, secret)
+    if err.code in ("provider_error", "rate_limited"):
+        err.model_code = model_code_of(err)
+    return err
+
+
+def _provider_error(exc: Exception, spec: ProviderSpec, ref: ModelRef, secret: str | None) -> PisaError:
     name = spec.name
     if spec.compatible and (own := own_server_error(exc, spec)) is not None:
         return own
@@ -258,7 +283,12 @@ def map_provider_error(exc: Exception, spec: ProviderSpec, ref: ModelRef, secret
             "Try again; if it repeats, choose another model in Settings → AI models",
         )
     if isinstance(exc, ModelRequestTimeout):
-        return PisaError("provider_error", f"{name} did not answer within {exc.timeout:g} s.", "Try again")
+        return PisaError(
+            "provider_error",
+            f"{name} did not answer within {exc.timeout:g} s.",
+            "Try again",
+            detail="timeout",
+        )
     if isinstance(exc, ModelAPIError):
         detail = redact(str(exc), secret)[:200]
         return PisaError(
@@ -539,7 +569,8 @@ class ModelGateway:
                 slot=slot,
                 model=str(ref),
                 code=err.code,
-                cause=err.message,
+                shown=err.model_code,
+                cause=err.detail or None,
                 trace_id=trace_id,
             )
             raise err from None

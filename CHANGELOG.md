@@ -7,6 +7,23 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.18
+
+Contract 2.11 (additive). Migrations 0048, 0049 and 0050. Use it with the pisa app build 78.
+
+- **Places run on Google Maps.**
+  - Put the restricted keys in your configuration: `PISA_GOOGLE_MAPS_SERVER_KEY` for the server and `PISA_GOOGLE_MAPS_IOS_KEY` for the app.
+  - Google runs after your OK in Settings → Connections, within the monthly cap you set.
+  - A place's details are read fresh each time you open it. pisa keeps only Google's place ids, and coordinates for at most 30 days, in its places list, conversations and research notes. pisa keeps its own reasons, not Google's facts.
+  - Apps before 2.11 see Google's places as a list credited Google Maps, without the map.
+  - The server no longer stores Apple Maps results; Apple's maps stay on the phone. The city you are in is named by OpenStreetMap when it is on, or not at all.
+- **What pisa shows reaches your phone, or it says why not.** A view the phone doesn't confirm comes back with a reason. A place card with a line that is too long is trimmed, no longer refused.
+- **Your earlier conversations can be read back,** with what each answer showed, so the app keeps them after a relaunch.
+- **Every write says what it did.** Tasks told apart only by a number ("phase 1", "phase 2") are no longer taken for duplicates, and a write that doesn't happen says why.
+- **Errors arrive as codes the app shows in your language,** with what to do next. A model answer pisa can't use is retried once.
+- **pisa no longer says a capability is off when it works.** Its place, web and display tools are always at hand; the rest are listed for it to load.
+- **A place Google says is closed now is shown as closed,** even when its usual hours say open.
+
 ### 0.1.17
 
 Contract stays 2.10, no new migration. 0.1.17 is 0.1.16 with a build fix; install 0.1.17 (the v0.1.15.1 and v0.1.16 tags have no build).

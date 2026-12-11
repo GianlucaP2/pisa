@@ -20,6 +20,7 @@ ends the same way, without that frame (`session_expired` in JSON mode).
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -28,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import Receive, Scope, Send
 
 from pisa.api import schemas
-from pisa.api.deps import DeviceDep, RuntimeDep
+from pisa.api.deps import DeviceDep, RuntimeDep, client_contract
 from pisa.api.live import SESSION_EXPIRED, expire_session
 from pisa.api.rest import ERROR_RESPONSES
 from pisa.domain.errors import PisaError
@@ -50,6 +51,11 @@ router = APIRouter(prefix="/v2", tags=["live"], responses=ERROR_RESPONSES)
 # the run's `pisa.*` events all go, as on a socket that picked them (an AG-UI client ignores what it
 # can't draw).
 HTTP_NEGOTIATED = Negotiated(catalogs=[a2ui.CATALOG_ID], rings=[0, 1], mcp_apps=False, extensions=None)
+
+
+def negotiated_for(request: Request) -> Negotiated:
+    """What a run over HTTP draws, in the contract its `X-Pisa-Contract` names (None: it names none)."""
+    return replace(HTTP_NEGOTIATED, contract=client_contract(request))
 
 
 class RunAgentInput(BaseModel):
@@ -131,13 +137,13 @@ def _ended(frame: dict[str, Any], run_id: str) -> bool:
 
 
 async def _start(
-    body: RunAgentInput, device: Device, runtime: Runtime, registry: SessionRegistry
+    body: RunAgentInput, device: Device, runtime: Runtime, registry: SessionRegistry, negotiated: Negotiated
 ) -> tuple[DeviceSession, _Collected]:
     """The run started in a session of its own, held in the registry; its frames arrive on the transport's
     queue. 400 for an input it can't take."""
     live = LiveSession(str(device.id), clock_ms=lambda: int(runtime.clock().timestamp() * 1000))
     run = _Collected(live, registry)
-    session = DeviceSession(run, device, runtime, live, HTTP_NEGOTIATED)
+    session = DeviceSession(run, device, runtime, live, negotiated)
     registry.register_run(session)
     pisa = (body.forwardedProps or {}).get("pisa")
     action = pisa.get("a2uiAction") if isinstance(pisa, dict) else None
@@ -202,7 +208,7 @@ async def run_agent(body: RunAgentInput, request: Request, device: DeviceDep, ru
     `{events}` within 8 s, or 202 with `runId`. The bearer is a session token (`POST /v1/devices/session`); a
     turn needs the user's AI consent, or it ends with `RUN_ERROR ai_consent_required` (CONTRACT-2 §4.4)."""
     registry: SessionRegistry = request.app.state.sessions
-    session, run = await _start(body, device, runtime, registry)
+    session, run = await _start(body, device, runtime, registry, negotiated_for(request))
     if "text/event-stream" in request.headers.get("accept", ""):
         return _RunStream(session, run, body.runId)
     events: list[dict[str, Any]] = []

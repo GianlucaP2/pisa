@@ -397,8 +397,13 @@ def test_every_turn_offers_the_same_tools_in_the_same_order(db, secrets_key) -> 
             await service.respond(device_id, "e ora?", "it-IT", emit, trace_id="b")  # no phone to show on
 
     run(go)
-    assert len(offered) == 2 and "show_place" in offered[0]
-    assert offered[0] == offered[1]
+    assert len(offered) == 2 and offered[0] == offered[1]
+    # the tier `voice` is loaded on every turn (D-184 §7), whatever was said: the presentation tools that need
+    # no service here (the places and the web need the places service: `test_no_word_list_offers`); the sheet
+    # is behind the catalog (the 20,000-token budget of D-185)
+    for name in ("show_place", "compare_places"):
+        assert name in offered[0], name
+    assert "show_sheet" not in offered[0]
 
 
 # --- The presentation toolset --------------------------------------------------------------

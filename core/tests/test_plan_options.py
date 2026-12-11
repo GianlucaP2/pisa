@@ -100,26 +100,44 @@ def apple_place(name: str, where: tuple[float, float], category: str) -> dict[st
     }
 
 
+def google_place(place_id: str, name: str, where: tuple[float, float], kind: str) -> dict[str, Any]:
+    return {
+        "id": place_id,
+        "displayName": {"text": name, "languageCode": "nl"},
+        "formattedAddress": f"{name} {kind}, Amsterdam",
+        "location": {"latitude": where[0], "longitude": where[1]},
+        "primaryType": kind,
+    }
+
+
 def test_a_similar_place_on_the_way(db, secrets_key, trip_day) -> None:  # type: ignore[no-untyped-def]
     """A restaurant on the way from the hostel to Spiraal is offered; a café 3 km off the way and a museum are
-    not. Apple gives no hours, so the place counts as open."""
+    not. Google gives no hours for it, so the place counts as open. Search runs on Google since 0.1.18: the
+    option's label names the place as this call's search found it, while the stored options and the places
+    table keep no Google name (D-183)."""
     fake = FakePlaces()
     on_the_way = (52.344, 4.867)  # between the hostel and Spiraal
-    fake.apple_search = {
-        "results": [
-            apple_place("Toko Sambalaya", on_the_way, "Restaurant"),
-            apple_place("Café Far Away", (52.393, 4.856), "Cafe"),
-            apple_place("Prentenmuseum", (52.351, 4.855), "Museum"),
+    fake.google_search = {
+        "places": [
+            google_place("ChIJtokosambalaya01", "Toko Sambalaya", on_the_way, "restaurant"),
+            google_place("ChIJcafefaraway0002", "Café Far Away", (52.393, 4.856), "cafe"),
+            google_place("ChIJprentenmuseum03", "Prentenmuseum", (52.351, 4.855), "museum"),
         ]
     }
-    got = options(db, secrets_key, {"event_id": trip_day["lunch"]}, "alternative", fake=fake, keys=("apple",))
+    got = options(
+        db, secrets_key, {"event_id": trip_day["lunch"]}, "alternative", fake=fake, keys=("google",)
+    )
     summaries = [o["summary"] for o in got["options"]]
     assert set(summaries) == {"Adesso da Toko Sambalaya", "Salta Pranzo: Visbar Zilverschub"}
     there = next(o for o in got["options"] if o["summary"] == "Adesso da Toko Sambalaya")
     assert [c["action"] for c in there["changes"]] == ["move", "replace_place"]
-    alt = db.execute("SELECT name FROM places WHERE id = %s", (there["changes"][1]["place_id"],)).fetchone()
-    assert alt == ("Toko Sambalaya",)
+    alt = db.execute(
+        "SELECT name, google_place_id FROM places WHERE id = %s", (there["changes"][1]["place_id"],)
+    ).fetchone()
+    assert alt == (None, "ChIJtokosambalaya01")
     assert not any("Far Away" in s or "Prentenmuseum" in s for s in summaries)
+    (stored,) = db.execute("SELECT body::text FROM plan_options").fetchone()  # type: ignore[misc]
+    assert "Toko Sambalaya" not in stored and "Adesso da Posto su Google Maps" in stored
 
 
 def test_meals_stay_in_their_window(db, secrets_key) -> None:  # type: ignore[no-untyped-def]

@@ -80,7 +80,7 @@ def test_a_website_or_the_senders_company_is_no_place() -> None:
 
 
 class Amsterdam:
-    """The user is in Amsterdam; Apple knows a tobacconist there and the Rome parcel point's street."""
+    """The user is in Amsterdam; places run on Google (the shops), and OpenStreetMap is the geocoder."""
 
     @staticmethod
     def fake():  # type: ignore[no-untyped-def]
@@ -89,36 +89,57 @@ class Amsterdam:
         from tests.places_fake import FakePlaces
 
         class Fake(FakePlaces):
-            def _apple_reverse(self, request: httpx.Request) -> httpx.Response:
-                return self._apple_auth(request) or httpx.Response(200, json={"results": [{
-                    "name": "Damrak 1", "coordinate": {"latitude": AMSTERDAM[0], "longitude": AMSTERDAM[1]},
-                    "formattedAddressLines": ["Damrak 1", "1012 LG Amsterdam", "Nederland"]}]})  # fmt: skip
+            def _osm_reverse(self, request: httpx.Request) -> httpx.Response:
+                return httpx.Response(200, json={"type": "FeatureCollection", "features": [self.photon(
+                    1, "Amsterdam", AMSTERDAM[0], AMSTERDAM[1], street="Damrak", housenumber="1",
+                    postcode="1012 LG", city="Amsterdam", country="Nederland")]})  # fmt: skip
 
-            def _apple_search(self, request: httpx.Request) -> httpx.Response:  # every shop nearby
-                return self._apple_auth(request) or httpx.Response(200, json=self.apple_search)
+            def _google_search(self, request: httpx.Request) -> httpx.Response:  # every shop nearby
+                return httpx.Response(200, json=self.google_search)
 
-            def _apple_geocode(self, request: httpx.Request) -> httpx.Response:
+            def _osm_search(self, request: httpx.Request) -> httpx.Response:
                 q = request.url.params["q"]
-                rome = {
-                    "name": "Via Finta 10",
-                    "coordinate": {"latitude": 41.943, "longitude": 12.531},
-                    "formattedAddressLines": ["Via Finta 10", "00176 Roma RM", "Italia"],
-                    "structuredAddress": {"locality": "Roma", "thoroughfare": "Via Finta"},
-                }
-                return self._apple_auth(request) or httpx.Response(
-                    200, json={"results": [rome] if "Finta" in q or "PuntoPoste" in q else []}
+                rome = self.photon(
+                    2,
+                    "Via Finta 10",
+                    41.943,
+                    12.531,
+                    street="Via Finta",
+                    housenumber="10",
+                    postcode="00176",
+                    city="Roma",
+                    country="Italia",
                 )
+                found = [rome] if "Finta" in q or "PuntoPoste" in q else []
+                return httpx.Response(200, json={"type": "FeatureCollection", "features": found})
 
         fake = Fake()
 
         def shop(pid: str, name: str, at: tuple[float, float], street: str, city: str) -> dict[str, object]:
-            return {"id": pid, "name": name, "coordinate": {"latitude": at[0], "longitude": at[1]},
-                    "formattedAddressLines": [street, city, "Nederland"], "poiCategory": "Store"}  # fmt: skip
+            return {
+                "id": pid,
+                "displayName": {"text": name, "languageCode": "nl"},
+                "formattedAddress": f"{street}, {city}, Nederland",
+                "location": {"latitude": at[0], "longitude": at[1]},
+                "primaryType": "store",
+            }
 
-        fake.apple_search = {
-            "results": [
-                shop("I1", "Tabak 104", (52.413, 4.869), "Verzonnenstraat 1", "1012 NX Amsterdam"),
-                shop("I2", "Albert Heijn", (52.405, 4.889), "Fantasieplein 5", "1071 DJ Amsterdam"),
+        fake.google_search = {
+            "places": [
+                shop(
+                    "ChIJtabak104amsterd",
+                    "Tabak 104",
+                    (52.413, 4.869),
+                    "Verzonnenstraat 1",
+                    "1012 NX Amsterdam",
+                ),
+                shop(
+                    "ChIJalbertheijn0005",
+                    "Albert Heijn",
+                    (52.405, 4.889),
+                    "Fantasieplein 5",
+                    "1071 DJ Amsterdam",
+                ),
             ]
         }
         return fake
@@ -130,7 +151,12 @@ def resolve_tasks(db, secrets_key, *texts: str):  # type: ignore[no-untyped-def]
     ids = [add_task(db, f"Task {i}", rome(2026, 10, 22).date(), place=t) for i, t in enumerate(texts)]
     at_location(db, AMSTERDAM, rome(2026, 10, 22, 9, 59))
     run_places(
-        db, secrets_key, Amsterdam.fake(), rome(2026, 10, 22, 10), lambda env: env.places.resolve_pending()
+        db,
+        secrets_key,
+        Amsterdam.fake(),
+        rome(2026, 10, 22, 10),
+        lambda env: env.places.resolve_pending(),
+        osm_on=True,
     )
     return [
         db.execute("SELECT place_id IS NOT NULL, place_elsewhere FROM tasks WHERE id = %s", (i,)).fetchone()
@@ -263,8 +289,8 @@ ROME = (41.927, 12.512)
 
 
 class Travels:
-    """Apple answers by place and language: Amsterdam is Amsterdam in both; Rome is "Roma" in Italian and
-    "Rome" in English, in the reverse geocode and in the parcel point's address."""
+    """OpenStreetMap answers by place and language: Amsterdam is Amsterdam in both; Rome is "Roma" in Italian
+    and "Rome" in English, in the reverse geocode and in the parcel point's address."""
 
     @staticmethod
     def fake():  # type: ignore[no-untyped-def]
@@ -276,24 +302,21 @@ class Travels:
             return "Roma" if lang.startswith("it") else "Rome"
 
         def reverse(request: httpx.Request) -> httpx.Response:
-            lat = float(request.url.params["loc"].split(",")[0])
-            name = "Amsterdam" if lat > 50 else city(request.url.params["lang"])
-            line = "1012 LG Amsterdam" if lat > 50 else f"00184 {name} RM"
-            return fake._apple_auth(request) or httpx.Response(200, json={"results": [{
-                "name": "x", "coordinate": {"latitude": lat, "longitude": 5.0},
-                "formattedAddressLines": ["Via 1", line, "Italia"]}]})  # fmt: skip
+            lat = float(request.url.params["lat"])
+            name = "Amsterdam" if lat > 50 else city(request.url.params.get("lang", "it"))
+            return httpx.Response(200, json={"type": "FeatureCollection", "features": [fake.photon(
+                3, name, lat, 5.0, street="Via", housenumber="1", postcode="00184", city=name,
+                country="Italia")]})  # fmt: skip
 
-        def geocode(request: httpx.Request) -> httpx.Response:
-            q, name = request.url.params["q"], city(request.url.params["lang"])
-            point = {"name": "Via Finta 10", "coordinate": {"latitude": 41.943, "longitude": 12.531},
-                     "formattedAddressLines": ["Via Finta 10", f"00182 {name} RM", "Italia"],
-                     "structuredAddress": {"locality": name, "thoroughfare": "Via Finta"}}  # fmt: skip
-            return fake._apple_auth(request) or httpx.Response(
-                200, json={"results": [point] if "Finta" in q else []}
-            )
+        def search(request: httpx.Request) -> httpx.Response:
+            q, name = request.url.params["q"], city(request.url.params.get("lang", "it"))
+            point = fake.photon(2, "Via Finta 10", 41.943, 12.531, street="Via Finta", housenumber="10",
+                                postcode="00182", city=name, country="Italia")  # fmt: skip
+            found = [point] if "Finta" in q else []
+            return httpx.Response(200, json={"type": "FeatureCollection", "features": found})
 
-        fake._apple_reverse = reverse  # type: ignore[method-assign]
-        fake._apple_geocode = geocode  # type: ignore[method-assign]
+        fake._osm_reverse = reverse  # type: ignore[method-assign]
+        fake._osm_search = search  # type: ignore[method-assign]
         return fake
 
 
@@ -301,7 +324,7 @@ def resolve_now(db, secrets_key, fake, where, at) -> None:  # type: ignore[no-un
     from tests.places_env import run_places
 
     at_location(db, where, at - timedelta(minutes=1))
-    run_places(db, secrets_key, fake, at, lambda env: env.places.resolve_pending())
+    run_places(db, secrets_key, fake, at, lambda env: env.places.resolve_pending(), osm_on=True)
 
 
 def test_elsewhere_is_checked_again_back_in_that_city(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
@@ -315,3 +338,17 @@ def test_elsewhere_is_checked_again_back_in_that_city(db, secrets_key) -> None: 
     assert db.execute(status, (task,)).fetchone() == ("Roma", "amsterdam")
     resolve_now(db, secrets_key, fake, ROME, rome(2026, 10, 24, 10))
     assert db.execute(status, (task,)).fetchone() == (None, "roma|rome")
+
+
+def test_with_only_google_the_city_is_unknown_and_google_is_never_called(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    """Google is for places: it has no geocoder. With OpenStreetMap off there is no city, as with no provider
+    (Apple's keys, if any, are ignored), and no paid call is made to look for one."""
+    from tests.places_env import run_places
+
+    fake = Amsterdam.fake()
+
+    async def go(env):  # type: ignore[no-untyped-def]
+        return await env.places.city_at(AMSTERDAM)
+
+    assert run_places(db, secrets_key, fake, rome(2026, 10, 22, 10), go, keys=("google",)) is None
+    assert fake.requests == []

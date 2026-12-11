@@ -27,6 +27,12 @@ MARIO_APPLE = "I7C6F6E2B1A0F9D3E"
 MARIO_GOOGLE = "ChIJmarioTrattoria0001"
 
 
+@pytest.fixture(autouse=True)
+def apple_first(db: psycopg.Connection) -> None:
+    """Apple code stays until it is removed, not in the default order: these tests ask for it."""
+    set_settings(db, {"places": {"search": ["apple", "google"], "routes": ["apple", "google"]}})
+
+
 @pytest.fixture
 def fake(http_handler: dict[str, object]) -> FakePlaces:
     fake = FakePlaces()
@@ -114,7 +120,7 @@ def test_one_place_across_providers(client, auth, db, fake) -> None:  # type: ig
     from_google = mario(client, auth)  # 2.8 m from Apple's point, the same name: the same place
     assert from_google == from_apple
     row = db.execute("SELECT apple_id, google_place_id, coords_source FROM places").fetchall()
-    assert row == [(MARIO_APPLE, MARIO_GOOGLE, "apple")]  # Apple's coordinates are kept
+    assert row == [(MARIO_APPLE, MARIO_GOOGLE, "google")]  # Google's coordinates replace Apple's (A1, 11 Dec)
     assert mario(client, auth) == from_apple  # and again by provider id
 
 
@@ -166,19 +172,17 @@ def test_the_place_card(client, auth, db, fake) -> None:  # type: ignore[no-unty
     assert google == [("google.search", "places.location"), ("google.details", "delivery")]
 
 
-def test_provider_content_is_cached_24_hours(client, auth, db, fake, clock) -> None:  # type: ignore[no-untyped-def]
+def test_google_content_is_read_again_at_each_open(client, auth, db, fake, clock) -> None:  # type: ignore[no-untyped-def]
     clock.now = NOW
     place_id = mario(client, auth)
     client.get(f"/v1/places/{place_id}", headers=auth)
     client.get(f"/v1/places/{place_id}", headers=auth)
-    assert fake.routes("google.details") == ["google.details"]
+    assert fake.routes("google.details") == ["google.details"] * 2  # D-183: nothing of Google's is kept
     summary = client.get("/v1/places/search", headers=auth, params={"q": "Trattoria da Mario"}).json()[
         "results"
     ][0]
-    assert summary["rating"] == 4.5 and summary["open_now"] is True  # from the cached details
-    clock.now = NOW + timedelta(hours=24, minutes=1)
-    client.get(f"/v1/places/{place_id}", headers=auth)
-    assert fake.routes("google.details") == ["google.details", "google.details"]
+    assert summary["rating"] is None and summary["open_now"] is None  # a search knows neither
+    assert db.execute("SELECT count(*) FROM place_cache").fetchone() == (0,)
 
 
 def test_a_card_without_details(client, auth, db, fake) -> None:  # type: ignore[no-untyped-def]
@@ -478,6 +482,11 @@ def test_prune(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
         return found["id"]
 
     place_id = run_places(db, secrets_key, FakePlaces(), NOW, go)
+    db.execute(  # another provider's content: kept 24 hours (Google's never is)
+        "INSERT INTO place_cache (place_id, provider, kind, content, fetched_at, expires_at) "
+        "VALUES (%s, 'osm', 'details', '{}', %s, %s)",
+        (place_id, NOW, NOW + timedelta(hours=24)),
+    )
     farmacia = uuid.uuid4()
     db.execute(
         "INSERT INTO places (id, name, lat, lon, coords_source, coords_at, google_place_id, "

@@ -218,7 +218,8 @@ async def _regions(conn: AsyncConnection, lang: str) -> list[rules.Region]:
     ).fetchall()
     notes = await (
         await conn.execute(
-            "SELECT n.id, n.lat, n.lon, n.radius_m FROM place_notes n WHERE NOT EXISTS (SELECT 1 FROM "
+            "SELECT n.id, n.lat, n.lon, n.radius_m FROM place_notes n WHERE n.lat IS NOT NULL "
+            "AND n.lon IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "
             "intentions i WHERE i.place_note_id = n.id AND i.state IN ('done', 'archived')) "
             "ORDER BY n.created_at DESC"
         )

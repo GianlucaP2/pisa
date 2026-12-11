@@ -25,6 +25,9 @@ RESEARCH_TOOLS = frozenset(
 )  # fmt: skip
 # Pisa's findings of the last research, for a deeper question: offered whenever some are kept
 FINDINGS_TOOL = "my_findings"
+# The research's screens: deferred (their bytes are the largest of the place tools, D-185's lean context),
+# named by the catalog and found by the search; the turn after a research turn offers them at once
+SCREENS = frozenset({"show_findings", "show_sheet"})
 
 _NOT_A_SEARCH = (
     r"(?!\s+(?:di|d'|la\s+mail|le\s+mail|l'email|la\s+email|il\s+messaggio|i\s+messaggi|il\s+task|"

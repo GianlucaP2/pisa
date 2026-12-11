@@ -38,12 +38,12 @@ ENTRY_KEYS = {
     "month_spent_cents", "data_out", "docs", "actions", "key_last4", "slots", "setup", "free_tier", "tier",
 }  # fmt: skip
 NEEDS_ACK_SEARCH = (
-    "No provider for place search is ready: Google Maps costs money and waits for your OK of its monthly cap "
-    "in Settings → Connections."
+    "No provider for place search is ready: Google Maps costs money and waits for your OK in Settings → "
+    "Connections (your monthly cap for maps and web research is €5.00)."
 )
 NEEDS_ACK_GOOGLE = (
-    "Google Maps costs money and waits for your OK of its monthly cap in Settings → Connections: Pisa "
-    "doesn't call it until then."
+    "Google Maps costs money and waits for your OK in Settings → Connections (your monthly cap for maps and "
+    "web research is €5.00): pisa doesn't call it until then."
 )
 
 
@@ -560,7 +560,7 @@ def test_connections_carry_setup_steps(client, auth) -> None:  # type: ignore[no
     google = entry(english, "maps.google")
     assert google["setup"][0].startswith("In Google Cloud, turn on billing")
     assert (
-        google["setup"][-1].endswith("Pisa doesn't call it before.")
+        google["setup"][-1].endswith("pisa doesn't call it before.")
         and "Settings → Connections" in google["setup"][-1]
     )
     assert entry(english, "web.tavily")["free_tier"] == "1,000 free credits a month, then paid."
@@ -576,6 +576,11 @@ def test_connections_carry_setup_steps(client, auth) -> None:  # type: ignore[no
     assert client.patch("/v1/settings", headers=auth, json={"language": "it-IT"}).status_code == 200
     italian = view(client, auth)
     assert entry(italian, "maps.google")["setup"][-1].startswith("Dai il tuo OK a Google Maps")
+    # pisa is lowercase in what the user reads (A1)
+    assert entry(italian, "maps.google")["setup"][-1].endswith("prima pisa non lo chiama.")
+    assert entry(italian, "web.tavily")["setup"][-1].endswith("prima pisa non lo chiama.")
+    assert "Paste the key into pisa." in google["setup"]
+    assert "Paste the key into pisa." in entry(english, "web.tavily")["setup"]
     assert "Impostazioni → Collegamenti" in entry(italian, "web.tavily")["setup"][-1]
     assert entry(italian, "web.tavily")["free_tier"] == "1.000 crediti gratuiti al mese, poi a pagamento."
     for sid in rules.SETUP:  # every table has both languages, the same number of steps

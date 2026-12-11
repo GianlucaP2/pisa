@@ -208,6 +208,9 @@ class AppleMaps:
         body = await self._get("/v1/search", params, "apple.search")
         return [p for p in (_place(r) for r in body.get("results") or []) if p is not None][:limit]
 
+    def usage_for_geocode(self) -> Usage:
+        return Usage("apple.geocode")
+
     async def reverse_geocode(self, coord: Coord, *, lang: str) -> ProviderPlace | None:
         """The address at a point (where the user is)."""
         body = await self._get("/v1/reverseGeocode", {"loc": _ll(coord), "lang": lang}, "apple.geocode")

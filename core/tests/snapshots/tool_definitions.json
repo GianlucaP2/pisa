@@ -109,8 +109,32 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
   ],
   [
    "show_places",
@@ -134,11 +158,11 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -466,7 +490,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -478,23 +502,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -807,6 +831,14 @@
  ],
  "voice": [
   [
+   "show_place",
+   "9f4bec9106cebc0cfccaf07cbc7624a6b7361e934c9cbd62df50a5ddba34e442"
+  ],
+  [
+   "compare_places",
+   "9fb07f2ee398ade8983612865edc638ff732abe4ba225a870140d235018f6c47"
+  ],
+  [
    "finish",
    "9f5b8c490a8e81b7ef161f78a4082eb5019d765ec75d8e55cf95136507cc5e78"
   ],
@@ -859,8 +891,36 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
+  ],
+  [
+   "show_places",
+   "c8b59a9143ffbf6a31447b830fae0039c7e1230f4a8051220a5dbb9de7bfd1d6"
   ],
   [
    "create_event",
@@ -880,11 +940,11 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -896,11 +956,11 @@
   ],
   [
    "registered:show_place",
-   "039623abf3b5686d9cb8aa7a8c0ad17892ffbe60a546228eece794260aad91f6"
+   "11dcb1ee8f89bde9fd0a75240b358acc11f0cefdf4aec095431292bd9945f93f"
   ],
   [
    "registered:compare_places",
-   "296679dbe80df295fe2dce924e15664247d18903d013b3437b5cef4e105e51b0"
+   "f784942702ad432b65f6e0ed7b6f3177339ee92b4d9e8b4d460fdf3c9a91f974"
   ],
   [
    "registered:show_item",
@@ -1212,7 +1272,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -1224,23 +1284,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -1252,7 +1312,7 @@
   ],
   [
    "registered:show_places",
-   "f266cf6e5f9aac14043969453f986349d0c6118d5d1958e26cf8250de944c98f"
+   "f4efa4ce5bd8f1e676b52b870abe4937f8df96f10593e7d38b5e8421f33fd6dc"
   ],
   [
    "registered:shop_prices",
@@ -1661,8 +1721,32 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
   ],
   [
    "show_places",
@@ -1686,11 +1770,11 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -2030,7 +2114,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -2042,23 +2126,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -2371,6 +2455,14 @@
  ],
  "voice_box_on": [
   [
+   "show_place",
+   "9f4bec9106cebc0cfccaf07cbc7624a6b7361e934c9cbd62df50a5ddba34e442"
+  ],
+  [
+   "compare_places",
+   "9fb07f2ee398ade8983612865edc638ff732abe4ba225a870140d235018f6c47"
+  ],
+  [
    "finish",
    "9f5b8c490a8e81b7ef161f78a4082eb5019d765ec75d8e55cf95136507cc5e78"
   ],
@@ -2423,8 +2515,36 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
+  ],
+  [
+   "show_places",
+   "c8b59a9143ffbf6a31447b830fae0039c7e1230f4a8051220a5dbb9de7bfd1d6"
   ],
   [
    "create_event",
@@ -2444,11 +2564,11 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -2460,11 +2580,11 @@
   ],
   [
    "registered:show_place",
-   "039623abf3b5686d9cb8aa7a8c0ad17892ffbe60a546228eece794260aad91f6"
+   "11dcb1ee8f89bde9fd0a75240b358acc11f0cefdf4aec095431292bd9945f93f"
   ],
   [
    "registered:compare_places",
-   "296679dbe80df295fe2dce924e15664247d18903d013b3437b5cef4e105e51b0"
+   "f784942702ad432b65f6e0ed7b6f3177339ee92b4d9e8b4d460fdf3c9a91f974"
   ],
   [
    "registered:show_item",
@@ -2788,7 +2908,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -2800,23 +2920,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -2828,7 +2948,7 @@
   ],
   [
    "registered:show_places",
-   "f266cf6e5f9aac14043969453f986349d0c6118d5d1958e26cf8250de944c98f"
+   "f4efa4ce5bd8f1e676b52b870abe4937f8df96f10593e7d38b5e8421f33fd6dc"
   ],
   [
    "registered:shop_prices",
@@ -3237,8 +3357,32 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
   ],
   [
    "show_places",
@@ -3266,11 +3410,11 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -3610,7 +3754,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -3622,23 +3766,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -4059,8 +4203,32 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
   ],
   [
    "show_places",
@@ -4084,11 +4252,11 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -4416,7 +4584,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -4428,23 +4596,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -4865,8 +5033,32 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
   ],
   [
    "show_places",
@@ -4890,11 +5082,11 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -5234,7 +5426,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -5246,23 +5438,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -5683,8 +5875,32 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
   ],
   [
    "show_places",
@@ -5711,16 +5927,20 @@
    "46b4e881272d9f2792f98b66ef4be58efd16157e0c7da7e6bc5a82564b8a1d29"
   ],
   [
-   "remember_instruction",
-   "3c5e38b6c61c27cde29de1f8bb5dfef336abe3aad7ece5b1b5426092a1298d22"
+   "show_findings",
+   "389aebd617dc81d82955e7d8bfde6987e5a419de0d4748ca899b179f9efc9eb6"
+  ],
+  [
+   "show_sheet",
+   "443319cb419d7372573b5eb331f353ef87cc1280c3ee184819bf41d407105ebd"
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -6060,7 +6280,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -6072,23 +6292,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -6758,11 +6978,11 @@
   ],
   [
    "map_search",
-   "175611478b60872c5297e33f0d5054e1310dea9085531e62b1b8a79ad2e6c5ab"
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
   ],
   [
    "place_details",
-   "8fb236595f12570903bbbc6ee5eebcfeb7d7b7b1b4b2b6577b27bea5984163fe"
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
   ],
   [
    "open_at",
@@ -7086,7 +7306,7 @@
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -7446,11 +7666,11 @@
   ],
   [
    "registered:map_search",
-   "e2de72f30819bb07971a64ad1ac8f59d4dce320a9f59bed9f807ff11fdf38141"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "f6e21b336ca9993ae911564526447594855cf2b82fa49ad337d09264a0154aa1"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
@@ -7879,8 +8099,32 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
   ],
   [
    "show_places",
@@ -7892,11 +8136,11 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -8216,7 +8460,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -8228,23 +8472,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -8517,6 +8761,14 @@
  ],
  "voice_default": [
   [
+   "show_place",
+   "9f4bec9106cebc0cfccaf07cbc7624a6b7361e934c9cbd62df50a5ddba34e442"
+  ],
+  [
+   "compare_places",
+   "9fb07f2ee398ade8983612865edc638ff732abe4ba225a870140d235018f6c47"
+  ],
+  [
    "finish",
    "9f5b8c490a8e81b7ef161f78a4082eb5019d765ec75d8e55cf95136507cc5e78"
   ],
@@ -8569,8 +8821,36 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
+  ],
+  [
+   "show_places",
+   "c8b59a9143ffbf6a31447b830fae0039c7e1230f4a8051220a5dbb9de7bfd1d6"
   ],
   [
    "undo_last_change",
@@ -8578,11 +8858,11 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ],
   [
    "<tool_search.DESCRIPTION>",
-   "53fe4bda669a0eb25ee48f713627a36946ebaef8acbfacf5ba320cceb5b4edf9"
+   "a70023b30e89a7e10b00c3f4f74e698410134412972ba4c8fd66d845d33c285f"
   ],
   [
    "registered:my_recent_decisions",
@@ -8594,11 +8874,11 @@
   ],
   [
    "registered:show_place",
-   "039623abf3b5686d9cb8aa7a8c0ad17892ffbe60a546228eece794260aad91f6"
+   "11dcb1ee8f89bde9fd0a75240b358acc11f0cefdf4aec095431292bd9945f93f"
   ],
   [
    "registered:compare_places",
-   "296679dbe80df295fe2dce924e15664247d18903d013b3437b5cef4e105e51b0"
+   "f784942702ad432b65f6e0ed7b6f3177339ee92b4d9e8b4d460fdf3c9a91f974"
   ],
   [
    "registered:show_item",
@@ -8902,7 +9182,7 @@
   ],
   [
    "registered:walk_times",
-   "5bbc4b14407c1317a06e781bc422f967c6ab32722505542af2a5772fe3d5c639"
+   "7cfaa951fa0c4dddf5581dc69a7f9346c1b7b2a303cded6792f8eea1a7e66cf4"
   ],
   [
    "registered:detour",
@@ -8914,23 +9194,23 @@
   ],
   [
    "registered:map_search",
-   "a5cccff7e0bb9ec6a6c0ec82a57298a15519bc1c564d67b74ea1f5c13f6beae9"
+   "98b6fdcf127b279c5aab3ccbebae87b3059cd5236e6ab07980192d1a4327126c"
   ],
   [
    "registered:place_details",
-   "2c66698f07c9f759c170b238764086c709eacf5e714e83168841d7219d068ff4"
+   "b4c9053028c71db19977fdf0380d9d6d7b448622d06be15c814d28182ee5d154"
   ],
   [
    "registered:open_at",
-   "36ba2d29e42ed3547ca523421834a978b93d2191e1858e3e78095558ee07db40"
+   "848a3d09a55cc0b7d5593634a7b1c5469ff33614cb2072f33d7d9be6a32b658c"
   ],
   [
    "registered:web_search",
-   "8a89e56c9421a63b3a1ccb61902a6fadd02350ebb3b9edc52a0a6a411d4c6c33"
+   "2b8aff50a709040416531e374189d0fc3168a64d141570438fb1d0ce2eabd8dc"
   ],
   [
    "registered:read_page",
-   "7df51f65e5f5533e202001e6e2c64924de8060b24b1d72202524bd0bebdfb5cc"
+   "f8618ac669a07df4273422d382cf54aee7e0b6f7a606e2c16cddad42bd657aec"
   ],
   [
    "registered:show_findings",
@@ -8942,7 +9222,7 @@
   ],
   [
    "registered:show_places",
-   "f266cf6e5f9aac14043969453f986349d0c6118d5d1958e26cf8250de944c98f"
+   "f4efa4ce5bd8f1e676b52b870abe4937f8df96f10593e7d38b5e8421f33fd6dc"
   ],
   [
    "registered:shop_prices",
@@ -9307,8 +9587,32 @@
    "4a572aa8ea15b686039d97edfc37c0bc3d4bc4001b2af7db3ac417b65949b9c2"
   ],
   [
+   "walk_times",
+   "e49f56723eae553ba2a25bb1b239291c747b3229ea53e30b02b3128c9e399fd3"
+  ],
+  [
    "get_weather",
    "a230edd4d8da24658fe4639a727f9e5eab25ad884904970f1de3a26d9546b399"
+  ],
+  [
+   "map_search",
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
+  ],
+  [
+   "place_details",
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
+  ],
+  [
+   "open_at",
+   "874786112965760b29781ccaf22f83ca8545708785abd597d127ccd4ab61ff92"
+  ],
+  [
+   "web_search",
+   "019fb045ec53c39a2b3893ad7bd67739d50d2a9c7420fbfede01fa291d4e2c7a"
+  ],
+  [
+   "read_page",
+   "d6a146642da0787cad5c079e69ef94b5f5ab4aca22884928f4a92a544e74f125"
   ],
   [
    "show_places",
@@ -9332,7 +9636,7 @@
   ],
   [
    "search_tools",
-   "190263851864eb522e6fe90a691dd7d4480b472bb5f1f4fbdb224443fb134b52"
+   "48914571b18afe53ad70822afa6122f327e767bbeacf2aa72832aa131d0a1265"
   ]
  ],
  "night_every_tool": [
@@ -9582,11 +9886,11 @@
   ],
   [
    "map_search",
-   "175611478b60872c5297e33f0d5054e1310dea9085531e62b1b8a79ad2e6c5ab"
+   "2e392a35045bd27c75d167cfdd4c2cbe94808ff6682b155211df2aaf1894b740"
   ],
   [
    "place_details",
-   "8fb236595f12570903bbbc6ee5eebcfeb7d7b7b1b4b2b6577b27bea5984163fe"
+   "497a5181aee9afa557f0eae636cd10d2c43a32850852accacf6d248430dd6fe9"
   ],
   [
    "open_at",

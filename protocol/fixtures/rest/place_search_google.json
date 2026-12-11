@@ -1,0 +1,17 @@
+{
+  "results": [
+    {
+      "id": "00000000-0000-4000-8000-000000000502",
+      "name": "Trattoria da Mario",
+      "category": "restaurant",
+      "address": "Via Immaginaria 1, Roma",
+      "lat": 41.903,
+      "lon": 12.496,
+      "distance_m": 420,
+      "open_now": null,
+      "rating": null,
+      "rating_count": null,
+      "attribution": "Google Maps"
+    }
+  ]
+}

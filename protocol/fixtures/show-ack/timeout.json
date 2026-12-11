@@ -1,0 +1,5 @@
+{
+  "note": "no frame: the phone's ack did not reach pisa within 800 ms. pisa tells the model sent_unconfirmed, code ack_timeout, and logs show_not_confirmed. An ack that comes later is still accepted and recorded (present_ack_late).",
+  "after_ms": 800,
+  "model_reads": "sent_unconfirmed / ack_timeout"
+}

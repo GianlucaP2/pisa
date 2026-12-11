@@ -34,7 +34,7 @@ from pisa.domain import settings as rules
 from pisa.domain.errors import PisaError
 from pisa.domain.mail import NEVER_TO_MODEL_LABELS
 from pisa.domain.owner import Owner
-from pisa.domain.places import WALK_MAX_MIN, closes_between
+from pisa.domain.places import WALK_MAX_MIN, closes_between, unread_label
 from pisa.domain.surprise import Thought
 from pisa.domain.tasks import Task, local_day_bounds, task_place_id
 from pisa.infra import locks
@@ -644,7 +644,10 @@ class BriefingService:
             place_id = uuid.UUID(event["place_id"])
             target = await self._places.coords(place_id)
             estimates, _, _ = await self._places.travel_between(here, [target], mode)
-            name = await self._places.name(place_id)
+            # the briefing is stored: a Google place's name is never in it (D-183); the owner's label, the
+            # event's own location, else pisa's
+            kept = (await self._places.kept(place_id))[0]
+            name = kept or event.get("location") or unread_label(settings["language"])
         except PisaError as err:
             _log.info("briefing_travel_skipped", cause=err.code)
             return None
@@ -676,7 +679,9 @@ class BriefingService:
                 continue
             try:
                 info, _ = await self._places.place_brief(uuid.UUID(task.place_id))
-                name = await self._places.name(uuid.UUID(task.place_id))
+                # the briefing is stored: never a Google place's name (D-183)
+                kept = (await self._places.kept(uuid.UUID(task.place_id)))[0]
+                name = kept or task.place_text or unread_label(self._owner.tag)
             except PisaError as err:
                 _log.info("briefing_hours_skipped", cause=err.code)
                 continue

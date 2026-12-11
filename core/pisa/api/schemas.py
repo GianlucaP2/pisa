@@ -84,6 +84,54 @@ class NewConversation(BaseModel):
     thread_id: str = Field(description="the device's thread, conversation:<deviceId>, the same as before")
 
 
+class ConversationSummary(BaseModel):
+    id: UUID = Field(description="the conversation, for `GET /v1/conversations/{id}/turns`")
+    started_at: datetime
+    last_at: datetime = Field(description="the time of its newest message")
+    first_line: str = Field(max_length=80, description="the user's first words in it, cut to 80 characters")
+    turn_count: int = Field(ge=1, description="the user's turns in it (their messages)")
+
+
+class ConversationList(BaseModel):
+    items: list[ConversationSummary] = Field(
+        description="newest first; a conversation with no message is not listed"
+    )
+    next_before: UUID | None = Field(
+        description="pass it as `before` for the next, older page; null when this is the last"
+    )
+
+
+class ShownObject(BaseModel):
+    """One object Pisa put on the phone's screen in a turn, as its `present` frame sent it."""
+
+    kind: str = Field(description="the object kind (sheet, note, plan, place, ...)")
+    object_id: str
+    revision: int
+    ref: dict[str, Any] | None = Field(description="the object named by reference, as sent; else null")
+    data: dict[str, Any] | None = Field(
+        description="the object's own data, as sent; null when it went by `ref`"
+    )
+
+
+class ConversationTurn(BaseModel):
+    id: int = Field(description="the message's id, in order of the conversation")
+    role: Literal["user", "assistant"]
+    text: str
+    at: datetime
+    spoken: bool = Field(description="said in a talk (the voice's turn), not typed")
+    shown: list[ShownObject] = Field(description="what this turn showed (an assistant message's), else empty")
+
+
+class ConversationTurns(BaseModel):
+    conversation_id: UUID
+    turns: list[ConversationTurn] = Field(
+        description="oldest first within the page; the page is the newest `limit` turns before `before`"
+    )
+    next_before: int | None = Field(
+        description="pass it as `before` for the next, older page; null when this is the first"
+    )
+
+
 class _Discovery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,7 +142,8 @@ class DiscoveryContract(_Discovery):
         description="The contract versions this server speaks, oldest first (compare minors as numbers: "
         "2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card "
         "kind, the signed undo, the key promotion setting, the perception export, the texts digest, the "
-        "phone-keys list",
+        "phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config "
+        "(the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals",
     )
 
 
@@ -2671,16 +2720,43 @@ class PlacePhotoRef(BaseModel):
 
 class PlaceDetails(BaseModel):
     id: str
+    place_id: str | None = Field(
+        default=None, description="Google's place id (the one id pisa keeps long-term); null for another map"
+    )
     name: str
     hours: PlaceHours | None
     phone: str | None
     website: str | None
+    rating: float | None = None
+    rating_count: int | None = None
+    reservable: bool | None = Field(default=None, description="Google's word that the place takes bookings")
+    google_maps_uri: str | None = Field(
+        default=None, description='"Open in Google Maps", where booking happens'
+    )
+    attribution: str | None = Field(
+        default=None, description='"Google Maps" for a Google place: show it with the sheet'
+    )
     review_summary: ReviewSummary | None
     description: PlaceDescription | None = None
     reviews: list[PlaceDetailsReview]
     menu: PlaceMenu | None
     apple_place_id: str | None = Field(description="for MapKit's own place card (iOS 18+)")
     photos: list[PlacePhotoRef] = Field(description="GET …/photos/{index} for each one's URL")
+
+
+class MapsConfig(BaseModel):
+    provider: Literal["google"]
+    ios_key: str | None = Field(
+        description="the Google Maps key the app draws its map with (PISA_GOOGLE_MAPS_IOS_KEY); "
+        "null when the operator set none"
+    )
+
+
+class AppConfig(BaseModel):
+    """What the server tells a paired device about how to run: read at pairing and at each app start, so a
+    rotated key reaches the app."""
+
+    maps: MapsConfig
 
 
 class PlacePhoto(BaseModel):

@@ -26,51 +26,27 @@ NEW_TOOLS = [
 
 @pytest.mark.parametrize(("words", "tool", "skill"), NEW_TOOLS)
 def test_the_owner_s_words_bring_the_newer_tool_and_its_skill(words: str, tool: str, skill: str) -> None:
-    from pisa.brain import routing_words, skills
+    from pisa.brain import skills
     from pisa.domain.tools import entry
 
     row = entry(tool)
-    assert row is not None
-    if tool in {t for tools, _ in routing_words.RULES.values() for t in tools}:
-        assert tool in routing_words.tools_for(words)  # one of the eleven rules that stay on words
-    else:  # offered by what the turn holds (`when`, a phone extension, a connector, a family), never by words
-        assert tool not in routing_words.tools_for(words)
+    assert row is not None  # the tool is there by its tier, its `when` or the catalog, never by the words
     ranked = skills.Library(skills.load()).search(words)
     assert ranked and ranked[0][1].name == skill, [(round(s, 2), k.name) for s, k in ranked]
 
 
-@pytest.mark.parametrize(
-    "words",
-    [
-        "che ore sono?",
-        "metti il dentista domani alle 10",
-        "aggiungi comprare il latte",
-        "sì",
-        "spostala alle 18",
-    ],
-)
-def test_ordinary_words_bring_no_newer_tool(words: str) -> None:
-    from pisa.brain.routing_words import tools_for
-
-    assert tools_for(words) == frozenset()
-
-
-def test_a_deferred_tool_his_words_name_is_offered_at_once_and_the_rest_stay_deferred() -> None:
-    from pisa.brain.routing_words import tools_for
+def test_a_deferred_tool_the_turn_holds_is_offered_at_once_and_the_rest_stay_deferred() -> None:
     from pisa.brain.tool_search import offered
-
-    def shown(defs: list[ToolDefinition], words: str) -> list[ToolDefinition]:
-        return offered(defs, tools_for(words))
 
     defs = [
         ToolDefinition(name="add_task", description="a task"),
         ToolDefinition(name="remember_at_place", description="a note at a place", defer_loading=True),
         ToolDefinition(name="close_day", description="the closing sheet", defer_loading=True),
     ]
-    out = {d.name: d.defer_loading for d in shown(defs, "ricordami quando sono da Esselunga del latte")}
+    out = {d.name: d.defer_loading for d in offered(defs, frozenset({"remember_at_place"}))}
     assert out == {"add_task": False, "remember_at_place": False, "close_day": True}
-    assert shown(defs, "che ore sono?") == defs
-    assert all(dataclasses.is_dataclass(d) for d in shown(defs, "chiudiamo"))
+    assert offered(defs, frozenset()) == defs
+    assert all(dataclasses.is_dataclass(d) for d in offered(defs, frozenset({"close_day"})))
 
 
 def test_the_skills_name_no_older_tool_for_a_message_and_none_is_a_draft() -> None:

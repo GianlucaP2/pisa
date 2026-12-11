@@ -175,6 +175,23 @@ async def phone_without_app_id(conn: Any, settings: Settings) -> bool:
     return row is not None
 
 
+def apple_maps_findings(settings: Settings) -> list[str]:
+    """`apple_stopped_doctor` while an Apple Maps key is stored or an Apple Maps order is set (0.1.18 ignores
+    both: `places.APPLE_MAPS_STOPPED`), read live; none when the database does not answer."""
+    import psycopg
+
+    try:
+        with psycopg.connect(settings.database_url, connect_timeout=3, autocommit=True) as conn:
+            row = conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM server_secrets WHERE name = 'maps') OR EXISTS ("
+                "SELECT 1 FROM app_settings WHERE key = 'settings' AND (value #> '{places,routes}' ? 'apple' "
+                "OR value #> '{places,search}' ? 'apple'))"
+            ).fetchone()
+    except psycopg.Error:
+        return []
+    return ["apple_stopped_doctor"] if row is not None and row[0] else []
+
+
 PERCEPTION_TABLES_SQL = """
 SELECT to_regnamespace('perception') IS NOT NULL
    AND has_schema_privilege('perception', 'USAGE')

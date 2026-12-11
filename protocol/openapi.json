@@ -465,6 +465,19 @@
         "title": "AireIn",
         "type": "object"
       },
+      "AppConfig": {
+        "description": "What the server tells a paired device about how to run: read at pairing and at each app start, so a\nrotated key reaches the app.",
+        "properties": {
+          "maps": {
+            "$ref": "#/components/schemas/MapsConfig"
+          }
+        },
+        "required": [
+          "maps"
+        ],
+        "title": "AppConfig",
+        "type": "object"
+      },
       "ApplyOption": {
         "properties": {
           "option_id": {
@@ -3720,6 +3733,37 @@
         "title": "ConsentStart",
         "type": "object"
       },
+      "ConversationList": {
+        "properties": {
+          "items": {
+            "description": "newest first; a conversation with no message is not listed",
+            "items": {
+              "$ref": "#/components/schemas/ConversationSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pass it as `before` for the next, older page; null when this is the last",
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "ConversationList",
+        "type": "object"
+      },
       "ConversationSettings": {
         "description": "How Pisa talks. natural: the talker (a live voice model, WebRTC, POST /v1/talk/sessions); economy:\ntoday's cascade (the phone's recognizer, Pisa's sentences, the per-sentence voice).",
         "properties": {
@@ -3760,6 +3804,133 @@
           "voices"
         ],
         "title": "ConversationSettings",
+        "type": "object"
+      },
+      "ConversationSummary": {
+        "properties": {
+          "first_line": {
+            "description": "the user's first words in it, cut to 80 characters",
+            "maxLength": 80,
+            "title": "First Line",
+            "type": "string"
+          },
+          "id": {
+            "description": "the conversation, for `GET /v1/conversations/{id}/turns`",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_at": {
+            "description": "the time of its newest message",
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "turn_count": {
+            "description": "the user's turns in it (their messages)",
+            "minimum": 1.0,
+            "title": "Turn Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "last_at",
+          "first_line",
+          "turn_count"
+        ],
+        "title": "ConversationSummary",
+        "type": "object"
+      },
+      "ConversationTurn": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "description": "the message's id, in order of the conversation",
+            "title": "Id",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "shown": {
+            "description": "what this turn showed (an assistant message's), else empty",
+            "items": {
+              "$ref": "#/components/schemas/ShownObject"
+            },
+            "title": "Shown",
+            "type": "array"
+          },
+          "spoken": {
+            "description": "said in a talk (the voice's turn), not typed",
+            "title": "Spoken",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "text",
+          "at",
+          "spoken",
+          "shown"
+        ],
+        "title": "ConversationTurn",
+        "type": "object"
+      },
+      "ConversationTurns": {
+        "properties": {
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pass it as `before` for the next, older page; null when this is the first",
+            "title": "Next Before"
+          },
+          "turns": {
+            "description": "oldest first within the page; the page is the newest `limit` turns before `before`",
+            "items": {
+              "$ref": "#/components/schemas/ConversationTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "turns",
+          "next_before"
+        ],
+        "title": "ConversationTurns",
         "type": "object"
       },
       "ConversationVoices": {
@@ -4454,7 +4625,7 @@
         "additionalProperties": false,
         "properties": {
           "versions": {
-            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list",
+            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config (the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals",
             "items": {
               "type": "string"
             },
@@ -5595,6 +5766,11 @@
                   "model_not_configured",
                   "provider_key_missing",
                   "provider_error",
+                  "model_unavailable",
+                  "model_timeout",
+                  "model_bad_answer",
+                  "model_refused",
+                  "ai_consent_required",
                   "budget_exceeded",
                   "rate_limited",
                   "internal",
@@ -5634,7 +5810,6 @@
                   "approval_changed",
                   "session_expired",
                   "device_revoked",
-                  "ai_consent_required",
                   "provider_in_use",
                   "other_device",
                   "secrets_key_missing",
@@ -10009,6 +10184,33 @@
         "title": "ManualAdjustment",
         "type": "object"
       },
+      "MapsConfig": {
+        "properties": {
+          "ios_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the Google Maps key the app draws its map with (PISA_GOOGLE_MAPS_IOS_KEY); null when the operator set none",
+            "title": "Ios Key"
+          },
+          "provider": {
+            "const": "google",
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "ios_key"
+        ],
+        "title": "MapsConfig",
+        "type": "object"
+      },
       "MaybeLate": {
         "description": "The quiet lines of the day page: an expected step pisa hasn't seen. No push, no badge, never spoken.",
         "properties": {
@@ -13072,6 +13274,18 @@
             "description": "for MapKit's own place card (iOS 18+)",
             "title": "Apple Place Id"
           },
+          "attribution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\"Google Maps\" for a Google place: show it with the sheet",
+            "title": "Attribution"
+          },
           "description": {
             "anyOf": [
               {
@@ -13081,6 +13295,18 @@
                 "type": "null"
               }
             ]
+          },
+          "google_maps_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "\"Open in Google Maps\", where booking happens",
+            "title": "Google Maps Uri"
           },
           "hours": {
             "anyOf": [
@@ -13128,6 +13354,52 @@
             },
             "title": "Photos",
             "type": "array"
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Google's place id (the one id pisa keeps long-term); null for another map",
+            "title": "Place Id"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "rating_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating Count"
+          },
+          "reservable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Google's word that the place takes bookings",
+            "title": "Reservable"
           },
           "review_summary": {
             "anyOf": [
@@ -18171,7 +18443,8 @@
                 "2.7",
                 "2.8",
                 "2.9",
-                "2.10"
+                "2.10",
+                "2.11"
               ]
             },
             "features": [
@@ -18594,6 +18867,59 @@
           "blocks"
         ],
         "title": "SheetOut",
+        "type": "object"
+      },
+      "ShownObject": {
+        "description": "One object Pisa put on the phone's screen in a turn, as its `present` frame sent it.",
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the object's own data, as sent; null when it went by `ref`",
+            "title": "Data"
+          },
+          "kind": {
+            "description": "the object kind (sheet, note, plan, place, ...)",
+            "title": "Kind",
+            "type": "string"
+          },
+          "object_id": {
+            "title": "Object Id",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the object named by reference, as sent; else null",
+            "title": "Ref"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "object_id",
+          "revision",
+          "ref",
+          "data"
+        ],
+        "title": "ShownObject",
         "type": "object"
       },
       "SigningPolicy": {
@@ -23426,7 +23752,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.17"
+    "version": "0.1.18"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -26284,6 +26610,108 @@
         "summary": "Spend",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/v1/app/config": {
+      "get": {
+        "description": "Read once at pairing, on the first authenticated call, and again at each app start, so a rotated key\nreaches the app.",
+        "operationId": "app_config_v1_app_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "App Config",
+        "tags": [
+          "app"
         ]
       }
     },
@@ -31035,6 +31463,143 @@
         ]
       }
     },
+    "/v1/conversations": {
+      "get": {
+        "description": "This device's conversations, newest first (by their newest message): id, started_at, last_at, the\nuser's first words (at most 80 characters) and their turn count. A conversation with no message yet is\nnot listed.\nOnly this device's own; another device's are never in it.",
+        "operationId": "listed_v1_conversations_get",
+        "parameters": [
+          {
+            "description": "how many conversations, 1 to 100",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "how many conversations, 1 to 100",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "the `next_before` of the previous page: the conversations older than it",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the `next_before` of the previous page: the conversations older than it",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Listed",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/v1/conversations/new": {
       "post": {
         "description": "Start a new conversation for this device now (the app's \"Nuova conversazione\"): the next turn reaches\nthe model with none of the earlier turns, as after 30 minutes of silence. Nothing is deleted, and nothing\nneeds a signature; long-term memory (Memoria, episodes, tasks, reminders) is unchanged. A second call\nbefore any turn answers the same conversation.",
@@ -31132,6 +31697,155 @@
           }
         },
         "summary": "New",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/v1/conversations/{conversation_id}/turns": {
+      "get": {
+        "description": "A conversation's turns as the server kept them: role, text, time, `spoken` (said in a talk) and\n`shown`, the objects the turn put on the screen as they were sent (kind, object_id, revision, and `ref` or\n`data`), so\nthe app can draw them again. The page is the newest `limit` turns before `before`, oldest first. 404\n`not_found` for a conversation this device doesn't have (another device's included).",
+        "operationId": "turns_v1_conversations__conversation_id__turns_get",
+        "parameters": [
+          {
+            "description": "a conversation of this device (`GET /v1/conversations`)",
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "description": "a conversation of this device (`GET /v1/conversations`)",
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "how many turns, 1 to 200",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "how many turns, 1 to 200",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "the `next_before` of the previous page: the turns older than it",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the `next_before` of the previous page: the turns older than it",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationTurns"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Turns",
         "tags": [
           "conversations"
         ]

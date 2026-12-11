@@ -185,7 +185,8 @@ def test_google_field_mask_per_call_kind() -> None:
     masks = [(r, req.headers["x-goog-fieldmask"]) for r, req in fake.requests]
     listing = "id,displayName,formattedAddress,location,primaryType"
     details = (
-        listing + ",nationalPhoneNumber,internationalPhoneNumber,websiteUri,regularOpeningHours,"
+        listing
+        + ",googleMapsUri,nationalPhoneNumber,internationalPhoneNumber,websiteUri,regularOpeningHours,"
         "currentOpeningHours,rating,userRatingCount,priceLevel"
     )
     matrix = "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration"

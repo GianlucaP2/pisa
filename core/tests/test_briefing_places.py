@@ -71,7 +71,8 @@ def test_travel_time_and_when_to_leave(db, secrets_key) -> None:  # type: ignore
     minutes = transit_minutes(HOME, MARIO)
     leave = rome(2026, 10, 20, 9) - timedelta(minutes=minutes)
     assert (
-        f"Travel to Dentista (Trattoria da Mario) from where the user is: {minutes} min by public "
+        # a Google place's name is never in what pisa stores (D-183): the event's own location
+        f"Travel to Dentista (Via Immaginaria 1) from where the user is: {minutes} min by public "
         f"transport; "
         f"leave at {leave:%H:%M}." in facts(models)
     )
@@ -115,11 +116,12 @@ def test_a_place_that_closes_before_the_task_is_due(db, secrets_key) -> None:  #
     models.default = "La posta chiude alle 13:35: spedisci il pacco prima."
     briefing(db, secrets_key, models)
     text = facts(models)
-    assert "Warning: Poste Italiane closes at 13:35 (task: Spedire il pacco)." in text
+    # a Google place's name is never in what pisa stores (D-183): pisa's label for it
+    assert "Warning: Posto su Google Maps closes at 13:35 (task: Spedire il pacco)." in text
     assert "task: Ritirare la raccomandata" not in text
     models = FakeModels()
     models.default = RuntimeError("provider down")
-    assert briefing(db, secrets_key, models).endswith("Poste Italiane chiude alle 13:35.")
+    assert briefing(db, secrets_key, models).endswith("Posto su Google Maps chiude alle 13:35.")
 
 
 def test_the_word_limit_holds(db, secrets_key) -> None:  # type: ignore[no-untyped-def]

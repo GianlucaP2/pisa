@@ -28,7 +28,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from psycopg import AsyncConnection
@@ -41,7 +41,7 @@ from pisa.domain.errors import PisaError
 from pisa.domain.health import health_kinds, visit_kinds
 from pisa.domain.learning import sensitive_place
 from pisa.domain.owner import Owner
-from pisa.domain.places import distance_m, text_key
+from pisa.domain.places import distance_m, text_key, unread_label
 from pisa.domain.profile import plain
 from pisa.infra import locks
 from pisa.logging import get_logger
@@ -49,6 +49,9 @@ from pisa.services import home as home_store
 from pisa.services.foreign import EVENTS, FOREIGN_EVENT
 from pisa.services.night_step import NightStep
 from pisa.services.stop import stopped_now
+
+if TYPE_CHECKING:
+    from pisa.services.places import PlacesService
 
 _log = get_logger("pisa.episodes")
 TRACE = "episodes"  # the digest calls' trace prefix: `episodes-<night>-<n>`
@@ -91,8 +94,11 @@ class EpisodeService:
         owner: Owner,
         clock: Callable[[], datetime],
         digest: Digest | None = None,
+        places: "PlacesService | None" = None,
     ) -> None:
         self._pool = pool
+        # a Google place's name is read from Google when a card shows it (D-183: none is kept)
+        self._places = places
         self.step = NightStep(pool, name="episodes", trace=TRACE)  # the frame's stop and spend
         self._owner = owner
         self._clock = clock
@@ -774,7 +780,7 @@ class EpisodeService:
                 )
             ).fetchall()
         hits = [
-            (str(name), a, b)
+            (str(name or category or ""), a, b)  # a Google place keeps no name (D-183): its kind
             for name, category, a, b in rows
             if health_kinds(f"{name} {category or ''}") & asked and rules.in_part(a, b, part, tz)
         ]
@@ -1305,6 +1311,13 @@ class EpisodeService:
                     cards.setdefault(date.fromisoformat(card["day"]), []).append(card)
         return {"days": [{"day": d.isoformat(), "episodes": cards[d]} for d in sorted(cards, reverse=True)]}
 
+    async def _place_name(self, place_id: uuid.UUID) -> str:
+        """A Google place's name, read from Google now (`PlacesService.name`); pisa's label without it."""
+        if self._places is not None:
+            return await self._places.name(place_id)
+        async with self._pool.connection() as conn:
+            return unread_label(await self._owner.lang(conn))
+
     async def _card(self, conn: AsyncConnection, eid: str) -> dict[str, Any] | None:
         row = await (
             await conn.execute(
@@ -1332,7 +1345,7 @@ class EpisodeService:
             "started_at": started.isoformat(),
             "ended_at": ended.isoformat(),
             "home": bool(at_home),
-            "place": {"id": str(pid), "name": str(pname)} if pid else None,
+            "place": {"id": str(pid), "name": pname or await self._place_name(pid)} if pid else None,
             "people": [{"id": str(p), "name": str(n), "by_owner": s == "owner"} for p, n, s in people],
             "digest": digest,
             "corrected_by_owner": bool(corrected),

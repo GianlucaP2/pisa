@@ -19,19 +19,22 @@ from pisa.domain import connectors, experimental
 from pisa.domain.tools import named
 
 # FACT: what most turns need (the day, the basic tasks, the calendar actions, the answers to Pisa's own
-# questions, every presentation tool but the sheet, the findings and the drawing, the weather; small tools
-# asked often, where a search round would cost more than their schemas; "Pisa, ferma tutto"). The rest (task
-# fine-grained edits, places and the web, email drafts, the profile, the plan's options) is found by
-# search_tools. Each tool's `tier` in the registry (`pisa.domain.tools`).
+# questions, the places and the web with every presentation tool, the findings and the drawing, the weather;
+# small tools asked often, where a search round would cost more than their schemas; "Pisa, ferma tutto"). The
+# rest (task fine-grained edits, email drafts, the profile, the plan's options) is listed in the catalog
+# (`brain/tool_catalog`) and found by search_tools: nothing is offered for a word the user said. Each tool's
+# `tier` in the registry (`pisa.domain.tools`).
 ALWAYS = named(lambda t: t.tier in ("voice", "always"))
 # the voice path's turn (an ask_brain from the talker) offers fewer still: what a spoken
 # question or command needs; the cards and the rest are found by search_tools (the whole
 # tool list is most of a spoken turn's input, the cards the largest).
 VOICE_ALWAYS = named(lambda t: t.tier == "voice")
 MAX_RESULTS = 5
+# TODO(A1 wording): the places and the web tools are loaded now (tier `voice`), so they are no longer found
+# here; only those two items left the list ("places and travel, the web" -> "travel")
 DESCRIPTION = (
     "Load more of pisa's tools (only the common ones are offered). Every other tool the instructions name "
-    "(task edits, places and travel, the web, email, messages and calls, plan options, quiet mode, the "
+    "(task edits, travel, email, messages and calls, plan options, quiet mode, the "
     "profile, documents and bills, pisa's autonomy) is "
     "found here: search its name or what it does, in English (['set_task_priority'], ['map search']), then "
     "call it. Nothing found: do without it."

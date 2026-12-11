@@ -11,6 +11,14 @@ ProtocolErrorCode = Literal[
     "model_not_configured",
     "provider_key_missing",
     "provider_error",
+    # D-184 s6: what a model call's failure is to the app, a closed set it has the words for (the
+    # provider's own text never leaves the server: `PisaError.model_code`)
+    "model_unavailable",
+    "model_timeout",
+    "model_bad_answer",
+    "model_refused",
+    # a run, a talk or a call the user's AI consent does not cover (never blamed on the provider)
+    "ai_consent_required",
     "budget_exceeded",
     "rate_limited",
     "internal",
@@ -51,7 +59,6 @@ RestOnlyErrorCode = Literal[
     # revoked, and a run or consent the user's AI consent does not cover
     "session_expired",
     "device_revoked",
-    "ai_consent_required",
     # a key still serves some feature slots (`slots` names them): give a replacement, or move them first
     "provider_in_use",
     # what another device owns (its conversation): only that device acts on it
@@ -96,6 +103,10 @@ _HTTP_STATUS: dict[str, int] = {
     "provider_key_missing": 409,
     "google_ai_tier_not_paid": 409,
     "provider_error": 502,
+    "model_unavailable": 502,
+    "model_timeout": 504,
+    "model_bad_answer": 502,
+    "model_refused": 422,
     "budget_exceeded": 402,
     "rate_limited": 429,
     "internal": 500,
@@ -158,7 +169,14 @@ RESUME_REFUSAL_STATUS: dict[str, int] = {
     code: _HTTP_STATUS[code] for code in ("not_found", "approval_decided", "approval_changed")
 } | {"approval_expired": 410, "biometric_required": 401}
 
-_RETRYABLE = frozenset({"provider_error", "rate_limited", "internal", "place_provider_error", "try_again"})
+_RETRYABLE = frozenset(
+    {
+        "provider_error", "model_unavailable", "model_timeout", "model_bad_answer",
+        "rate_limited", "internal", "place_provider_error", "try_again",
+    }
+)  # fmt: skip
+# the codes a model call's failure shows the app (`PisaError.model_code`): the app has their words
+MODEL_CODES = ("model_unavailable", "model_timeout", "model_bad_answer", "model_refused", "rate_limited")
 
 
 class PisaError(Exception):
@@ -182,19 +200,37 @@ class PisaError(Exception):
         # machine fields the error body carries for the app ("economy_reason", "provider", "slots")
         self.extra = extra or {}
         self._status = status  # an error that keeps its own HTTP status
+        # set only by a model call's failure (`pisa.brain.models.gateway`): the one of `MODEL_CODES` the
+        # app shows for it, with no word of the provider's
+        self.model_code: str | None = None
 
     @property
     def http_status(self) -> int:
-        return self._status or _HTTP_STATUS[self.code]
+        return self._status or _HTTP_STATUS[self.shown_code]
+
+    @property
+    def shown_code(self) -> str:
+        """The code the app sees: a model call's failure shows its `model_code`, never `provider_error`."""
+        return self.model_code or self.code
+
+    @property
+    def shown_message(self) -> str:
+        """What the app is told: a model call's failure is its code only (the app localises it)."""
+        return self.model_code or self.message
+
+    @property
+    def shown_action(self) -> str:
+        return "" if self.model_code else self.action
 
     @property
     def retryable(self) -> bool:
-        return self.code in _RETRYABLE
+        return self.shown_code in _RETRYABLE
 
     @property
     def protocol_code(self) -> ProtocolErrorCode:
         """The code the live session sends (REST-only codes have no equivalent there: `internal`)."""
-        return self.code if self.code in PROTOCOL_ERROR_CODES else "internal"  # type: ignore[return-value]
+        code = self.shown_code
+        return code if code in PROTOCOL_ERROR_CODES else "internal"  # type: ignore[return-value]
 
     def __repr__(self) -> str:
         return f"PisaError({self.code!r}, {self.message!r})"

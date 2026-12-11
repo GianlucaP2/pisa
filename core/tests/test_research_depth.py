@@ -26,6 +26,7 @@ import tests.research_world as research_world
 from pisa.brain import findings, reader
 from pisa.domain import quarantine
 from pisa.domain import research as research_rules
+from pisa.domain.protocol_versions import CONTRACT
 from pisa.services.conversation import ConversationService
 from pisa.services.profile import ProfileService
 from tests.assistant_env import conversation
@@ -85,6 +86,7 @@ class Phone:
     """A phone in front of the user that shows sheets and places, recording each `present`."""
 
     kinds = frozenset({"sheet", "places", "note", "compare"})
+    contract = CONTRACT  # a current app: it gets Google's places on its map (E1 B2)
 
     def __init__(self) -> None:
         self.sent: list[dict[str, Any]] = []
@@ -255,8 +257,8 @@ def _findings(returns: list[tuple[str, str]]) -> dict[str, Any]:
 BREAKFAST_ROUNDS: list[list[Step]] = [
     ROUND_1,
     [("read_page", {"url": GUIDE}), ("map_search", {"query": "Forno Antico", "near": "here", "provider": "google"})],
-    [("place_details", lambda r: {"place": _id_of(r, "Forno Antico")}),
-     ("place_details", lambda r: {"place": _id_of(r, "Bar Centro Express")}),
+    [("place_details", lambda r: {"place": _id_of(r, "Forno Antico"), "reviews": True}),  # the con cites its reviews
+     ("place_details", lambda r: {"place": _id_of(r, "Bar Centro Express"), "reviews": True}),
      ("walk_times", lambda r: {"places": _ids(r)})],
     [("show_findings", _findings)],
 ]  # fmt: skip
@@ -273,20 +275,20 @@ LONG_REPLY = (
 def test_a_pick_consults_maps_and_guides_in_one_parallel_round(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     t = talk(db, secrets_key, [("Dove posso fare colazione qui vicino?", [ROUND_1], "Ecco.")]).turns[0]
     first = t.requests[0]
-    # found through the search, not shown on their words (the guide is: it names the tools)
-    assert not {"map_search", "web_search", "read_page", "walk_times", "place_details"} & first["tools"]
+    # loaded on every turn by their tier, not shown on their words (the guide is: it names the tools)
+    assert {"map_search", "web_search", "read_page", "walk_times", "place_details"} <= first["tools"]
     assert "How to research" in first["instructions"] and "Criteria first" in first["instructions"]
-    # one search round finds the tools, then the whole pick in one response
-    assert t.responses[0] == ["search_tools"]
-    assert t.responses[1] == ["map_search", "map_search", "web_search"]
+    # no search round: the whole pick in one response
+    assert t.responses[0] == ["map_search", "map_search", "web_search"]
     assert [n for n, _ in t.returns if n != "search_tools"][:3] == ["map_search", "map_search", "web_search"]
     assert all("No place on the map" not in text for name, text in t.returns if name == "map_search")
 
 
 def test_a_quick_request_takes_no_research_path(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     t = talk(db, secrets_key, [("che ore sono?", [], "Sono le 8 e mezza.")]).turns[0]
-    assert not ({"map_search", "web_search", "show_findings", "walk_times"} & t.requests[0]["tools"])
-    assert "How to research" not in t.requests[0]["instructions"]
+    assert {"map_search", "web_search", "walk_times"} <= t.requests[0]["tools"]  # their tier
+    assert "show_findings" not in t.requests[0]["tools"]  # behind the catalog (D-185's budget)
+    assert "How to research" not in t.requests[0]["instructions"]  # the guide joins with a research call
     assert len(t.requests) == 1 and t.reply.startswith("Sono le 8")
     for words in (
         "che ore sono?",
@@ -360,7 +362,9 @@ def test_the_breakfast_is_researched_shown_whole_and_said_short(db, secrets_key,
     # kept with the conversation
     [(kept,)] = db.execute("SELECT data FROM research_findings").fetchall()
     assert kept["pick"] == _id_of(t.returns, "Forno Antico") and len(kept["shown"]) == 3  # one excluded
-    assert kept["excluded"][0]["name"] == "Pasticceria Due Torri"  # Kept, with its reason
+    # Kept, with its reason; its name is Google's, so it is kept as the place's id (D-183)
+    assert kept["excluded"][0]["name"] == f"\u27e6place:{_id_of(t.returns, 'Pasticceria Due Torri')}\u27e7"
+    assert "Pasticceria Due Torri" not in json.dumps(kept, ensure_ascii=False)
     if not spoken:
         assert "typed" in t.requests[0]["instructions"]
 
@@ -499,7 +503,9 @@ def test_the_fixed_prompt_does_not_grow() -> None:
         len(system_prompt(lang="it-IT")) <= 5278
     )  # its size before research depth (+32: the new name; +10: "they")
     assert "about 25 words" in system_prompt(lang="it-IT") and "Typed: a" in system_prompt(lang="it-IT")
-    assert not ({"show_findings", "walk_times", "my_findings", "show_sheet"} & (ALWAYS | VOICE_ALWAYS))
+    assert "walk_times" in VOICE_ALWAYS  # loaded by its tier now
+    assert not {"show_findings", "show_sheet"} & VOICE_ALWAYS  # behind the catalog (D-185's budget)
+    assert "my_findings" not in ALWAYS | VOICE_ALWAYS  # the kept findings: offered by what the turn holds
     skill = findings_skill()
     assert "the best one or two" not in skill and "A coffee and a pastry near here" not in skill
     assert (
@@ -846,7 +852,7 @@ def test_keeping_the_findings_never_delays_the_last_words_or_fails_the_turn(
     from pisa.domain.errors import PisaError
     from pisa.services.conversation import ConversationService
 
-    async def down(self, conversation_id, found):  # type: ignore[no-untyped-def]
+    async def down(self, conversation_id, found, named=None):  # type: ignore[no-untyped-def]
         raise PisaError("internal", "the database is unreachable", "")
 
     monkeypatch.setattr(ConversationService, "_keep_findings_now", down)
@@ -863,7 +869,7 @@ def test_a_row_the_database_refuses_never_fails_the_turn(db, secrets_key, monkey
 
     from pisa.services.conversation import ConversationService
 
-    async def gone(self, conversation_id, found):  # type: ignore[no-untyped-def]
+    async def gone(self, conversation_id, found, named=None):  # type: ignore[no-untyped-def]
         raise ForeignKeyViolation("research_findings_conversation_id_fkey")
 
     monkeypatch.setattr(ConversationService, "_keep_findings_now", gone)

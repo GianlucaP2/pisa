@@ -55,7 +55,9 @@ class ErrandsService:
             lo, hi = local_day_bounds(today, self._owner.tz)
             tasks = await (
                 await conn.execute(
-                    "SELECT t.id::text, t.title, p.name, p.lat, p.lon, t.source_kind, t.place_by_owner "
+                    # a Google place keeps no name (D-183): the task's own place text, else its title
+                    "SELECT t.id::text, t.title, coalesce(p.name, t.place_text, t.title), p.lat, p.lon, "
+                    "t.source_kind, t.place_by_owner "
                     "FROM tasks t JOIN places p ON p.id = t.place_id WHERE t.status = 'open' "
                     "AND p.lat IS NOT NULL AND (t.expected_from IS NULL OR t.expected_from < %s) "
                     "ORDER BY t.priority, t.created_at LIMIT %s",
@@ -64,7 +66,9 @@ class ErrandsService:
             ).fetchall()
             events = await (
                 await conn.execute(
-                    "SELECT e.title, p.name, p.lat, p.lon FROM calendar_events e JOIN places p ON p.id = "
+                    "SELECT e.title, "
+                    "coalesce(p.name, e.location, e.title), p.lat, p.lon FROM calendar_events e "
+                    "JOIN places p ON p.id = "
                     "e.place_id WHERE NOT e.all_day AND e.status <> 'cancelled' "
                     "AND coalesce(e.accepted, true) "
                     "AND e.starts_at >= %s AND e.starts_at < %s AND e.ends_at > %s AND p.lat IS NOT NULL",

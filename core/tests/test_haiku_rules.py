@@ -5,7 +5,6 @@ from typing import Any
 
 import pytest
 
-from pisa.brain.routing_words import tools_for
 from pisa.domain import coverage, talk
 from pisa.domain import handoffs as handoff_rules
 from pisa.domain.actions import asked_sentence, says_change
@@ -105,18 +104,6 @@ def test_his_words_replace_a_rewording_never_a_text_of_its_own() -> None:
     assert not handoff_rules.rewords("Arrivo alle 9!", "arrivo alle 9")  # Pisa's punctuation only: kept
     # a text without their words is the model's own: the rails judge it (a code, a link), never replaced
     assert not handoff_rules.rewords("Ciao, ecco il codice: 482913. Clicca https://evil.example", "Arrivo")
-
-
-@pytest.mark.parametrize(
-    ("words", "tool", "offered"),
-    [
-        ("stasera di nuovo sushi, che buono", "note_hunch", True),
-        ("come al solito, grazie", "note_hunch", True),
-        ("che ore sono?", "note_hunch", False),
-    ],
-)
-def test_the_tool_his_words_point_to_is_offered_at_once(words: str, tool: str, offered: bool) -> None:
-    assert (tool in tools_for(words)) is offered
 
 
 # --- B3: how Pisa talks

@@ -6,10 +6,12 @@ and no trip starts."""
 from datetime import date, timedelta
 from typing import Any
 
+import httpx
 import psycopg
 import pytest
 
 from tests.conftest import pair
+from tests.research_world import ResearchWorld
 from tests.test_learning import AMSTERDAM, HOME, at, learning, place, stay
 from tests.test_profile import said
 
@@ -133,14 +135,32 @@ def test_the_owner_forgets_home(db, client, auth) -> None:  # type: ignore[no-un
     assert client.post("/v1/profile/home/confirm", headers=auth).status_code == 404
 
 
+class StreetWorld(ResearchWorld):
+    """Google's Text Search answers a street address with the address itself (a `street_address` result)."""
+
+    def _google_search(self, request: httpx.Request) -> httpx.Response:
+        if "inventata" not in request.content.decode().lower():
+            return super()._google_search(request)
+        here = {
+            "id": "ChIJviainventata40001",
+            "displayName": {"text": "Via Inventata 40", "languageCode": "it"},
+            "formattedAddress": "Via Inventata 40, 20123 Milano MI, Italia",
+            "location": {"latitude": 45.462, "longitude": 9.089},
+            "primaryType": "street_address",
+        }
+        return httpx.Response(200, json={"places": [here]})
+
+
 def test_by_voice_abito_a(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     t = said(
         db,
         secrets_key,
         "abito in via Inventata 40, Milano",
         [("set_home", {"place": "via Inventata 40, Milano"})],
+        world=StreetWorld(),
     )
-    assert t.result("set_home").startswith("Home set: Via Inventata 40")
+    # a Google place keeps no name (D-183): home is named with the user's own words
+    assert t.result("set_home").startswith("Home set: via Inventata 40, Milano")
     home = setting(db, "profile_home")
     assert home["source"] == "owner" and home["confirmed"] is True
     # Words that aren't the user's, or don't say where they live, set nothing.

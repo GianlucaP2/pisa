@@ -39,7 +39,7 @@ from structlog.stdlib import BoundLogger
 
 from pisa.brain.glyph_tools import GlyphProgram
 from pisa.brain.place_tools import PlaceCard
-from pisa.brain.present_tools import ACK_WAIT_S
+from pisa.brain.present_tools import ACK_WAIT_S, refusal_code
 from pisa.db.errors import UNREACHABLE, database_unreachable
 from pisa.degrade import degrades, failed, unreachable
 from pisa.domain import app_actions as app_action_rules
@@ -165,7 +165,9 @@ class Negotiated:
     mcp_apps: bool
     extensions: dict[str, int] | None  # None: no hello listed them (HTTP), so every `pisa.*` event goes
     audio_formats: list[str] = field(default_factory=list)
-    contract: str = versions.CONTRACT  # the contract's minor the app and the server share (the latest)
+    # the contract's minor the app and the server share (the latest); over HTTP the one the run's
+    # `X-Pisa-Contract` names, None when it names none
+    contract: str | None = versions.CONTRACT
 
     @property
     def ring1(self) -> bool:
@@ -287,19 +289,21 @@ class SessionScreen:
         kinds: frozenset[str],
         blocks: frozenset[str] | None = None,
         width: float | None = None,
+        contract: str | None = None,
     ) -> None:
         self._session = session
         self.kinds = kinds
         self.blocks = blocks  # the drawing blocks it draws (None: it lists none)
+        self.contract = contract  # the contract minor its client speaks (None: it named none)
         self.width = width  # the surface's width in points, when known (a diagram is laid out for it)
 
-    async def present(self, message: dict[str, Any]) -> tuple[str, str] | None:
+    async def present(self, message: dict[str, Any]) -> tuple[str, ...] | None:
         try:
             frame = Present.model_validate_json(json.dumps(message))
         except ValidationError as err:
             # Pisa's bug: the object breaks the schema
             _log.warning("present_invalid", errors=err.error_count())
-            return ("unsupported", "none")
+            return ("unsupported", "none", "invalid_present")
         return await self._session.ask(frame.present_id, frame)
 
     async def focus(self, present_id: str, object_id: str, highlight: str | None) -> tuple[str, str] | None:
@@ -348,11 +352,14 @@ class DeviceSession:
             {"drawing"} if negotiated.mcp_apps else frozenset()
         )
         self.screen = SessionScreen(
-            self, frozenset(kinds), frozenset(PHONE_BLOCKS) if negotiated.ring1 else None
+            self,
+            frozenset(kinds),
+            frozenset(PHONE_BLOCKS) if negotiated.ring1 else None,
+            contract=negotiated.contract,
         )
         # a tap on a drawing while Pisa is answering waits here (one: a newer replaces it)
         self._queued_tap: Utterance | None = None
-        self._acks: dict[str, asyncio.Future[tuple[str, str]]] = {}
+        self._acks: dict[str, asyncio.Future[tuple[str, str, str]]] = {}
         self._late: dict[str, float] = {}
         self._last_hint = float("-inf")  # monotonic time of the last partial scored
         self._replies: dict[str, asyncio.Task[None]] = {}  # stream_id and utterance id → reply task
@@ -381,7 +388,9 @@ class DeviceSession:
         self._app_ids: dict[str, str] = {}  # reply id → the app's own id for the turn (message or turn id)
         self._streams: OrderedDict[str, str] = OrderedDict()  # say stream id → reply id (the latest)
         self._partials: OrderedDict[str, str] = OrderedDict()  # partial transcript id → the app's turn id
-        self._pending: dict[str, str] = {}  # surface id → the present id its acknowledgment answers
+        # surface id → the present ids its acknowledgments answer, oldest first (the same object shown again
+        # before the first ack is two presents on one surface)
+        self._pending: dict[str, list[str]] = {}
         self._objects: OrderedDict[str, str] = OrderedDict()  # surface id → the object it shows
         self._deferred: dict[str, list[Callable[[], None]]] = {}  # thread → short runs waiting for it
         self._notice_audio: dict[str, RunWriter] = {}  # notice id → the run its audio goes in
@@ -549,16 +558,18 @@ class DeviceSession:
         )  # fmt: skip
         return True
 
-    async def ask(self, present_id: str, frame: BaseModel) -> tuple[str, str] | None:
-        """Send a `present` or `focus` and wait for its `presented`: (status, surface); None past ACK_WAIT_S
-        (the late answer is logged when it comes). Shown where nothing acknowledges (HTTP): None once sent."""
+    async def ask(self, present_id: str, frame: BaseModel) -> tuple[str, ...] | None:
+        """Send a `present` or `focus` and wait for its `presented`: (status, surface, code): the code is
+        `refused_by_device[:reason]` for the phone's own refusal, `not_sent` or `invalid_ack` for Pisa's,
+        else empty; None past ACK_WAIT_S (the late answer is logged when it comes). Shown where nothing
+        acknowledges (HTTP): None once sent."""
         if not self.transport.acknowledges:
-            return None if await self.send(frame) else ("unavailable", "none")
-        ack: asyncio.Future[tuple[str, str]] = asyncio.get_running_loop().create_future()
+            return None if await self.send(frame) else ("unavailable", "none", "not_sent")
+        ack: asyncio.Future[tuple[str, str, str]] = asyncio.get_running_loop().create_future()
         self._acks[present_id] = ack
         if not await self.send(frame):
             self._acks.pop(present_id, None)
-            return ("unavailable", "none")
+            return ("unavailable", "none", "not_sent")
         try:
             return await asyncio.wait_for(asyncio.shield(ack), ACK_WAIT_S)
         except TimeoutError:
@@ -679,7 +690,10 @@ class DeviceSession:
     def _presented(self, message: Presented) -> None:
         ack = self._acks.pop(message.present_id, None)
         if ack is not None and not ack.done():
-            ack.set_result((message.status, message.surface))
+            code = ""
+            if message.status in ("unavailable", "unsupported"):
+                code = refusal_code("refused_by_device", message.reason or message.status)
+            ack.set_result((message.status, message.surface, code))
         elif (sent := self._late.pop(message.present_id, None)) is not None:
             _log.info(
                 "present_ack_late", device_id=str(self.device.id), status=message.status,
@@ -1802,7 +1816,7 @@ class DeviceSession:
     def _remember(self, surface_id: str, object_id: str, present_id: str) -> None:
         self._objects[surface_id] = object_id
         self._objects.move_to_end(surface_id)
-        self._pending[surface_id] = present_id
+        self._pending.setdefault(surface_id, []).append(present_id)
         while len(self._objects) > SURFACES_KEPT:
             gone, _ = self._objects.popitem(last=False)
             self._pending.pop(gone, None)
@@ -2081,13 +2095,16 @@ class DeviceSession:
             await self._handled(_message(DeviceContext, body))
         elif name == "pisa.surface.ack":
             surface_id = str(value.get("surfaceId") or "")
-            present_id = self._pending.pop(surface_id, None)
+            waiting = self._pending.get(surface_id)
+            present_id = waiting.pop(0) if waiting else None
+            if not waiting:
+                self._pending.pop(surface_id, None)
             if present_id is None:
                 _log.info("surface_ack_unknown", device_id=str(self.device.id))
                 return
             surface = {"watch": "phone"}.get(str(value.get("surface")), value.get("surface"))
-            await self._handled(
-                _message(
+            try:
+                message = _message(
                     Presented,
                     {
                         "present_id": present_id,
@@ -2097,7 +2114,16 @@ class DeviceSession:
                         "reason": value.get("reason"),
                     },
                 )
-            )
+            except FrameError as err:
+                # a malformed confirmation ends the wait now, named, instead of timing out as unconfirmed
+                field = re.search(r"'([^']*)'", str(err))
+                code = refusal_code("invalid_ack", field.group(1).replace(".", "_") if field else "frame")
+                _log.info("present_ack_invalid", device_id=str(self.device.id), code=code)
+                waiter = self._acks.pop(present_id, None)
+                if waiter is not None and not waiter.done():
+                    waiter.set_result(("unavailable", "none", code))
+                raise
+            await self._handled(message)
         elif name == "pisa.surface.event":
             body = {
                 "object_id": self._object_of(str(value.get("surfaceId") or "")),

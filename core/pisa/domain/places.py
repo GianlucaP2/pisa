@@ -8,9 +8,10 @@ the next change are computed in the user's time zone on real dates, so a DST nig
 import datetime as dt
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -25,6 +26,47 @@ SAME_PLACE_M = 50  # two results closer than this with the same name are one pla
 # OpenStreetMap's data is ODbL: shown with this credit, linking to its copyright page, where it names a place
 OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 OSM_ATTRIBUTION_URL = "https://www.openstreetmap.org/copyright"
+GOOGLE_ATTRIBUTION_URL = "https://www.google.com/maps"  # where the credit links to, as OSM's does
+GOOGLE_ATTRIBUTION = "Google Maps"  # Google's credit, shown with every Google place (its attribution terms)
+# The contract minor from which a client gets a Google place's coordinates and the places frame: from 2.11
+# the app draws them on Google's map with Google's credit. An older client, or one that names none, gets the
+# places as a plain list credited GOOGLE_ATTRIBUTION, with no map and no coordinates (A1, E1 B2): build 77
+# (2.10) draws any coordinates on Apple's map.
+GOOGLE_COORDS_FROM = "2.11"
+CREDIT_JOIN = " · "  # between the credits of a place that shows data of more than one provider
+
+
+def credited_google(attribution: str | None) -> bool:
+    """The credit names Google Maps: a Google place, or one that shows a Google fact (its rating, hours,
+    price, phone, website or address from Google's details), whatever else it credits."""
+    return GOOGLE_ATTRIBUTION in (attribution or "").split(CREDIT_JOIN)
+
+
+def credited_osm(attribution: str | None) -> bool:
+    return OSM_ATTRIBUTION in (attribution or "").split(CREDIT_JOIN)
+
+
+def with_google_credit(attribution: str | None, google_fact: bool) -> str | None:
+    """`attribution` with Google's credit beside it when the place shows a Google fact (A1, E1 B2). A place
+    with no credit of its own is left as it is: "Google Maps" alone marks a Google place's coordinates."""
+    if not google_fact or not attribution or credited_google(attribution):
+        return attribution
+    return f"{attribution}{CREDIT_JOIN}{GOOGLE_ATTRIBUTION}"
+
+
+# Apple Developer Program License Agreement, Attachment 6 (2.2 to 2.5): Map Data may not be cached or stored,
+# kept in a derived database, compared to improve another service, or shown without the Apple map. From 0.1.18
+# the server's Apple Maps providers are never used, whatever the configuration; the code goes in 0.1.19
+# (D-122).
+APPLE_MAPS_STOPPED = True
+
+
+def google_place(row: Mapping[str, Any]) -> bool:
+    """A place of Google's: its coordinates are Google's (`coords_source`), or Google alone named it (a Google
+    id, and neither Apple's nor OpenStreetMap's). `row`: its `places` columns."""
+    return row.get("coords_source") == "google" or (
+        bool(row.get("google_place_id")) and not row.get("apple_id") and not row.get("osm_id")
+    )
 
 
 @dataclass(frozen=True)
@@ -97,6 +139,22 @@ def open_state(
         if opens > now:
             return False, opens.astimezone(tz)
     return False, None  # closed for the whole coming week
+
+
+def open_state_of(
+    periods: list[Period],
+    now: datetime,
+    timezone: str,
+    closed: frozenset[date] = frozenset(),
+    google_open_now: bool | None = None,
+) -> tuple[bool | None, datetime | None]:
+    """`open_state`, except that when Google's Details said `currentOpeningHours.openNow` that wins over the
+    hours worked out from the regular week (it knows today's special closures). When it disagrees with the
+    hours, the next change worked out from them would be the wrong kind of change: none is given."""
+    computed = open_state(periods, now, timezone, closed)
+    if google_open_now is None or computed[0] == google_open_now:
+        return computed
+    return google_open_now, None
 
 
 def closes_between(
@@ -225,6 +283,46 @@ def category_key(text: str | None) -> str | None:
     if not text:
         return None
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", text).lower()
+
+
+# The label of a Google place whose name couldn't be read from Google (D-183: pisa keeps no copy of it), shown
+# with its link to Google Maps; also that link's query word (A1's wording).
+UNREAD_PLACE = {"it-IT": "Posto su Google Maps", "en-US": "Place on Google Maps"}
+
+
+# Where a Google place's name was written in what pisa keeps (D-183): its id, marked. What reads it back puts
+# Google's name read again (a turn's history), or the id for the model to read again (`as_place_ids`).
+_PLACE_MARK = "\u27e6place:{}\u27e7"
+MARKED_PLACE = re.compile("\u27e6place:([0-9a-f-]{36})\u27e7")
+
+
+def mark_place(place_id: str) -> str:
+    return _PLACE_MARK.format(place_id)
+
+
+def as_place_ids(value: Any) -> Any:
+    """`value` (text, or JSON of it) with each marked place as its id: "place <id>" (the model reads it
+    again with place_details)."""
+    if isinstance(value, str):
+        return MARKED_PLACE.sub(lambda m: f"place {m.group(1)}", value)
+    if isinstance(value, list):
+        return [as_place_ids(v) for v in value]
+    if isinstance(value, dict):
+        return {k: as_place_ids(v) for k, v in value.items()}
+    return value
+
+
+def unread_label(lang: str) -> str:
+    return UNREAD_PLACE.get(lang, UNREAD_PLACE["en-US"])
+
+
+def google_maps_link(label: str, google_place_id: str) -> str:
+    """The Google Maps link of a place by its place_id (Google's own URL scheme), under the owner's or pisa's
+    label: what is shown when Google's text can't be read."""
+    return (
+        f"https://www.google.com/maps/search/?api=1&query={quote(label)}"
+        f"&query_place_id={quote(google_place_id)}"
+    )
 
 
 def map_links(name: str, lat: float | None, lon: float | None, google_place_id: str | None) -> dict[str, str]:

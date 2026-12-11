@@ -190,15 +190,16 @@ def add_loop_tools(
                 return "Not kept: the place must be one they named this turn. Ask where."
             known = await notes.known_place(place) if notes is not None else None
             if known is not None:
-                (lat, lon), name, place_id = known
+                (lat, lon), _, place_id = known
             elif places is None:
                 return "Not kept: pisa's place tools aren't available."
             else:
                 found = await resolved(places, place)
                 if isinstance(found, str):  # the place couldn't be resolved: say so, ask where
                     return f"Not kept: the place wasn't found ({found}). Ask which one."
-                (lat, lon), name, place_id = found
-            where = (lat, lon, name, place_id)
+                (lat, lon), _, place_id = found
+            # the note keeps the place as they named it: their words, never a map's name (D-183)
+            where = (lat, lon, place, place_id)
         doc_kind = document if document in DOC_KINDS else None
         try:
             got = await loops.keep(

@@ -296,6 +296,11 @@ class PlaceData(Protocol):
         """(position, name, place id) of "here", a place, an event or task title, or an address."""
         ...
 
+    async def google_link(self, place_id: str, lang: str) -> tuple[str, str] | None:
+        """(the label pisa may show, the place's Google Maps link by its place_id) for a place of Google's;
+        None for any other place (Google's content is never put on a non-Google map)."""
+        ...
+
     async def weather(self, where: str | None, when: str | None) -> dict[str, Any]:
         """The forecast (the shape) for here, a place, today's event or task, or a city; when: today,
         tomorrow, a weekday or YYYY-MM-DD, up to 7 days ahead."""

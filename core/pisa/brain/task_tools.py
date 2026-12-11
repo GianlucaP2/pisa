@@ -93,10 +93,14 @@ async def add_now(
             start=args.get("start"), **({"from_outside": True} if change.outside else {}),
         )  # fmt: skip
     except PisaError as err:
-        return f"Not added: {err.message}"
+        return results.refused(f"Not added: {err.message}", "rejected")
     except AlreadyListed as same:  # from the store, never a second copy
-        return "Not added: " + listed(
-            f"already on the list, open: {state_line(same.task, data.timezone)}. Say it is already there."
+        return results.refused(
+            "Not added: "
+            + listed(
+                f"already on the list, open: {state_line(same.task, data.timezone)}. Say it is already there."
+            ),
+            "already_listed",
         )
     if added is not None:
         added(task)
@@ -259,20 +263,23 @@ def add_task_control_tools(
             try:
                 undone = await data.tasks_bulk_undo()
             except PisaError as err:
-                return f"Not changed: {err.message}"
+                return results.refused(f"Not changed: {err.message}", "rejected")
             return f"Restored {undone['count']} tasks. Say it in one sentence."
         if filter == "named":  # the items they named, each found by their words
             open_tasks = await data.tasks("open")
             matches = [resolve_task(t, open_tasks) for t in titles or []]
             if not matches or any(m.task is None for m in matches):
                 missing = [t for t, m in zip(titles or [], matches, strict=True) if m.task is None]
-                return _titles(f"Not changed: no single open task matches {missing or titles}. Ask which.")
+                return results.refused(
+                    _titles(f"Not changed: no single open task matches {missing or titles}. Ask which."),
+                    "nothing_matches",
+                )
             found = list({m.task.id: m.task for m in matches if m.task is not None}.values())
             filter, task_ids = "ids", [t.id for t in found]
         else:
             found = await data.tasks_bulk_match(filter, days=days, source=source, ids=task_ids, sender=sender)
         if not found:
-            return "No open task matches that filter: nothing to change."
+            return results.refused("Not changed: no open task matches that filter.", "nothing_matches")
         key = (action, filter, days, source, sender, tuple(task_ids or ()))
         ids = tuple(t.id for t in found)
         # the items they named one by one this turn ("latte, pane e uova presi") are
@@ -300,25 +307,39 @@ def add_task_control_tools(
         # Pisa said, in a turn that read no outside text, for that action and filter, only on the tasks
         # counted.
         if not is_short_yes(decisions.owner_words()[0]):
-            return "Not changed: the user hasn't said yes to the count. Ask once, with the count."
+            return results.refused(
+                "Not changed: the user hasn't said yes to the count. Ask once, with the count.",
+                "not_confirmed",
+            )
         if current().outside():
-            return "Not changed: this turn read an email or a page. Say the count again and ask once."
+            return results.refused(
+                "Not changed: this turn read an email or a page. Say the count again and ask once.",
+                "not_confirmed",
+            )
         preview = _previews.get("bulk")
         if preview is None or preview.key != key or data.now() - preview.at > PREVIEW_TTL:
-            return (
+            return results.refused(
                 "Not changed: pisa hasn't said this count. Call tasks_bulk without "
-                "confirm_count and ask once."
+                "confirm_count and ask once.",
+                "not_confirmed",
             )
         if preview.turn is decisions.turn():
-            return "Not changed: the user's yes comes in the next message. Ask once, with the count."
+            return results.refused(
+                "Not changed: the user's yes comes in the next message. Ask once, with the count.",
+                "not_confirmed",
+            )
         if set(ids) - set(preview.ids):
             _previews["bulk"] = _Preview(decisions.turn(), key, ids, data.now())
             now_n, said_n = len(found), len(preview.ids)
-            return f"Not changed: now {now_n} match, not {said_n}. Say the new count and ask again."
+            return results.refused(
+                f"Not changed: now {now_n} match, not {said_n}. Say the new count and ask again.",
+                "count_changed",
+            )
         acting = [i for i in preview.ids if i in set(ids)]  # what Pisa counted and is still open
         if confirm_count < len(acting):
-            return (
-                f"Not changed: {len(acting)} match, more than {confirm_count}. Say the count and ask again."
+            return results.refused(
+                f"Not changed: {len(acting)} match, more than {confirm_count}. Say the count and ask again.",
+                "count_changed",
             )
         del _previews["bulk"]
         done = await data.tasks_bulk_apply(acting, action)

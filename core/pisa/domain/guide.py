@@ -207,27 +207,24 @@ TEXT: dict[str, dict[str, str]] = {
         "ai.next": "Next: a model for the conversation, with `pisa setup` again or in the app (Settings, "
         "Connections).",
         "talk.next": "Next: nothing is needed; a Google key (AI models) adds natural voice talks.",
-        "maps.asks": "Where place searches and travel times come from: the phone's own maps (no key), Apple "
-        "Maps or Google Maps with your key, and OpenStreetMap as the free fallback. None is required.",
+        "maps.asks": "Where place searches and travel times come from: Google Maps with your key, and "
+        "OpenStreetMap as the free fallback. None is required.",
         "maps.why": "Finding places, travel times (the day plan, when to leave) and a place's hours, phone "
         "and reviews go through these providers. Without one the rest of Pisa works, and Pisa says which "
         'provider is missing ("No provider for place search is ready"). The weather needs no key: it comes '
         "from Open-Meteo.",
-        "maps.yes": "A key is stored encrypted on this server. Pisa asks the phone's maps first, then your "
-        "providers in your order, then OpenStreetMap, and counts every paid call against your monthly cap "
-        "for maps and the web (5 euros unless you change it): Google charges above its free allowance and is "
-        "called only after your OK in the app (Settings, Connections); Apple Maps is free with a paid Apple "
-        "Developer membership.",
-        "maps.no": "Place search uses the phone's own maps and OpenStreetMap when they are on; travel times "
-        "and place details from Apple Maps or Google Maps stay off.",
-        "maps.later": "In the app (Settings, Connections); here with `pisa setup` again, `pisa secrets "
-        "set-maps` for Apple Maps, or `pisa client call PUT /v1/places/providers/google/key --data "
-        '@key.json` (the file holds {{"key": "..."}}).',
-        "maps.state": "On this server: the phone's maps {phone}, OpenStreetMap {osm}, Apple Maps {apple}, "
-        "Google Maps {google}.",
-        "maps.ask": "Store a key now: google, or skip (Apple Maps: the command above)",
-        "maps.next": "Next: nothing is needed for a search near you on the phone; a Google Maps or Apple "
-        "Maps key adds travel times and place details.",
+        "maps.yes": "A key is stored encrypted on this server. Pisa asks your providers in your order, then "
+        "OpenStreetMap, and counts every paid call against your monthly cap for maps and the web (5 euros "
+        "unless you change it): Google charges above its free allowance and is called only after your OK in "
+        "the app (Settings, Connections).",
+        "maps.no": "Place search uses OpenStreetMap when it is on; travel times and place details from "
+        "Google Maps stay off.",
+        "maps.later": "In the app (Settings, Connections); here with `pisa setup` again, or `pisa client "
+        "call PUT /v1/places/providers/google/key --data @key.json` (the file holds "
+        '{{"key": "..."}}).',
+        "maps.state": "On this server: OpenStreetMap {osm}, Google Maps {google}.",
+        "maps.ask": "Store a key now: google, or skip",
+        "maps.next": "Next: nothing is needed; a Google Maps key adds travel times and place details.",
         "web.asks": "A key for web research: Tavily. It is not required.",
         "web.why": "The assistant's web research (a page, a price, a fact Pisa doesn't know) goes through "
         "Tavily, with your own key. Without it the rest of Pisa works.",
@@ -263,11 +260,6 @@ TEXT: dict[str, dict[str, str]] = {
         "accounts.next.not_connected": "Next: connect Google in the app (Settings, Connections).",
         "accounts.next.needs_reconnect": "Next: reconnect Google in the app (Settings, Connections).",
         "accounts.next.error": "Next: reconnect Google in the app (Settings, Connections).",
-        "places.apple": "Apple Maps (travel times, place search; free with a paid Apple Developer "
-        "membership): make a Maps key (a .p8 file and its 10-character key id) in your Apple developer "
-        "account, Certificates, Identifiers & Profiles, Keys "
-        "(https://developer.apple.com/account/resources/authkeys/list). Set PISA_APNS_TEAM_ID to your team "
-        "id, then: pisa secrets set-maps --key-id <key id> < AuthKey_<key id>.p8",
         "places.google": "Google Maps (travel times, place search, place details: hours, phone, reviews, "
         "photos; paid above Google's free monthly allowance): in a Google Cloud project with billing on, "
         "enable the Places API (New) "
@@ -282,8 +274,6 @@ TEXT: dict[str, dict[str, str]] = {
         "/v1/places/providers/{id}/test`, or in the app.",
         "places.ack": "{name} costs money above its free allowance: Pisa calls it only after you OK it and "
         "its own monthly cap in the app (Settings, Connections).",
-        "places.apple_cmd": "The Apple Maps key is a .p8 file: store it with `pisa secrets set-maps --key-id "
-        "<key id> < AuthKey_<key id>.p8`, with PISA_APNS_TEAM_ID set.",
         "places.no_store": "PISA_SECRETS_KEY is not set, so no key can be stored: set it (see "
         ".env.example), restart Pisa and run `pisa setup` again.",
         "pair.title": "Pairing",
@@ -467,28 +457,25 @@ TEXT: dict[str, dict[str, str]] = {
         "(Impostazioni, Collegamenti).",
         "talk.next": "Da fare: niente di necessario; una chiave Google (Modelli di IA) aggiunge le "
         "conversazioni a voce naturali.",
-        "maps.asks": "Da dove vengono le ricerche dei luoghi e i tempi di viaggio: le mappe del telefono "
-        "(nessuna chiave), Apple Maps o Google Maps con una tua chiave, e OpenStreetMap come riserva "
-        "gratuita. Nessuno è obbligatorio.",
+        "maps.asks": "Da dove vengono le ricerche dei luoghi e i tempi di viaggio: Google Maps con una tua "
+        "chiave, e OpenStreetMap come riserva gratuita. Nessuno è obbligatorio.",
         "maps.why": "La ricerca dei luoghi, i tempi di viaggio (il piano del giorno, quando partire) e "
         "orari, telefono e recensioni di un posto passano da questi fornitori. Senza, il resto di Pisa "
         'funziona, e Pisa dice quale fornitore manca ("No provider for place search is ready"). Il meteo '
         "non chiede chiavi: viene da Open-Meteo.",
-        "maps.yes": "La chiave è salvata cifrata su questo server. Pisa chiede prima alle mappe del "
-        "telefono, poi ai tuoi fornitori nel tuo ordine, poi a OpenStreetMap, e conta ogni chiamata a "
-        "pagamento nel tetto mensile per mappe e web (5 euro se non lo cambi): Google si paga oltre la quota "
-        "gratuita e viene chiamato solo dopo il tuo OK nell'app (Impostazioni, Collegamenti); Apple Maps è "
-        "gratis con l'iscrizione a pagamento all'Apple Developer Program.",
-        "maps.no": "La ricerca dei luoghi usa le mappe del telefono e OpenStreetMap quando sono accesi; "
-        "tempi di viaggio e dettagli dei posti da Apple Maps o Google Maps restano spenti.",
-        "maps.later": "Nell'app (Impostazioni, Collegamenti); qui con `pisa setup`, `pisa secrets set-maps` "
-        "per Apple Maps, o `pisa client call PUT /v1/places/providers/google/key --data @chiave.json` (il "
-        'file contiene {{"key": "..."}}).',
-        "maps.state": "Su questo server: mappe del telefono {phone}, OpenStreetMap {osm}, Apple Maps "
-        "{apple}, Google Maps {google}.",
-        "maps.ask": "Salvare ora una chiave: google o skip (Apple Maps: il comando qui sopra)",
-        "maps.next": "Da fare: niente di necessario per cercare vicino a te dal telefono; una chiave Google "
-        "Maps o Apple Maps aggiunge tempi di viaggio e dettagli dei posti.",
+        "maps.yes": "La chiave è salvata cifrata su questo server. Pisa chiede ai tuoi fornitori nel tuo "
+        "ordine, poi a OpenStreetMap, e conta ogni chiamata a pagamento nel tetto mensile per mappe e web "
+        "(5 euro se non lo cambi): Google si paga oltre la quota gratuita e viene chiamato solo dopo il tuo "
+        "OK nell'app (Impostazioni, Collegamenti).",
+        "maps.no": "La ricerca dei luoghi usa OpenStreetMap quando è acceso; i tempi di viaggio e i dettagli "
+        "dei luoghi da Google Maps restano spenti.",
+        "maps.later": "Nell'app (Impostazioni, Collegamenti); qui con `pisa setup`, o `pisa client call PUT "
+        "/v1/places/providers/google/key --data @chiave.json` (il file contiene "
+        '{{"key": "..."}}).',
+        "maps.state": "Su questo server: OpenStreetMap {osm}, Google Maps {google}.",
+        "maps.ask": "Salvare ora una chiave: google o skip",
+        "maps.next": "Da fare: niente di necessario; una chiave Google Maps aggiunge i tempi di viaggio e i "
+        "dettagli dei luoghi.",
         "web.asks": "Una chiave per le ricerche sul web: Tavily. Non è obbligatoria.",
         "web.why": "Le ricerche sul web dell'assistente (una pagina, un prezzo, un fatto che Pisa non sa) "
         "passano da Tavily, con una tua chiave. Senza, il resto di Pisa funziona.",
@@ -525,11 +512,6 @@ TEXT: dict[str, dict[str, str]] = {
         "accounts.next.not_connected": "Da fare: collega Google nell'app (Impostazioni, Collegamenti).",
         "accounts.next.needs_reconnect": "Da fare: ricollega Google nell'app (Impostazioni, Collegamenti).",
         "accounts.next.error": "Da fare: ricollega Google nell'app (Impostazioni, Collegamenti).",
-        "places.apple": "Apple Maps (tempi di viaggio, ricerca dei luoghi; gratis con l'iscrizione a "
-        "pagamento all'Apple Developer Program): crea una chiave Maps (un file .p8 e il suo key id di 10 "
-        "caratteri) nel tuo account sviluppatore Apple, Certificates, Identifiers & Profiles, Keys "
-        "(https://developer.apple.com/account/resources/authkeys/list). Imposta PISA_APNS_TEAM_ID con il tuo "
-        "team id, poi: pisa secrets set-maps --key-id <key id> < AuthKey_<key id>.p8",
         "places.google": "Google Maps (tempi di viaggio, ricerca dei luoghi, dettagli: orari, telefono, "
         "recensioni, foto; a pagamento oltre la quota mensile gratuita di Google): in un progetto Google "
         "Cloud con la fatturazione attiva, abilita Places API (New) "
@@ -544,8 +526,6 @@ TEXT: dict[str, dict[str, str]] = {
         "/v1/places/providers/{id}/test`, o nell'app.",
         "places.ack": "{name} si paga oltre la quota gratuita: Pisa lo chiama solo dopo il tuo OK a lui e "
         "al suo tetto mensile nell'app (Impostazioni, Collegamenti).",
-        "places.apple_cmd": "La chiave di Apple Maps è un file .p8: salvala con `pisa secrets set-maps "
-        "--key-id <key id> < AuthKey_<key id>.p8`, con PISA_APNS_TEAM_ID impostata.",
         "places.no_store": "PISA_SECRETS_KEY non è impostata, quindi nessuna chiave si può salvare: "
         "impostala (vedi .env.example), riavvia Pisa e rilancia `pisa setup`.",
         "pair.title": "Abbinamento",
@@ -664,11 +644,17 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "pisa.",
         "app_id_unset": "No App ID is set (PISA_APNS_TEAM_ID, PISA_APNS_TOPIC): pisa checks no App Attest "
         "attestation, so a phone's key signs as a device key. Set both if you pair the pisa app; its App ID "
-        "is shown in the pisa app, in Settings. PISA_APNS_TEAM_ID also signs the Apple Maps key, so the app "
-        "and the Maps key must come from the same team.",
+        "is shown in the pisa app, in Settings.",
         "app_id_unset_phone": "An iPhone is paired and no App ID is set: its key can't be proven, so it "
         "can't sign what the signing policy asks a present person for. Set PISA_APNS_TEAM_ID and "
         "PISA_APNS_TOPIC and restart pisa.",
+        "apple_stopped_setup": "pisa no longer uses Apple Maps on the server: its terms don't let pisa store "
+        "what it returns. Use Google Maps or OpenStreetMap instead.",
+        "apple_stopped_doctor": "An Apple Maps key or Apple Maps place order is still set; pisa ignores it, "
+        "because it no longer uses Apple Maps on the server. Nothing needs doing; you can remove the key in "
+        "the app's Places settings.",
+        "osm_position_sent": "With OpenStreetMap on, pisa sends your approximate position (about 1 km) to "
+        "the OpenStreetMap server to name the city.",
         "gmail_sync_stalled": "Gmail is connected, but pisa has stored no new mail for {hours} hours while "
         "Gmail lists {count} newer conversations.",
         "gmail_sync_stalled_short": "Gmail is connected, but its listing came back cut short in the last {n} "
@@ -718,12 +704,17 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "riavvia pisa.",
         "app_id_unset": "Nessun App ID impostato (PISA_APNS_TEAM_ID, PISA_APNS_TOPIC): pisa non controlla "
         "nessuna attestazione App Attest, quindi la chiave di un telefono firma come chiave del dispositivo. "
-        "Impostale entrambe se abbini l'app pisa; il suo App ID si vede nell'app pisa, in Impostazioni. "
-        "PISA_APNS_TEAM_ID firma anche la chiave di Apple Maps, quindi l'app e la chiave di Maps devono "
-        "appartenere allo stesso team.",
+        "Impostale entrambe se abbini l'app pisa; il suo App ID si vede nell'app pisa, in Impostazioni.",
         "app_id_unset_phone": "Un iPhone è abbinato e nessun App ID è impostato: la sua chiave non si può "
         "provare, quindi non può firmare ciò per cui le regole di firma chiedono una persona presente. "
         "Imposta PISA_APNS_TEAM_ID e PISA_APNS_TOPIC e riavvia pisa.",
+        "apple_stopped_setup": "pisa non usa più Apple Maps sul server: le sue condizioni non permettono di "
+        "conservare ciò che restituisce. Usa Google Maps o OpenStreetMap.",
+        "apple_stopped_doctor": "È ancora impostata una chiave o un ordine dei luoghi di Apple Maps; pisa li "
+        "ignora, perché non usa più Apple Maps sul server. Non serve fare nulla; puoi togliere la chiave "
+        "nelle impostazioni Luoghi dell'app.",
+        "osm_position_sent": "Con OpenStreetMap acceso, pisa invia la tua posizione approssimativa (circa 1 "
+        "km) al server di OpenStreetMap per dare il nome alla città.",
         "gmail_sync_stalled": "Gmail è collegato, ma pisa non ha salvato nuova posta da {hours} ore mentre "
         "Gmail elenca {count} conversazioni più recenti.",
         "gmail_sync_stalled_short": "Gmail è collegato, ma il suo elenco è arrivato incompleto negli "

@@ -597,6 +597,8 @@ def test_row_8_the_progress_line_is_the_model_s_own_words(  # type: ignore[no-un
         yield "Dicono che è buono."
 
     fake_models.default = model
+    providers = client.app.state.runtime.place_providers  # a web provider is set up: web_search is there
+    client.portal.call(lambda: providers.set_key("tavily", "tvly-test-key-0003"))  # fake
     (frames,) = socket_turns(client, db, secrets_key, Model("x", []), "com'è il Bistrot?")
     deltas = [f["delta"].strip() for f in frames if f["type"] == "say"]
     assert deltas.count("Leggo le recensioni del Bistrot.") == 1

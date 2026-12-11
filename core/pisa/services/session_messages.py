@@ -486,8 +486,8 @@ class Error(_Message):
         return cls(
             reply_to=reply_to,
             code=err.protocol_code,
-            message=err.message,
-            action=err.action or None,
+            message=err.shown_message,
+            action=err.shown_action or None,
             retryable=err.retryable,
         )
 

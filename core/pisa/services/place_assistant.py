@@ -12,9 +12,9 @@ from rapidfuzz import fuzz
 from pisa.domain import quarantine, visible
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
-from pisa.domain.places import Mode, open_state
+from pisa.domain.places import Mode, open_state_of
 from pisa.domain.tasks import title_key
-from pisa.ports.places import Coord, Usage
+from pisa.ports.places import Coord
 from pisa.services.places import PlacesService, parse_coord
 from pisa.services.reader import ReaderService, note_hidden
 from pisa.services.weather import WeatherService
@@ -24,6 +24,7 @@ MAP_RESULTS = 10  # a pick compares many; Pisa's search allows 10
 SNIPPET_MAX = 400  # a result's snippet, for the model
 PAGE_MAX = 12_000  # a page kept and read (a guide's whole list)
 WALK_MAX = 12  # places in one batched walk-times call
+NOW_WINDOW_S = 600  # an open_at within this of the clock asks "now": Google's own open-now answers it
 # web_search's language → Tavily's country boost (pages from that country rank higher).
 COUNTRY_BY_LANGUAGE = {"it": "italy", "nl": "netherlands", "fr": "france", "de": "germany", "es": "spain",
                        "pt": "portugal"}  # fmt: skip
@@ -78,7 +79,8 @@ class PlaceAssistantData:
                 "search",
                 lambda a: a.reverse_geocode((lat, lon), lang=lang),
                 can=lambda a: hasattr(a, "reverse_geocode"),
-                usage=lambda a: Usage("apple.geocode"),
+                usage=lambda a: a.usage_for_geocode(),
+                anywhere=True,
             )
             address = choice.value.address if choice.value else None
         except PisaError:
@@ -128,7 +130,7 @@ class PlaceAssistantData:
                     "not_found", f"No place matches {text[:60]!r}.", "Say the name differently"
                 ) from None
             return found[0]["id"]
-        await self._places.name(place_id)  # not_found when it doesn't exist
+        await self._places.exists(place_id)  # not_found when it doesn't exist
         return str(place_id)
 
     async def card(self, place_id: str, *, reviews: bool = True, travel: bool = True) -> dict[str, Any]:
@@ -138,13 +140,18 @@ class PlaceAssistantData:
         """{name, known, open, next_change} at `at`, from the place's hours (cached for a day)."""
         pid = PlacesService.parse_id(place_id)
         info, _ = await self._places.details(pid, reviews=False)
-        name = await self._places.name(pid)
+        name = await self._places.name(pid, read=info, tried=True)
         periods = (info.current + info.weekly) if info else []
-        if not periods:
+        if not periods and (info is None or info.open_now is None):
             return {"name": name, "known": False, "open": None, "next_change": None}
-        is_open, change = open_state(
-            periods, at, self._owner.tz, frozenset(info.closed_dates if info else [])
-        )
+        # Google's own open-now (Details) decides for now; any other time comes from the hours
+        asks_now = abs((at - self._clock()).total_seconds()) <= NOW_WINDOW_S
+        is_open, change = open_state_of(
+            periods, at, self._owner.tz, frozenset(info.closed_dates if info else []),
+            info.open_now if info is not None and asks_now else None,
+        )  # fmt: skip
+        if is_open is None:
+            return {"name": name, "known": False, "open": None, "next_change": None}
         return {"name": name, "known": True, "open": is_open, "next_change": change}
 
     async def web_search(
@@ -258,13 +265,19 @@ class PlaceAssistantData:
         ]
         best = max(scored, default=None, key=lambda r: r[0])
         if best is not None and best[0] >= TITLE_MATCH and key:
-            return (best[1], best[2]), best[4], best[3]
+            # a Google place keeps no name: Google's, read now (or pisa's label)
+            return (best[1], best[2]), best[4] or await self._places.name(uuid.UUID(best[3])), best[3]
         place_id = await self.find(text)
         return (
             await self._places.coords(uuid.UUID(place_id)),
             await self._places.name(uuid.UUID(place_id)),
             place_id,
         )
+
+    async def google_link(self, place_id: str, lang: str) -> tuple[str, str] | None:
+        """(the label pisa may show, the Google Maps link by place_id) of a Google place; else None."""
+        label, link = await self._places.unread(PlacesService.parse_id(place_id), lang)
+        return (label, link) if link else None
 
     async def _mode(self, mode: str | None) -> Mode:
         if mode is None:

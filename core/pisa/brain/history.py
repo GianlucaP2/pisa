@@ -36,6 +36,7 @@ from pisa.brain.prefix import unthought
 from pisa.brain.untrusted import LIST_KINDS, OWN_KINDS, data_block
 from pisa.domain import results
 from pisa.domain.ai import CHARS_PER_TOKEN
+from pisa.domain.places import as_place_ids
 from pisa.domain.tools import SHOW_GLYPH_MATRIX
 
 BUDGET_TOKENS = 12_000  # FACT: the user's target for the history of one call
@@ -213,7 +214,8 @@ def restored(raw: list[Any], *, whole: bool) -> list[ModelMessage]:
     """A turn's kept messages for the next model call: whole for the last turns (a long result cut short),
     else each result as its one-line receipt (framed as data, titles may come from an invite)."""
     try:
-        messages = ModelMessagesTypeAdapter.validate_python(raw)
+        # a Google place kept as its mark is its id here: read again with place_details (D-183)
+        messages = ModelMessagesTypeAdapter.validate_python(as_place_ids(raw))
     except ValueError:
         return []
     out: list[ModelMessage] = []

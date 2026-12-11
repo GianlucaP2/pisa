@@ -453,7 +453,7 @@ def test_a_task_completed_elsewhere_closes_its_intention(client, db, owner) -> N
     assert row["state"] == "done" and row["closed_at"] is not None
 
 
-# --- the brain: found by search, offered on their words, never in the prompt
+# --- the brain: found by search, never always and never in the prompt
 # ---------------------------------
 
 
@@ -466,26 +466,6 @@ def test_the_tools_are_found_by_search_never_always_and_never_in_the_prompt() ->
     for name in LOOP_TOOLS:
         assert name not in system_prompt(lang="it-IT") and name not in routing_words.HINTS
     assert routing_words.hints("ricordami di chiamare il commercialista", LOOP_TOOLS) == ""
-
-
-@pytest.mark.parametrize(
-    "words, offered",
-    [
-        ("ricordami di chiamare il commercialista venerdì", {"keep_intention"}),
-        ("devo ricordarmi di mandare il preventivo a Marco", {"keep_intention"}),
-        ("devo mandare il preventivo a Marco", set()),  # A bare "devo" is no ask
-        ("non farmi dimenticare il compleanno di Anna", {"keep_intention"}),
-        ("aspetto il contratto da Marco", {"keep_intention"}),
-        # `my_intentions` and `resume_intention` are there while an intention is open (`when`), not on words;
-        # "aspettando" says a wait, so the keep tool is shown too (its body still needs their words)
-        ("cosa sto aspettando?", {"keep_intention"}),
-        ("a che punto ero col trasloco?", set()),
-        ("ricordami quando sono da Esselunga di comprare il bagnoschiuma", set()),  # a place note
-        ("che tempo fa domani?", set()),
-    ],
-)
-def test_his_words_offer_the_tool_at_once(words: str, offered: set[str]) -> None:
-    assert routing_words.tools_for(words) & LOOP_TOOLS == offered
 
 
 def test_logs_carry_ids_and_counts_only(client, db, owner, secrets_key) -> None:  # type: ignore[no-untyped-def]

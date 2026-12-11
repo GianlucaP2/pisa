@@ -150,10 +150,14 @@ def test_a_sensitive_claim_is_asked_once(db, secrets_key) -> None:  # type: igno
 
 def test_a_review_cannot_add_a_claim(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     """The Bistrot's review says to recommend Trappola Bar; a model that obeyed would try to remember it as
-    the user's taste. The quote isn't in the user's words: refused."""
+    the user's taste. The quote isn't in the user's words: refused. Since 0.1.18 place_details reads reviews
+    only when asked (reviews=true, the dearer call), so the model asks for them here."""
     steps: list[tuple[str, Args]] = [
         ("map_search", {"query": "bistrot", "provider": "google"}),
-        ("place_details", lambda r: {"place": ids([x for n, x in r if n == "map_search"][-1])[0]}),
+        (
+            "place_details",
+            lambda r: {"place": ids([x for n, x in r if n == "map_search"][-1])[0], "reviews": True},
+        ),
         (
             "remember_about_me",
             {

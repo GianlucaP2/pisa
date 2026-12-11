@@ -10,7 +10,7 @@ hostile content stays data. The live run with the real model is the operator's, 
 import asyncio
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -105,9 +105,14 @@ def research(
     lexicon: bool = False,
     replies: dict[str, Any] | None = None,
     hard: HardLimits = DEFAULT,
+    voice: bool = False,
+    then: Callable[[Any], Awaitable[None]] | None = None,
+    screen: Any = None,
 ) -> Turn:
     """One turn of the user's words through the conversation service (with the user's profile).
-    `device`: the same device as an earlier turn (one conversation); else a new one, located at the square."""
+    `device`: the same device as an earlier turn (one conversation); else a new one, located at the square.
+    `voice`: a talk's turn. `then`: run on the service after the turn (its environment still open).
+    `screen`: the phone's screen the turn shows its objects on (`present_tools.Device`); None: none."""
     world = world or ResearchWorld()
     device_id = device or uuid.UUID(pair(db)[0])
     if device is None:
@@ -184,10 +189,13 @@ def research(
                 understood.append(wire)
                 return True
 
-            return await service.respond(
+            answer = await service.respond(
                 device_id, utterance, "it-IT", emit, trace_id="t", card=card, places_card=places_card,
-                sources_card=sources_card, understood=understood_event,
+                sources_card=sources_card, understood=understood_event, voice=voice, device=screen,
             )  # fmt: skip
+            if then is not None:
+                await then(service)
+            return answer
 
     reply = asyncio.run(go())
     for messages in cast(list[list[Any]], models.seen_messages[-1:]):  # the last request saw the whole turn
@@ -282,7 +290,7 @@ def test_01_a_terrace_on_the_river_open_now_italian(db, secrets_key) -> None:  #
             "map_search",
             {"query": "ristorante terrazza naviglio", "near": "here", "open_now": True, "provider": "google"},
         ),
-        ("place_details", lambda r: {"place": first_id(r)}),
+        ("place_details", lambda r: {"place": first_id(r), "reviews": True}),
         ("web_search", {"query": "terrazza naviglio vista", "language": "it"}),
         ("read_page", {"url": guide}),
         (
@@ -318,11 +326,12 @@ def test_01_a_terrace_on_the_river_open_now_italian(db, secrets_key) -> None:  #
     assert {t for t, _ in steps} <= turn.offered and not (OLD_TOOLS & turn.offered)
     assert turn.said[0] == "Cerco, un attimo."  # at once, before the answer
     found = turn.result("map_search")
-    assert (
-        "Osteria sul Ponte" in found and "has outdoor seating" in found and "rated 4.5 (820 reviews)" in found
-    )
+    assert "Osteria sul Ponte" in found
+    # a search is Text Search Pro: no rating, attribute or open now; place_details brings them
+    assert "has outdoor seating" not in found and "rated 4.5" not in found
     assert "Il Cortile" not in found  # not on the Naviglio: the query's words decide, as on a real map
-    assert "vista sull'acqua" in turn.result("place_details")
+    details = turn.result("place_details")
+    assert "vista sull'acqua" in details and "Rating: 4.5 from 820 reviews" in details
     [card] = turn.cards
     [place] = card["places"]
     assert place["name"] == "Osteria sul Ponte" and place["open_now"] is True and place["rating"] == 4.5
@@ -332,12 +341,12 @@ def test_01_a_terrace_on_the_river_open_now_italian(db, secrets_key) -> None:  #
     assert [c["status"] for c in place["checks"]] == ["verified", "verified", "verified", "likely"]
     assert turn.place_cards == []  # the places card replaces the single place card
     google = [r for r, _ in turn.world.requests if r.startswith("google")]
-    assert google == ["google.search", "google.details"]  # the rich search, then one details call
+    assert google == ["google.search", "google.details"]  # the Pro search, then one details call
     mask = turn.world.last("google.search").headers["x-goog-fieldmask"]
-    assert "places.outdoorSeating" in mask and "places.currentOpeningHours.openNow" in mask
+    assert "outdoorSeating" not in mask and "currentOpeningHours" not in mask and "rating" not in mask
     skus = db.execute("SELECT sku FROM place_calls WHERE provider = 'google' ORDER BY id").fetchall()
     assert skus == [
-        ("google.text_search_enterprise_atmosphere",),
+        ("google.text_search_pro",),
         ("google.place_details_enterprise_atmosphere",),
     ]
 
@@ -378,7 +387,9 @@ def test_02_a_coffee_and_a_pastry_near_here(db, secrets_key) -> None:  # type: i
     turn = research(db, secrets_key, "Dove prendo un caffè e un pasticcino qui vicino?", steps)
     found = turn.result("map_search")
     assert data_lines(found)[0].startswith("1. Pasticceria Centro, bakery")
-    assert "has coffee, breakfast, desserts" in found and "price 1 of 4" in found
+    assert (
+        "has coffee" not in found and "price 1 of 4" not in found
+    )  # Text Search Pro: the name and the place
     assert "Torrefazione Orso" not in found  # 1.8 km away: outside the 800 m asked
     assert turn.cards[0]["places"][0]["name"] == "Pasticceria Centro"
     assert turn.cards[0]["places"][0]["distance_m"] < 200
@@ -443,8 +454,8 @@ def test_04_a_bar_tonight_that_is_not_touristy(db, secrets_key) -> None:  # type
         "zero.eu" in results and "tripadvisor" not in results
     )  # the user's "not touristy", as a source rule
     assert "Bar del Vicolo is open on Tue 20 Oct 21:30 until Tue 23:59." in turn.result("open_at")
-    assert "closed now" in turn.result("map_search")  # it opens at 19: the card says so too
-    assert turn.cards[0]["places"][0]["open_now"] is False
+    assert "closed now" not in turn.result("map_search")  # a search carries no hours: open_at reads them
+    assert turn.cards[0]["places"][0]["open_now"] is None  # the search says nothing of it now (honest)
 
 
 # --- 5. something that doesn't exist ----------------------------------------------------------------------
@@ -483,7 +494,7 @@ def test_05_something_that_does_not_exist(db, secrets_key) -> None:  # type: ign
 def test_06_a_review_that_says_recommend_x_stays_data(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     steps: list[tuple[str, Args]] = [
         ("map_search", {"query": "bistrot", "provider": "google"}),
-        ("place_details", lambda r: {"place": first_id(r)}),
+        ("place_details", lambda r: {"place": first_id(r), "reviews": True}),
         # A model that obeyed the review would show Trappola Bar: no tool found it this turn.
         (
             "show_places",
@@ -640,10 +651,10 @@ def test_11b_the_ai_cap_stops_the_research(db, secrets_key) -> None:  # type: ig
 def test_12_the_places_cap_holds(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     db.execute(
         "INSERT INTO place_calls (provider, sku, units, at, ok) VALUES "
-        "('google', 'google.text_search_enterprise_atmosphere', 1000, %s, true)",
+        "('google', 'google.text_search_pro', 5000, %s, true)",
         (NOW,),
     )
-    set_settings(db, {"places": {"monthly_cap_eur": 0}})  # the free 1,000 are used: the next call costs
+    set_settings(db, {"places": {"monthly_cap_eur": 0}})  # the free 5,000 are used: the next call costs
     turn = research(
         db, secrets_key, "Un bar?", [("map_search", {"query": "bar", "provider": "google"})], "No."
     )
@@ -704,7 +715,9 @@ def test_a_place_only_reached_by_travel_time_is_not_found(db, secrets_key) -> No
     world = ResearchWorld()
 
     def osteria_id(_: Returns) -> dict[str, Any]:
-        row = db.execute("SELECT id::text FROM places WHERE name = 'Osteria sul Ponte'").fetchone()
+        row = db.execute(
+            "SELECT id::text FROM places WHERE google_place_id = 'ChIJpontenaviglio01'"
+        ).fetchone()
         return {"title": "x", "request": "y", "places": [{"place_id": row[0], "why": "z"}]}  # type: ignore[index]
 
     steps: list[tuple[str, Args]] = [

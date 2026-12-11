@@ -1456,10 +1456,13 @@ table messages column origin text not null default 'phone'::text
 table messages column outside_kinds text[] not null default '{}'::text[]
 table messages column quoted boolean not null default false
 table messages column role text not null
+table messages column shown jsonb
+table messages column spoken boolean not null default false
 table messages constraint messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 table messages constraint messages_origin_check CHECK ((origin = ANY (ARRAY['phone'::text, 'watch'::text])))
 table messages constraint messages_pkey PRIMARY KEY (id)
 table messages constraint messages_role_check CHECK ((role = ANY (ARRAY['user'::text, 'assistant'::text])))
+table messages constraint messages_shown_check CHECK (((shown IS NULL) OR (jsonb_typeof(shown) = 'array'::text)))
 table model_capabilities column facts jsonb not null default '{}'::jsonb
 table model_capabilities column model_id text not null
 table model_capabilities column overrides jsonb not null default '{}'::jsonb
@@ -2660,8 +2663,8 @@ table place_notes column created_at timestamp with time zone not null
 table place_notes column device_id uuid
 table place_notes column id uuid not null
 table place_notes column last_fired_at timestamp with time zone
-table place_notes column lat double precision not null
-table place_notes column lon double precision not null
+table place_notes column lat double precision
+table place_notes column lon double precision
 table place_notes column place_id uuid
 table place_notes column place_name text
 table place_notes column radius_m integer not null
@@ -2708,7 +2711,7 @@ table places column google_place_id text
 table places column id uuid not null
 table places column lat double precision
 table places column lon double precision
-table places column name text not null
+table places column name text
 table places column osm_id text
 table places column updated_at timestamp with time zone not null
 table places constraint places_apple_id_key UNIQUE (apple_id)

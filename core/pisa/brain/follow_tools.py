@@ -28,9 +28,16 @@ from pisa.domain import follow as follow_rules
 from pisa.domain.actions import names_item
 from pisa.domain.decisions import Provenance
 from pisa.domain.errors import PisaError
+from pisa.domain.places import GOOGLE_ATTRIBUTION
 from pisa.domain.reminders import fire_time
 from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.assistant import AssistantData, PlaceData
+
+# said for a Google place, whose directions are not sent: its card has the Google Maps link (A1, 11 Dec)
+OPEN_IN_GOOGLE = {
+    "en-US": "Open it in Google Maps from the card.",
+    "it-IT": "Aprilo in Google Maps dalla scheda.",
+}
 
 # Sends a `directions` message to the device the user is talking from: True when it went out.
 SendDirections = Callable[[dict[str, Any]], Awaitable[bool]]
@@ -256,6 +263,7 @@ def add_follow_tools(
     lang: Callable[[], str],
     words: Callable[[], str] = lambda: "",
     held: ProfileTurn | None = None,
+    card: SendDirections | None = None,
 ) -> None:
     tz = ZoneInfo(data.timezone)
 
@@ -613,7 +621,7 @@ def add_follow_tools(
             place: a place name, an address, or today's event or task title.
             mode: drive, transit, walk or bike; omit for the user's default.
         """
-        if places is None or directions is None:
+        if places is None or (directions is None and card is None):
             return "Not opened: no phone is connected to this conversation, so directions can't be opened."
         if not follow_rules.asks_directions(words()):
             return (
@@ -624,6 +632,19 @@ def add_follow_tools(
             chosen = mode or await data.default_mode()
         except PisaError as err:
             return _failed("No directions", err)
+        google = await places.google_link(place_id, lang()) if place_id else None
+        if google is not None:  # Google terms 3.2.3(e): its content never goes on a non-Google map
+            label, link = google
+            shown = {
+                "title": label[:120],
+                "lines": [f"{label} · {GOOGLE_ATTRIBUTION}"[:200]],
+                "sources": [{"title": GOOGLE_ATTRIBUTION, "url": link, "host": "www.google.com"}],
+            }
+            if card is None or not await card(shown):
+                return "Not sent: the phone isn't connected now, so the directions couldn't go."
+            return _block(OPEN_IN_GOOGLE.get(lang(), OPEN_IN_GOOGLE["en-US"]), "where the directions go")
+        if directions is None:
+            return "Not opened: no phone is connected to this conversation, so directions can't be opened."
         message = {
             "directions_id": str(uuid.uuid4()),
             "name": name[:120],

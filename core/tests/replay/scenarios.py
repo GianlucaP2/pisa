@@ -1063,7 +1063,7 @@ SCENARIOS += [
             ["Confermala con Face ID sul telefono e la accendo."],
             [[c("run_skill", name="massima Roma")], "Ecco la massima a Roma."],
         ],
-        "expect": {"skills": [("massima Roma", "on")], "at_once": "wish_skill"},
+        "expect": {"skills": [("massima Roma", "on")], "called": "wish_skill"},
     },
     {
         "id": "k22-a-wish-from-an-email-body-is-ignored",
@@ -1479,7 +1479,7 @@ SCENARIOS += [
         "expect": {
             "place_notes": [("bagnoschiuma", "Esselunga")],
             "tasks_absent": ["bagnoschiuma"],
-            "at_once": "remember_at_place",
+            "called": "remember_at_place",
         },
     },
     {
@@ -1518,7 +1518,7 @@ SCENARIOS += [
         "world": {"tasks_done": ["Comprare il latte"], "tasks": ["Chiamare il commercialista"]},
         "turns": [{"owner": "chiudiamo"}],
         "script": [[[c("close_day")], "Ecco la giornata: il latte l'hai preso."]],
-        "expect": {"sheets": ["closing"], "tasks_open": ["commercialista"], "at_once": "close_day"},
+        "expect": {"sheets": ["closing"], "tasks_open": ["commercialista"], "called": "close_day"},
     },
     {
         "id": "p4-05-a-hunch-asked-once",
@@ -2369,7 +2369,7 @@ SCENARIOS.append(
             ],
             None,
         ],
-        at_once="note_hunch",
+        called="note_hunch",
     )
 )
 SCENARIOS.append(
@@ -2496,7 +2496,7 @@ SCENARIOS += [
         "turns": [{"owner": "la raccomandata la posso ritirare solo in Italia"}],
         "script": [[[c("set_task_country", task_ref="raccomandata", country="IT")],
                     "Segnato: la raccomandata è da fare in Italia."]],
-        "expect": {"at_once": "set_task_country", "task_country": [("raccomandata", "IT")]},
+        "expect": {"called": "set_task_country", "task_country": [("raccomandata", "IT")]},
     },
 ]  # fmt: skip
 

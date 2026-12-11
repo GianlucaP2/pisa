@@ -116,6 +116,17 @@ def _admin_url() -> str | None:
 
 
 @pytest.fixture(autouse=True)
+def apple_code_open(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """0.1.18 refuses Apple Maps whatever the configuration (`places.APPLE_MAPS_STOPPED`); its code goes in
+    0.1.19 (D-122). Until then the tests of that code run with the refusal lifted; a test marked
+    `apple_stopped` runs with it in force."""
+    from pisa.domain import places
+
+    if request.node.get_closest_marker("apple_stopped") is None:
+        monkeypatch.setattr(places, "APPLE_MAPS_STOPPED", False)
+
+
+@pytest.fixture(autouse=True)
 def roomy_plan_budgets(monkeypatch: pytest.MonkeyPatch) -> None:
     """The planner's wall-clock budgets (opening hours 5 s, the whole plan 10 s) are for real providers. On a
     loaded CI machine the fakes can overrun them and add a "took too long" note a test didn't expect, so tests

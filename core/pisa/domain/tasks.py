@@ -171,14 +171,19 @@ def match_score(reference: str, title: str) -> float:
     return len(wanted & _stems(title)) / len(wanted)
 
 
+def _numbers(text: str) -> set[str]:
+    """The numbers in a title ("fase 1", "step 2", "2027"): never a stem's to drop, they tell items apart."""
+    return {word for word in title_key(text).split() if any(c.isdigit() for c in word)}
+
+
 def same_item(one: str, other: str) -> bool:
-    """Two titles name the same item, conservatively: the same normalised title, or the same stems
-    with nothing left over either way ("Comprare il latte" = "comprare latte"; "Buy milk" is not "Buy oat
-    milk")."""
+    """Two titles name the same item, conservatively: the same normalised title, or the same stems and
+    the same numbers with nothing left over either way ("Comprare il latte" = "comprare latte"; "Buy milk"
+    is not "Buy oat milk"; "Fase 1" is not "Fase 2": a project's phases are six tasks, never one)."""
     if title_key(one) == title_key(other):
         return True
     stems = _stems(one)
-    return bool(stems) and stems == _stems(other)
+    return bool(stems) and stems == _stems(other) and _numbers(one) == _numbers(other)
 
 
 class AlreadyListed(Exception):

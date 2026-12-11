@@ -29,7 +29,16 @@ from pydantic_ai.settings import CacheConfig, ModelSettings
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from pisa.brain import history, memoria_tools, owner_scope, routing_words, schema_cache, skills, tool_search
+from pisa.brain import (
+    history,
+    memoria_tools,
+    owner_scope,
+    routing_words,
+    schema_cache,
+    skills,
+    tool_catalog,
+    tool_search,
+)
 from pisa.brain.action_tools import SendToPhone, add_action_tools
 from pisa.brain.answer_tools import add_answer_tools
 from pisa.brain.app_tools import AppAction, SettingChanges, add_app_tools, add_setting_tools
@@ -259,6 +268,15 @@ UNSET_LINE = (
     "\nNot set up yet on this server: {unset} (no provider has a key). Asked for one, say in one line that "
     "it isn't set up yet on this server; never ask where they are or offer to search."
 )
+
+
+# what each of those says is off, and the tools that do it: said off and withheld together, from one live
+# read of the providers at turn time (`services.conversation`), so a tool the turn has is never said to be off
+UNSET_TOOLS: dict[str, frozenset[str]] = {
+    "place search": frozenset({"map_search"}),
+    "travel times": frozenset({"travel_time", "walk_times"}),
+    "web research": frozenset({"web_search"}),
+}
 
 
 def features_line(enabled: frozenset[str], unset: tuple[str, ...] = ()) -> str:
@@ -613,6 +631,7 @@ class TurnContext(ToolFamilies):
     )
     glyph_matrix: SendGlyphMatrix | None = None
     directions: SendDirections | None = None
+    sources_card: SendDirections | None = None  # a card of links (a Google place's, for its directions)
     compose: SendToPhone | None = None
     call: SendToPhone | None = None
     team: Callable[[str], Awaitable[None]] | None = None
@@ -715,11 +734,11 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
 
     async def offers() -> frozenset[str]:
         """The deferred tools offered at once on this turn: what the turn holds (the last research's findings,
-        a tap in a drawing, the notes they keep), and the eleven rules that stay on their words
-        (`routing_words`). Every other tool is there by its `when` and its tier, or found by the search."""
-        wanted = routing_words.tools_for(held.words)
-        if turn.earlier is not None:  # the last research's findings, for their questions
-            wanted |= {research_rules.FINDINGS_TOOL}
+        a tap in a drawing, the notes they keep). Nothing is offered for a word they said (D-184 §7): every
+        other tool is loaded by its tier, there by its `when`, or found through the catalog and the search."""
+        wanted: frozenset[str] = frozenset()
+        if turn.earlier is not None:  # the last research's findings, for their questions, and its screens
+            wanted |= {research_rules.FINDINGS_TOOL, *research_rules.SCREENS}
         if drawing.tapped:  # a tap asks about the drawing
             wanted |= {"my_drawing"}
         if c.memoria is not None and held.notes:  # one of their notes
@@ -811,6 +830,9 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
             parallel_tool_calls=True,
         ),
         name="pisa-conversation",
+        # D-184 s6: a malformed answer (a tool call or a final text the rails refuse) goes back to the model
+        # ONCE with the error as the reason; the second ends the turn as `model_bad_answer`
+        retries={"tools": 1, "output": 1},
         # each request's history stays under about 12k tokens (earlier rounds' tool results cut).
         capabilities=[
             BrokerRails(broker),  # the ten rails around every tool call, one chain for every door
@@ -846,13 +868,27 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
     if c.executor is not None:  # last, so its description holds the stubs of the tools this turn has
         add_executor_tools(agent, c.executor, broker, c.plans)
     if c.defer:
+        listed: dict[str, str] = {}  # the deferred tools and their descriptions (the catalog)
         for toolset in agent.toolsets:
             if isinstance(toolset, FunctionToolset):
                 always = tool_search.VOICE_ALWAYS if c.voice else tool_search.ALWAYS
                 for name in tool_search.deferred(list(toolset.tools), always):
                     toolset.tools[name].defer_loading = True
                     deferred_names.add(name)
+                    if name != rules_executor.TOOL:  # its own text holds the turn's stubs: never the catalog
+                        listed[name] = toolset.tools[name].description or ""
+        # the catalog of what is deferred joins the cached prefix: the same bytes on every turn, in voice too
+        if listed:
+            _with_catalog(agent, tool_catalog.catalog(listed))
     return agent
+
+
+def _with_catalog(agent: Agent[None, str], text: str) -> None:
+    """The catalog after the agent's own fixed instructions (the first), in the same cached part: tools it
+    lists exist only once the agent has them, so the fixed text is completed here."""
+    first = agent._instructions[0]  # pyright: ignore[reportPrivateUsage]
+    assert isinstance(first.instruction, str)
+    agent._instructions[0] = dataclasses.replace(first, instruction=first.instruction + text)  # pyright: ignore[reportPrivateUsage]
 
 
 def _value_hold(
@@ -1074,7 +1110,15 @@ def _tasks(b: _Built) -> None:
     add_task_control_tools(b.agent, data, b.gate, lambda: held.lang, lambda: held.words)
     add_plan_tools(b.agent, data)
     add_follow_tools(
-        b.agent, data, c.places, c.directions, b.gate, lambda: held.lang, lambda: held.words, held
+        b.agent,
+        data,
+        c.places,
+        c.directions,
+        b.gate,
+        lambda: held.lang,
+        lambda: held.words,
+        held,
+        card=c.sources_card,
     )
     add_storyline_tools(b.agent, data, held)
 
@@ -1503,9 +1547,10 @@ def add_task_tools(
         said = " ".join(words().split()).casefold()
         if said and tongue.foreign_title(title, lang()) and " ".join(title.split()).casefold() not in said:
             name = TAG_NAMES.get(lang(), lang())
-            return (
+            return results.refused(
                 f"Not added: this title isn't in {name}, the user's language. "
-                f"Call add_task again with the title in {name}."
+                f"Call add_task again with the title in {name}.",
+                "wrong_language",
             )
         # a bare time ("16:00", as models write it for "dalle 16") is today's, never refused
         due, start = at_today(due, data.today()), at_today(start, data.today())

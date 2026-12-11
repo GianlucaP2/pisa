@@ -53,6 +53,7 @@ from pisa.brain.conversation import (
     RESEARCH_GUIDE,
     SLOT,
     UNDATED_LISTED,
+    UNSET_TOOLS,
     SentenceSplitter,
     Turn,
     TurnContext,
@@ -143,14 +144,15 @@ from pisa.domain.learning import sensitive_place
 from pisa.domain.lexicon import languages
 from pisa.domain.lexicon.advice import NOT_ADVICE
 from pisa.domain.owner import Owner
+from pisa.domain.places import as_place_ids
 from pisa.domain.sheet import SheetData
 from pisa.domain.speculation import follows
 from pisa.domain.tasks import LOW, in_small_hours, is_short_yes
 from pisa.infra import ledger
 from pisa.infra.spend import period_starts
 from pisa.logging import get_logger
+from pisa.services import conversation_history, outcomes, presence, retention
 from pisa.services import decisions as decision_log
-from pisa.services import outcomes, presence, retention
 from pisa.services.conversation_deps import ConversationDeps
 from pisa.services.phone_maps import PhoneMaps
 from pisa.services.phone_maps import using as phone_maps_turn
@@ -655,14 +657,17 @@ async def _add_message(
     outside: list[str] | None = None,
     meant: str | None = None,
     corrections: list[dict[str, str]] | None = None,
+    shown: list[dict[str, Any]] | None = None,
+    spoken: bool = False,
 ) -> int:
     row = await (
         await conn.execute(
             "INSERT INTO messages (conversation_id, role, content, lang, created_at, quoted, model_messages, "
-            "outside_kinds, meant, corrections, origin) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-            "RETURNING id",
+            "outside_kinds, meant, corrections, origin, shown, spoken) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
             (conversation_id, role, content, lang, now, quoted, Jsonb(model) if model else None,
-             outside or [], meant, Jsonb(corrections) if meant is not None else None, wrist.current()),
+             outside or [], meant, Jsonb(corrections) if meant is not None else None, wrist.current(),
+             Jsonb(shown) if shown else None, spoken),
         )
     ).fetchone()  # fmt: skip
     await conn.execute("UPDATE conversations SET last_message_at = %s WHERE id = %s", (now, conversation_id))
@@ -718,8 +723,11 @@ class ConversationService:
         self.unasked = self.deps.unasked  # what Pisa said unasked, per device (newest wins)
         self._saving: set[asyncio.Future[Any]] = set()  # cancelled replies being saved
         self._last_turn: dict[uuid.UUID, TurnState] = {}  # each device's latest turn, for `continues`
-        # a talk's turns: (device, trace id) → the stored reply's message id, which `spoken` may replace
-        self._reply_rows: OrderedDict[tuple[uuid.UUID, str], int] = OrderedDict()
+        # a talk's turns: (device, trace id) → the stored reply's message id, which `spoken` may replace, and
+        # the turn's place names by id (the spoken text keeps a Google place as its mark, D-183)
+        self._reply_rows: OrderedDict[
+            tuple[uuid.UUID, str], tuple[int, dict[str, str], conversation_history.Values]
+        ] = OrderedDict()
         # each device's latest reply as it was said (every path's words, a quick answer's too): a turn the
         # user went on with never says them again
         self._reply_said: dict[uuid.UUID, list[str]] = {}
@@ -1273,7 +1281,7 @@ class ConversationService:
             label_outside = tapped and (tap is None or tap.outside)
             await _add_message(
                 conn, conversation_id, "user", text, lang, self._clock(), meant=meant, corrections=fixes,
-                quoted=label_outside, outside=["drawing-label"] if label_outside else None,
+                quoted=label_outside, outside=["drawing-label"] if label_outside else None, spoken=voice,
             )  # fmt: skip
         doubt = step.question if step is not None else None  # a hint, the model decides
 
@@ -1917,6 +1925,8 @@ class ConversationService:
         withheld |= tool_registry.phone_acts_withheld(granted)
         # what no maps or web provider can do yet: the model says so in one line (`UNSET_LINE`)
         unset = tuple(await self.deps.places_unset()) if self.deps.places_unset is not None else ()
+        # the same read decides the line and the tools: what is said off is not offered (`UNSET_TOOLS`)
+        withheld |= frozenset().union(*(UNSET_TOOLS.get(x, frozenset()) for x in unset))
         unconnected: dict[str, str] = {}  # tool -> the connector they haven't connected
         states: dict[str, Any] = {}
         if self.deps.connectors is not None:
@@ -2016,6 +2026,7 @@ class ConversationService:
                     weather=weather_card,
                     glyph_matrix=glyph_matrix,
                     directions=directions,
+                    sources_card=sources_card,
                     compose=compose,
                     call=call_phone,
                     research=research,
@@ -2662,7 +2673,14 @@ class ConversationService:
                 )
                 save = asyncio.ensure_future(
                     self._save_reply(
-                        conversation_id, "".join(sent), lang, quoted=bool(outside), outside=outside
+                        conversation_id,
+                        "".join(sent),
+                        lang,
+                        quoted=bool(outside),
+                        outside=outside,
+                        shown=presenter.frames,
+                        named=presenter.place_names(),
+                        spoken=voice,
                     )
                 )
                 self._saving.add(save)
@@ -3115,9 +3133,15 @@ class ConversationService:
             quoted=bool(WRITES & set(turn.tools)) or bool(outside),
             model=model,
             outside=outside,
+            shown=presenter.frames,
+            named=presenter.place_names(),
+            spoken=voice,
         )
         if voice:  # a talk's reply may go in silently: what Pisa's voice said then takes its place (`spoken`)
-            self._reply_rows[(device_id, trace_id)] = reply_row
+            names = conversation_history.turn_names(presenter.place_names(), presenter.frames)
+            async with self._pool.connection() as conn:
+                values = await conversation_history.turn_values(conn, model, names)
+            self._reply_rows[(device_id, trace_id)] = (reply_row, names, values)
             while len(self._reply_rows) > REPLY_ROWS_KEPT:
                 self._reply_rows.popitem(last=False)
         if fix:  # what Pisa said, then its correction: two messages, never one spliced (its taint too)
@@ -3127,6 +3151,7 @@ class ConversationService:
                 lang,
                 quoted=bool(WRITES & set(turn.tools)) or bool(outside),
                 outside=outside,
+                spoken=voice,
             )
         if research.calls or research.stopped:  # ids and counts only
             _log.info("research_turn", trace_id=trace_id, calls=research.calls, rounds=research.rounds,
@@ -3155,7 +3180,8 @@ class ConversationService:
         # a tapped turn has no words of theirs; the earlier request is kept, never emptied
         asked = research.said or str((research.earlier or {}).get("request") or "")
         if research.calls and (found := findings_rules.snapshot(research, asked)) is not None:
-            await self._keep_findings(conversation_id, found)
+            named = {pid: str(f["name"]) for pid, f in research.places.items() if f.get("name")}
+            await self._keep_findings(conversation_id, found, named)
         if drawing.shown is not None:  # kept for a redraw, with its conversation
             await self._keep_drawing(conversation_id, drawing.shown)
         if drawing.refused or drawing.shown is not None or tapped:  # ids and counts only
@@ -4219,13 +4245,16 @@ class ConversationService:
         becomes what the voice said (`text`), so the chat holds what was heard. Its correction line, if any,
         stays its own message. False when the turn's reply isn't known here (another path stored it, or it is
         long gone)."""
-        message_id = self._reply_rows.get((device_id, trace_id))
-        if message_id is None or not text.strip():
+        row = self._reply_rows.get((device_id, trace_id))
+        if row is None or not text.strip():
             return False
+        message_id, names, values = row
         async with self._pool.connection() as conn:
+            said = await conversation_history.keepable_text(  # D-183
+                conn, text.strip()[:SPOKEN_MAX], names, values
+            )
             cur = await conn.execute(
-                "UPDATE messages SET content = %s WHERE id = %s AND role = 'assistant'",
-                (text.strip()[:SPOKEN_MAX], message_id),
+                "UPDATE messages SET content = %s WHERE id = %s AND role = 'assistant'", (said, message_id)
             )
         _log.info("talk_reply_stored_as_said", trace_id=trace_id, replaced=cur.rowcount)
         return cur.rowcount == 1
@@ -4435,11 +4464,33 @@ class ConversationService:
         quoted: bool = False,
         model: list[Any] | None = None,
         outside: list[str] | None = None,
+        shown: list[dict[str, Any]] | None = None,
+        spoken: bool = False,
+        named: dict[str, str] | None = None,
     ) -> int:
-        """The reply stored; its message id."""
+        """The reply stored; its message id. `shown`: the frames the turn put on the phone's screen, kept
+        without Google's content (`conversation_history.keepable`; `named`: this turn's place names by id).
+        The reply keeps a Google place as its mark (`keepable_text`, D-183)."""
         async with self._pool.connection() as conn:
+            turn_named = conversation_history.turn_names(named or {}, shown or [])
+            values = await conversation_history.turn_values(conn, model, turn_named)
+            reply = await conversation_history.keepable_text(conn, reply, turn_named, values)
+            if shown:
+                shown = await conversation_history.keepable(conn, shown, named or {})
+            if model:  # Google's tool results stay in the running turn only (D-183)
+                model = await conversation_history.keepable_model(conn, model, named or {}, values)
             message_id = await _add_message(
-                conn, conversation_id, "assistant", reply, lang, self._clock(), quoted, model, outside
+                conn,
+                conversation_id,
+                "assistant",
+                reply,
+                lang,
+                self._clock(),
+                quoted,
+                model,
+                outside,
+                shown=shown,
+                spoken=spoken,
             )
             await _keep_values(conn, conversation_id, self._clock())
         return message_id
@@ -4458,20 +4509,27 @@ class ConversationService:
                 ).fetchone()
             if row is None:
                 return None
-            kept = dict(row[0]), f"{row[1].astimezone(self._owner.zone):%a %H:%M}"
+            # a Google place is its id: the model reads it again with place_details (D-183)
+            kept = dict(as_place_ids(row[0])), f"{row[1].astimezone(self._owner.zone):%a %H:%M}"
         return kept
 
-    async def _keep_findings(self, conversation_id: uuid.UUID, found: dict[str, Any]) -> None:
-        """Keeping them never fails a turn that was answered (a log line, ids only)."""
+    async def _keep_findings(
+        self, conversation_id: uuid.UUID, found: dict[str, Any], named: dict[str, str] | None = None
+    ) -> None:
+        """Keeping them never fails a turn that was answered (a log line, ids only). `named`: this turn's
+        place names by id (no Google name is kept, D-183)."""
         try:
-            await self._keep_findings_now(conversation_id, found)
+            await self._keep_findings_now(conversation_id, found, named or {})
         except (*UNREACHABLE, DatabaseError, PisaError) as err:  # a row refused too
             _log.warning("findings_not_kept", conversation_id=str(conversation_id), error=type(err).__name__)
 
-    async def _keep_findings_now(self, conversation_id: uuid.UUID, found: dict[str, Any]) -> None:
+    async def _keep_findings_now(
+        self, conversation_id: uuid.UUID, found: dict[str, Any], named: dict[str, str] | None = None
+    ) -> None:
         """What a research turn found, with its conversation: its retention, its erase family (messages);
-        the conversation's last KEPT_ROWS only."""
+        the conversation's last KEPT_ROWS only. Of a Google place, its id and pisa's own words only."""
         async with self._pool.connection() as conn:
+            found = await conversation_history.keepable_findings(conn, found, named or {})
             await conn.execute(
                 "INSERT INTO research_findings (id, conversation_id, created_at, data) "
                 "VALUES (%s, %s, %s, %s)",

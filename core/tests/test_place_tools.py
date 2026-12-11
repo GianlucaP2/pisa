@@ -126,6 +126,12 @@ def data_of(text: str) -> str:
     return body
 
 
+@pytest.fixture(autouse=True)
+def apple_first(db: psycopg.Connection) -> None:
+    """Apple code stays until it is removed, not in the default order: these tests ask for it."""
+    set_settings(db, {"places": {"search": ["apple", "google"], "routes": ["apple", "google"]}})
+
+
 def test_where_am_i(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     add_event(db, "Pranzo con Nino", NOW + timedelta(hours=1), location="Trattoria da Mario")
     text, cards = ask(db, secrets_key, "where_am_i", {})
@@ -165,9 +171,19 @@ def test_an_empty_search_says_so(db, secrets_key) -> None:  # type: ignore[no-un
     assert data_of(text) == "No place on the map matches 'panetteria caffè e pasticcino'."
 
 
+def test_place_details_without_reviews_is_the_enterprise_call(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    fake = FakePlaces()
+    text, _ = ask(db, secrets_key, "place_details", {"place": "Trattoria da Mario"}, fake=fake)
+    assert "Phone: +39 02 0000 4567" in data_of(text) and "Review (" not in data_of(text)
+    mask = fake.last("google.details").headers["x-goog-fieldmask"]
+    assert "websiteUri" in mask and "reviews" not in mask and "photos" not in mask
+
+
 def test_place_details_sends_the_card(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     fake = FakePlaces()
-    text, cards = ask(db, secrets_key, "place_details", {"place": "Trattoria da Mario"}, fake=fake)
+    text, cards = ask(
+        db, secrets_key, "place_details", {"place": "Trattoria da Mario", "reviews": True}, fake=fake
+    )
     facts = data_of(text)
     assert "Phone: +39 02 0000 4567" in facts and "Rating: 4.5 from 1240 reviews" in facts
     assert "Hours: open now, changes Tue 15:00." in facts and "Price level: 2 of 4" in facts

@@ -26,6 +26,10 @@ from tests.phone_signing import device_headers, register
 from tests.seed_any import seed
 from tests.test_retention import CASCADE, KEPT, PRUNED, migration_tables
 
+# Kept tables a schedule may UPDATE without deleting a row (their counts are still watched): the Google
+# coordinates a note copies from its place are cleared with the place's at 30 days (D-183, E1 S4)
+STRIPPED = {"place_notes": "the Google coordinates a note copies from its place, cleared at 30 days"}
+
 PISA_ROOT = Path(__file__).resolve().parents[1] / "pisa"
 DECADE = timedelta(days=3653)
 
@@ -87,7 +91,7 @@ def test_the_schedules_delete_nothing_outside_pruned(db, app_settings, monkeypat
         for q in statements
         if (m := re.match(r"\s*(?:DELETE FROM|UPDATE)\s+\"?(\w+)", q))
     }  # fmt: skip
-    assert written and written <= set(PRUNED), sorted(written - set(PRUNED))
+    assert written and written <= set(PRUNED) | set(STRIPPED), sorted(written - set(PRUNED) - set(STRIPPED))
 
 
 def test_a_google_only_place_his_rows_point_at_stays(db, app_settings) -> None:  # type: ignore[no-untyped-def]
@@ -151,7 +155,7 @@ def test_no_conversation_tool_or_night_job_reaches_the_deletion() -> None:
     importers = sorted(
         str(p.relative_to(PISA_ROOT)) for p in PISA_ROOT.rglob("*.py")
         if re.search(
-            r"\bpisa\.services\.erase\b|from pisa\.services import (?:[\w, ]*\b)?erase\b", p.read_text()
+            r"\bpisa\.services\.erase\b|from pisa\.services import \(?(?:[\w,\s]*\b)?erase\b", p.read_text()
         )
     )  # fmt: skip
     assert importers == [

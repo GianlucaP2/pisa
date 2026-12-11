@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "id": "6f1d2c3e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",
+      "started_at": "2026-12-09T18:02:11Z",
+      "last_at": "2026-12-09T18:09:40Z",
+      "first_line": "un aperitivo vicino a Santa Croce, niente di rumoroso",
+      "turn_count": 3
+    },
+    {
+      "id": "0b9a8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d",
+      "started_at": "2026-12-08T08:30:00Z",
+      "last_at": "2026-12-08T08:31:12Z",
+      "first_line": "che ore sono?",
+      "turn_count": 1
+    }
+  ],
+  "next_before": "0b9a8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d"
+}

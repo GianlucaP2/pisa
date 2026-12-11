@@ -14,7 +14,6 @@ from typing import Any
 import numpy as np
 import pytest
 
-from pisa.brain import routing_words
 from pisa.connectors import talker_gemini as G
 from pisa.connectors import voice_models as vm
 from pisa.domain import talk as talk_rules
@@ -483,7 +482,6 @@ def test_his_ways_of_asking_pisa_to_tell_the_team() -> None:
     assert len(ASKS) == len(NOT_THE_TEAM) == 20
     for words in ASKS:
         assert talk_rules.asks_team(words), words
-        assert "tell_the_team" in routing_words.tools_for(words), words
 
 
 def test_a_person_s_message_or_his_own_people_never_reach_the_team() -> None:

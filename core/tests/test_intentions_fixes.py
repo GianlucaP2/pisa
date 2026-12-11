@@ -11,7 +11,6 @@ import pytest
 from pydantic_ai import Agent
 from structlog.testing import capture_logs
 
-from pisa.brain import routing_words
 from pisa.brain.loop_tools import add_loop_tools
 from pisa.brain.profile_tools import ProfileTurn
 from pisa.brain.untrusted import current, data_block, watch_turn
@@ -230,15 +229,6 @@ def test_listing_his_intentions_taints_no_later_act_of_the_turn(client, db, owne
 
 
 # --- M5: a bare "devo" or a question is no intention ---------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "words",
-    ["devo andare", "cosa devo fare oggi?", "quanto devo pagare di bollo?", "devo prendere l'ombrello domani?",
-     "I have to say this is great", "dovrei dormire di più", "I must admit it's nice"],
-)  # fmt: skip
-def test_a_bare_devo_offers_nothing(words: str) -> None:
-    assert "keep_intention" not in routing_words.tools_for(words)
 
 
 def test_a_question_keeps_nothing(client, db, owner) -> None:  # type: ignore[no-untyped-def]

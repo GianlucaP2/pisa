@@ -1,0 +1,63 @@
+{
+  "note": "what pisa sends: an a2ui-surface activity in the reply's run; present_id is Pisa's own and never on the wire: the ack names the surface",
+  "surfaceId": "places:33333333-3333-4333-8333-333333333333",
+  "content": {
+    "a2ui_operations": [
+      {
+        "version": "1.0",
+        "createSurface": {
+          "surfaceId": "places:33333333-3333-4333-8333-333333333333",
+          "catalogId": "urn:pisa:a2ui:catalog:core:1",
+          "components": [
+            {
+              "id": "c1",
+              "component": "Text",
+              "text": "Terrazze sul fiume",
+              "variant": "headline"
+            },
+            {
+              "id": "c2",
+              "component": "PlaceSummary",
+              "placeId": "55555555-5555-4555-8555-555555555555",
+              "name": "Osteria Esempio",
+              "why": "Terrazza sul fiume, aperta fino a mezzanotte.",
+              "distanceM": 420,
+              "travelMin": 6,
+              "openNow": true,
+              "rating": 4.5,
+              "ratingCount": 120,
+              "priceLevel": 2,
+              "lat": 45.46,
+              "lon": 9.19,
+              "photoCount": 0,
+              "checks": [
+                {
+                  "id": "k0",
+                  "component": "Check",
+                  "requirement": "open now",
+                  "status": "verified",
+                  "source": "Google"
+                }
+              ],
+              "fallback": "Osteria Esempio: Terrazza sul fiume, aperta fino a mezzanotte. (420 m)"
+            },
+            {
+              "id": "root",
+              "component": "Column",
+              "children": [
+                "c1",
+                "c2"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "pisa": {
+      "focus": "take",
+      "fallbackText": "Terrazze sul fiume\nOsteria Esempio: Terrazza sul fiume, aperta fino a mezzanotte. (420 m)",
+      "purpose": "vedere il risultato",
+      "lang": "it-IT"
+    }
+  }
+}

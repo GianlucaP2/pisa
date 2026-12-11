@@ -9,7 +9,7 @@ Never logged: the notes' words and their coordinates.
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -37,10 +37,12 @@ class PlaceNotesService:
         *,
         owner: Owner,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        coords: Callable[[uuid.UUID], Awaitable[tuple[float, float]]] | None = None,
     ) -> None:
         self._pool = pool
         self._owner = owner
         self._clock = clock
+        self._coords = coords  # a place's position, read again when it has none (`PlacesService.coords`)
 
     async def create(
         self,
@@ -118,19 +120,23 @@ class PlaceNotesService:
         raise PisaError("not_found", "No such place note.", "")
 
     async def listed(self, *, tasks: bool = True) -> list[dict[str, Any]]:
-        """The notes (newest first), then the open tasks with a place (they fire the same way)."""
+        """The notes (newest first), then the open tasks with a place (they fire the same way). A note on a
+        place whose position has expired (D-183: Google's, 30 days) has none: it is read again now, as for
+        the place (`coords`), and the note takes it. One that can't be read again is left out for now."""
         async with self._pool.connection() as conn:
             notes = await (
                 await conn.cursor(row_factory=dict_row).execute(
-                    "SELECT id::text, text, lat, lon, radius_m, place_name, created_at, last_fired_at "
-                    "FROM place_notes n WHERE NOT EXISTS (SELECT 1 FROM intentions i WHERE i.place_note_id = "
+                    "SELECT id::text, text, lat, lon, radius_m, place_name, created_at, last_fired_at, "
+                    "place_id FROM place_notes n WHERE NOT EXISTS (SELECT 1 FROM intentions i WHERE "
+                    "i.place_note_id = "
                     "n.id AND i.state IN ('done', 'archived')) ORDER BY created_at DESC"
                 )
             ).fetchall()
             rows = (
                 await (
                     await conn.cursor(row_factory=dict_row).execute(
-                        "SELECT t.id::text AS id, t.title, p.lat, p.lon, p.name, t.created_at, f.fired_at "
+                        "SELECT t.id::text AS id, t.title, p.lat, p.lon, "
+                        "coalesce(p.name, t.place_text) AS name, t.created_at, f.fired_at "
                         "FROM tasks t JOIN places p ON p.id = t.place_id LEFT JOIN place_task_fires f ON "
                         "f.task_id = t.id WHERE t.status = 'open' AND p.lat IS NOT NULL ORDER BY "
                         "t.created_at DESC LIMIT 100"
@@ -139,7 +145,7 @@ class PlaceNotesService:
                 if tasks
                 else []
             )
-        out = [dict(n) for n in notes]
+        out = [dict(n) for n in await self._positioned(notes)]
         out += [
             {
                 "id": TASK_PREFIX + r["id"],
@@ -155,6 +161,26 @@ class PlaceNotesService:
             for r in rows
         ]
         return out
+
+    async def _positioned(self, notes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The notes that have a position, those without one first read again from their place."""
+        found: list[dict[str, Any]] = []
+        for note in notes:
+            place_id = note.pop("place_id")
+            if note["lat"] is None and place_id is not None and self._coords is not None:
+                try:
+                    note["lat"], note["lon"] = await self._coords(place_id)
+                except PisaError as err:  # no provider, or none finds it: the note waits for the next time
+                    _log.info("place_note_position_unread", code=err.code)
+                else:
+                    async with self._pool.connection() as conn:
+                        await conn.execute(
+                            "UPDATE place_notes SET lat = %s, lon = %s WHERE id = %s",
+                            (note["lat"], note["lon"], uuid.UUID(note["id"])),
+                        )
+            if note["lat"] is not None and note["lon"] is not None:
+                found.append(note)
+        return found
 
     async def delete(self, note_id: str) -> None:
         key = _maybe_uuid(note_id)

@@ -4,17 +4,19 @@ and "leave now", place data in blocks, memo expiry, and the second injection hop
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import psycopg
+import pytest
 
 from pisa.brain import briefing as brain
 from pisa.brain.place_research import PlaceFacts, Source, prompt
 from pisa.connectors.apple_maps import AppleMaps, MapsKey
 from pisa.services.places import prune
-from tests.assistant_env import add_event, rome
+from tests.assistant_env import add_event, rome, set_settings
 from tests.conftest import Clock, dsn
 from tests.places_env import HERE_MILAN, PlaceEnv, run_places
 from tests.places_fake import FakePlaces
@@ -25,6 +27,12 @@ from tests.test_push import p8
 
 NOW = datetime(2026, 10, 20, 11, 0, tzinfo=UTC)
 MARIO = (45.465, 9.094)
+
+
+@pytest.fixture
+def apple_first(db: psycopg.Connection) -> None:
+    """Apple code stays until it is removed, not in the default order: a test that asks for its place."""
+    set_settings(db, {"places": {"search": ["apple", "google"], "routes": ["apple", "google"]}})
 
 
 async def _sweep(db: psycopg.Connection, now: datetime) -> dict[str, int]:
@@ -59,20 +67,52 @@ def test_google_only_places_go_after_30_days_unless_referenced(db) -> None:  # t
     assert left == {google_recent, google_used, apple_old} and google_old not in left
 
 
-def test_insights_from_google_reviews_live_24_hours(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+MARIO_NAME, MARIO_ADDRESS = "Trattoria da Mario", "Via Immaginaria, 1, 20121 Milano MI, Italia"  # Google's
+
+
+def _naming_model(seen: dict[str, Any]) -> Any:
+    """The research model, writing the place's Google name and address into its summary and a fact."""
+    fake = research_model(seen)
+    reply = cast(Callable[[Any, Any], Any], fake.default)
+
+    def naming(messages: Any, info: Any) -> Any:
+        response = reply(messages, info)
+        args = response.parts[0].args
+        args["summary"] = f"{MARIO_NAME}, in {MARIO_ADDRESS}: famosa per la cotoletta."
+        args["facts"][0]["text"] = f"{MARIO_NAME} è aperta dal 1962."
+        return response
+
+    fake.default = naming
+    return fake
+
+
+def test_insights_of_a_google_place_keep_its_mark_and_live_30_days(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    """D-183 (E1's S2): no 24-hour allowance. Google's name and address become the place's mark before the
+    insight is stored, and Google's reviews never feed it: what is kept is web-derived, on the 30-day TTL. The
+    card names the place again from Google."""
+    seen: dict[str, Any] = {}
+
     async def go(env: PlaceEnv) -> Any:
         [found] = await env.places.search("Trattoria da Mario", near=None, limit=1)
         place_id = uuid.UUID(found["id"])
         await env.places.card(place_id)  # caches Google's reviews
         await env.places.research(place_id, None)
-        return place_id
+        return place_id, await env.places.card(place_id, reviews=False)
 
-    run_places(db, secrets_key, FakePlaces(), NOW, go, research_model({}))
-    created, expires = db.execute("SELECT created_at, expires_at FROM place_insights").fetchone()  # type: ignore[misc]
-    assert expires - created == timedelta(hours=24)
+    place_id, card = run_places(db, secrets_key, FakePlaces(), NOW, go, _naming_model(seen))
+    created, expires, summary, facts = db.execute(  # type: ignore[misc]
+        "SELECT created_at, expires_at, summary, facts::text FROM place_insights"
+    ).fetchone()
+    assert expires - created == timedelta(days=30)
+    for kept in (summary, facts):
+        assert MARIO_NAME not in kept and "Via Immaginaria" not in kept, kept
+    assert summary == f"⟦place:{place_id}⟧, in ⟦place:{place_id}⟧: famosa per la cotoletta."
+    assert f"⟦place:{place_id}⟧ è aperta dal 1962." in facts
+    assert "Cotoletta perfetta" not in seen["user"]  # Google's reviews never feed what is kept
+    assert card["insights"]["text"].startswith(f"{MARIO_NAME}, in {MARIO_NAME}: ")  # named again
 
 
-def test_insights_from_web_pages_alone_live_30_days(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+def test_insights_from_web_pages_alone_live_30_days(db, secrets_key, apple_first) -> None:  # type: ignore[no-untyped-def]
     async def go(env: PlaceEnv) -> Any:
         [found] = await env.places.search("Trattoria da Mario", near=None, limit=1)
         await env.places.research(uuid.UUID(found["id"]), None)
@@ -177,7 +217,7 @@ def test_the_place_name_is_data_in_the_research_prompt() -> None:
     assert head.startswith("The place:\n<place-") and name in head and head.rstrip().endswith(">")
 
 
-def test_a_resolved_text_is_searched_again_after_30_days(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+def test_a_resolved_text_is_searched_again_after_30_days(db, secrets_key, apple_first) -> None:  # type: ignore[no-untyped-def]
     add_event(db, "Pranzo", NOW + timedelta(hours=2), location="Trattoria da Mario")
     run_places(db, secrets_key, FakePlaces(), NOW, lambda env: env.places.resolve_pending())
     fake = FakePlaces()
@@ -212,3 +252,80 @@ def test_stored_research_reaches_the_agent_only_inside_a_block(db, secrets_key) 
     rule = text.split("\n", 1)[0]
     assert INJECTION not in rule and INJECTION in data_of(text)
     assert f"pisa's web research: {INJECTION}" in data_of(text)
+
+
+def test_a_note_on_a_google_place_never_keeps_google_s_position_past_30_days(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    """D-183 (E1's S4): a place note's position, when Google gave it, is its place's (30 days), read again
+    before it expires: never a copy older than 30 days."""
+    from pisa.services.place_notes import PlaceNotesService
+    from pisa.services.runtime import resolve_places
+    from tests.owner import owner_at
+
+    async def note(env: PlaceEnv) -> str:
+        (lat, lon), _, place_id = await env.assistant.resolve("Trattoria da Mario")  # as remember_at_place
+        assert place_id is not None
+        notes = PlaceNotesService(env.pool, owner=owner_at(), clock=env.clock)
+        await notes.create("prendere il pane", lat, lon, place_name="da Mario", place_id=place_id)
+        return place_id
+
+    place_id = run_places(db, secrets_key, FakePlaces(), NOW, note)
+    assert db.execute("SELECT coords_source FROM places WHERE id = %s", (place_id,)).fetchone() == ("google",)
+    later = NOW + timedelta(days=31)
+
+    async def a_month_on(env: PlaceEnv) -> None:
+        await resolve_places(env.places)  # the periodic place job
+        async with env.pool.connection() as conn:
+            await prune(conn, later)
+
+    month_on = FakePlaces()
+    run_places(db, secrets_key, month_on, later, a_month_on)
+    place = db.execute("SELECT lat, lon, coords_at FROM places WHERE id = %s", (place_id,)).fetchone()
+    kept = db.execute("SELECT lat, lon FROM place_notes WHERE place_id = %s", (place_id,)).fetchone()
+    assert place == (None, None, None)  # Google's position went at 30 days, the place_id stays
+    assert kept == (None, None)  # and the note's copy of it with it
+    assert [r for r in month_on.routes() if r.startswith("google.")] == []  # no paid call in the background
+
+
+def test_a_note_s_position_is_read_again_when_it_is_opened(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    """D-183 (E1's S4, A1's ruling A): past its 30 days a note has no position; listing the notes (opening
+    them) reads it again, as a place does (`coords`), one Details call for the place, and the
+    note takes it."""
+    from pisa.services.place_notes import PlaceNotesService
+    from tests.owner import owner_at
+
+    async def note(env: PlaceEnv) -> str:
+        (lat, lon), _, place_id = await env.assistant.resolve("Trattoria da Mario")
+        assert place_id is not None
+        notes = PlaceNotesService(env.pool, owner=owner_at(), clock=env.clock)
+        await notes.create("prendere il pane", lat, lon, place_name="da Mario", place_id=place_id)
+        return place_id
+
+    place_id = run_places(db, secrets_key, FakePlaces(), NOW, note)
+    later = NOW + timedelta(days=31)
+
+    async def sweep_then_open(env: PlaceEnv) -> list[dict[str, Any]]:
+        async with env.pool.connection() as conn:
+            await prune(conn, later)
+        notes = PlaceNotesService(env.pool, owner=owner_at(), clock=env.clock, coords=env.places.coords)
+        return await notes.listed()
+
+    opened = FakePlaces()
+    listed = run_places(db, secrets_key, opened, later, sweep_then_open)
+    assert opened.routes("google.details") == ["google.details"]  # read when opened, not before
+    place = db.execute("SELECT lat, lon FROM places WHERE id = %s", (place_id,)).fetchone()
+    assert place is not None and place[0] is not None
+    assert [(n["lat"], n["lon"]) for n in listed] == [place]
+    assert db.execute("SELECT lat, lon FROM place_notes").fetchone() == place
+    # a note whose position cannot be read again is left out of the list (the contract's lat and lon are
+    # numbers) and of the phone's regions, never listed at a wrong place
+    db.execute("UPDATE place_notes SET lat = NULL, lon = NULL")
+
+    async def unreadable(env: PlaceEnv) -> list[dict[str, Any]]:
+        notes = PlaceNotesService(env.pool, owner=owner_at(), clock=env.clock, coords=env.places.coords)
+        return await notes.listed()
+
+    offline = FakePlaces()
+    offline.fail["google.details"] = (500, {"error": {"message": "down", "details": []}})
+    offline.always.add("google.details")
+    db.execute("UPDATE places SET lat = NULL, lon = NULL, coords_source = NULL, coords_at = NULL")
+    assert run_places(db, secrets_key, offline, later, unreadable) == []

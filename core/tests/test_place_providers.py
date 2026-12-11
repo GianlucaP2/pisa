@@ -27,6 +27,13 @@ GOOGLE_TEST_KEY = google_api_key("-test-1234")  # fake
 FX = Decimal("0.86")  # the default USD→EUR rate when no ECB rate is stored
 
 
+@pytest.fixture(autouse=True)
+def apple_first(db: psycopg.Connection) -> None:
+    """These tests are about the choice between two providers (the order, the fall back): Apple's code stays
+    until it is removed, but it is no longer in the default order, so they ask for it."""
+    set_settings(db, {"places": {"search": ["apple", "google"], "routes": ["apple", "google"]}})
+
+
 @pytest.fixture
 def auth(db: psycopg.Connection) -> dict[str, str]:
     return {"Authorization": f"Bearer {pair(db)[1]}"}

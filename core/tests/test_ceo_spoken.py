@@ -497,7 +497,7 @@ def test_the_first_request_is_byte_identical_with_the_ceo_s_tables_empty_or_full
         )
         db.execute("TRUNCATE messages, conversations, pisa_decisions, notifications, devices CASCADE")
     assert seen[0] == seen[1]  # +0 chars and +0 tools with this feature's rows
-    assert len(json.loads(seen[0][3])) == 34
+    assert len(json.loads(seen[0][3])) == 37
 
 
 # --- the night: il consiglio's decision settled by the idea's fate -------------------------------------------

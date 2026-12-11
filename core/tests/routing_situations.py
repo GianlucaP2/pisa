@@ -38,6 +38,7 @@ class Situation:
     without: tuple[str, ...] = ()  # families this Pisa does not have (`ToolFamilies` fields)
     withheld: frozenset[str] = field(default_factory=frozenset)  # tools a connector or extension takes away
     executor: bool = False  # the executor is on (`run_plan` is registered; offered only in a clean turn)
+    voice: bool = False  # a spoken turn (the talker's ask_brain): only the `voice` tier is loaded
 
 
 def _row(*names: str) -> frozenset[str]:
@@ -179,19 +180,26 @@ def _services() -> Any:
     return s
 
 
-def offered(situation: Situation, monkeypatch: Any) -> dict[str, str]:
-    """Every tool the first request carries on this turn: name -> `loaded` or `search`."""
-    from pisa.brain.broker import broker_of
-
-    seen: list[AgentInfo] = []
+def first_request(situation: Situation, monkeypatch: Any) -> tuple[Any, AgentInfo, str]:
+    """The turn's agent, the first model request's info, and the fixed instructions that request carries."""
+    seen: list[tuple[AgentInfo, str]] = []
 
     def capture(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        seen.append(info)
+        parts = info.model_request_parameters.instruction_parts or []
+        seen.append((info, "\n\n".join(p.content for p in parts if not p.dynamic)))
         return ModelResponse(parts=[TextPart(content="ok")])
 
     agent = agent_for(situation, monkeypatch, capture)
     asyncio.run(agent.run(situation.words or "x"))
-    loaded = {t.name for t in seen[0].function_tools if not t.defer_loading}
+    return agent, *seen[0]
+
+
+def offered(situation: Situation, monkeypatch: Any) -> dict[str, str]:
+    """Every tool the first request carries on this turn: name -> `loaded` or `search`."""
+    from pisa.brain.broker import broker_of
+
+    agent, info, _ = first_request(situation, monkeypatch)
+    loaded = {t.name for t in info.function_tools if not t.defer_loading}
     registered = set(broker_of(agent).specs())  # a tool whose condition does not hold is not one
     return {n: "loaded" if n in loaded else "search" for n in sorted(registered)}
 
@@ -256,7 +264,7 @@ def agent_for(situation: Situation, monkeypatch: Any, model: Any) -> Any:
         research=research,
         decided=s,
         defer=True,
-        voice=False,
+        voice=situation.voice,
         team=kept_note,
         drawing=drawing,
         profile_turn=held,

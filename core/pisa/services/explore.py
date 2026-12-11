@@ -27,7 +27,7 @@ from pisa.domain import rituals as ritual_rules
 from pisa.domain.errors import PisaError
 from pisa.domain.learning import sensitive_place
 from pisa.domain.owner import Owner
-from pisa.domain.places import distance_m
+from pisa.domain.places import distance_m, unread_label
 from pisa.domain.tasks import local_day_bounds
 from pisa.logging import get_logger
 from pisa.services import home as home_store
@@ -103,7 +103,9 @@ class ExploreService:
             for name, lat, lon, stayed in await (
                 await conn.execute(
                     "SELECT p.name, p.lat, p.lon, EXISTS (SELECT 1 FROM stays s WHERE s.place_id = p.id) "
-                    "FROM places p WHERE p.lat BETWEEN %s AND %s AND p.lon BETWEEN %s AND %s LIMIT 2000",
+                    # only places pisa may name: a Google place keeps no name (D-183)
+                    "FROM places p WHERE p.name IS NOT NULL AND p.lat BETWEEN %s AND %s AND p.lon BETWEEN %s "
+                    "AND %s LIMIT 2000",
                     (centre[0] - span, centre[0] + span, centre[1] - span * 2, centre[1] + span * 2),
                 )
             ).fetchall()
@@ -254,7 +256,7 @@ class ExploreService:
                 )
             ).fetchall()
         visits = [  # a sensitive place is never on the map Pisa shows them
-            rules.Visit(pid, name, at.astimezone(tz).date(), bool(first))
+            rules.Visit(pid, name or unread_label(self._owner.tag), at.astimezone(tz).date(), bool(first))
             for pid, name, at, first, category in rows
             if not sensitive_place(name, category)
         ]
