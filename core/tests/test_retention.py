@@ -48,6 +48,7 @@ PRUNED: dict[str, tuple[str, str]] = {
         "services/places.py",
         "a location text's provider match, searched again after 30 days",
     ),
+    "place_cities": ("services/places.py", "OpenStreetMap's city per ~1 km cell, asked again after 30 days"),
     "place_calls": ("services/maintenance.py", "the providers' call ledger (provider, SKU, units), 90 days"),
     "travel_cache": ("services/maintenance.py", "provider travel times, TRAVEL_RETENTION"),
     # services that clear their own expired rows

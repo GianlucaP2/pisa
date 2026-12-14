@@ -27,13 +27,17 @@ REPO = Path(__file__).resolve().parents[2]
 OPENAPI = json.loads((REPO / "protocol" / "openapi.json").read_text(encoding="utf-8"))
 SCHEMAS = OPENAPI["components"]["schemas"]
 APP_DIGEST = "77d23eb0cd26e385d7ca36203ec17381e1e0006d4e26190d3baff671215c2022"  # the 26 keys the app shows
-SERVER_DIGEST = "636b65b0879de73d56296f1ad290d019ee1012274b53eb4f84f818b4d50296e0"  # all 31 `text.*` keys
+# all 34 `text.*` keys: 2.12 added the past-days read's three refusals (approved wording), server-rendered
+SERVER_DIGEST = "6928f7a892cdcaabec00eb5dd7834335ba30780d6d74b9fdd2c8b00e4ea463e7"
 SERVER_RENDERED = (  # the keys the server renders itself: never in the app's table
     "maybe_late.line",
     "source.verified_mail",
     "source.unverified_mail",
     "source.own_mail",
     "source.answer",
+    "backfill_days_out",
+    "backfill_not_on",
+    "backfill_once",
 )
 APPROVAL = str(uuid.UUID(int=9))
 
@@ -173,7 +177,7 @@ def test_the_texts_digest_equals_a_recomputation_and_the_app_s_digests_hold(clie
     texts = questions.load_labels().texts
     recomputed = hashlib.sha256(canonical_json(texts).encode("utf-8")).hexdigest()
     assert done.status_code == 200 and done.json() == {"sha256": recomputed, "keys": len(texts)}
-    assert recomputed == texts_digest(texts) == SERVER_DIGEST and len(texts) == 31
+    assert recomputed == texts_digest(texts) == SERVER_DIGEST and len(texts) == 34
     app = {k: v for k, v in texts.items() if k not in SERVER_RENDERED}
     assert len(app) == 26 and texts_digest(app) == APP_DIGEST
     assert client.get("/v1/texts/digest").status_code == 401

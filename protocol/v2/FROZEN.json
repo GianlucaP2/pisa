@@ -3,9 +3,9 @@
   "frozenOn": "2026-11-18",
   "files": {
     "schema/pisa-contract-2.schema.json": {
-      "contract": "2.8",
+      "contract": "2.12",
       "id": "urn:pisa:contract:2:extensions",
-      "sha256": "e8db1bc90f4cb317c53e5adde418b12f5dd4b9e4785d9511398562d23590df5a"
+      "sha256": "abdf93e7f07bcf5e16d8c8134ed96d7932780a52291a543c01f82894fd3e1dfa"
     },
     "catalog/pisa-core.catalog.v1.json": {
       "catalogId": "urn:pisa:a2ui:catalog:core:1",
@@ -114,6 +114,11 @@
       "file": "schema/pisa-contract-2.schema.json",
       "sha256": "66f054f12f6e20c498e5b8fb5744b25c97d13076a0b3d2b8a4f869c4f373cd27",
       "why": "contract 2.8 before one yes, then act (B1, B2 and B3 merged), superseded within 2.8 (additive, before its release): pisa.approval.state gains the states handed_over and signature_needed and the optional failureCode, retry and required, 1 Dec"
+    },
+    {
+      "file": "schema/pisa-contract-2.schema.json",
+      "sha256": "e8db1bc90f4cb317c53e5adde418b12f5dd4b9e4785d9511398562d23590df5a",
+      "why": "contract 2.8, superseded by the minor 2.12: pisa.directions gains the optional url (a Google place's Google Maps link, then no lat and lon: exactly one of the two), and, not additive (Apple's terms: the phone's MapKit answers are Apple Map Data, which never reaches the server), the phone's own maps are removed: the extension pisa.maps, the events pisa.maps.search, pisa.maps.eta and pisa.maps.result, $defs/MapsPlace and $defs/MapsEta; pisa 0.1.19, 14 Dec"
     }
   ]
 }

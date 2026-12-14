@@ -1,4 +1,8 @@
 # The event kind `payment_booked`: what the reader looks for, and who must have written it (`author`).
 act = "report_done"
 author = "any"
-guideline = "A payment shows as booked: a transfer, a refund or a charge on the user's account."
+guideline = "Only a bank or card notice of the money coming in, or the user's own word that it came. The shop saying it issued or sent the money is `refund_granted`, not this kind."
+
+[[examples]]
+lang = "en"
+text = "Incoming credit: 24.00 EUR, refund from the shop."

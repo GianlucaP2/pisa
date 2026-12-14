@@ -324,6 +324,16 @@ class McpGmailSource:
             found += [m for m in await self._read_thread(thread_id) if m.id not in skip]
         return found
 
+    async def list_ids(self, *, days: int, older_than: int, limit: int) -> list[str]:
+        """The ids of the threads of the last `days` days with mail older than `older_than` days: one listing
+        in the ids-only view, no thread is read."""
+        entries, _, _ = await self._list(
+            f"newer_than:{days}d older_than:{older_than}d -in:trash -in:drafts -in:chats",
+            limit,
+            ids_only=True,
+        )
+        return [str(e["id"]) for e in entries]
+
     async def changes_since(self, history_point: str, known: frozenset[str] = frozenset()) -> MailChanges:
         """The messages Pisa lacks in the threads whose listing changed since `seen` (updated here). The
         cursor is now only when the whole listing was checked, else `history_point` again."""
@@ -493,7 +503,7 @@ class McpGmailSource:
         return [str(e["id"]) for e in entries]
 
     async def _list(
-        self, query: str, limit: int = THREADS_MAX
+        self, query: str, limit: int = THREADS_MAX, *, ids_only: bool = False
     ) -> tuple[list[dict[str, Any]], bool, dict[str, int]]:
         """The threads the query lists (each its listing entry), newest first, whether that is all of them,
         and the threads its pages left out per reason code (`omitted_counts`, summed over the pages read).
@@ -508,6 +518,8 @@ class McpGmailSource:
         self.repeated = False
         for pages in range(1, PAGE_BUDGET + 1):
             arguments: dict[str, Any] = {"query": query, "pageSize": PAGE_SIZE, "includeTrash": False}
+            if ids_only:
+                arguments["view"] = "THREAD_VIEW_IDS_ONLY"
             if page:
                 arguments["pageToken"] = page
                 followed.add(page)

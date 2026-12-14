@@ -89,6 +89,12 @@ class MailSource(Protocol):
         at most `fetch` of them (all when None)."""
         ...
 
+    async def list_ids(self, *, days: int, older_than: int, limit: int) -> list[str]:
+        """The ids the provider lists for the mail of the last `days` days that is older than `older_than`
+        days, at most `limit`: its list call with a date query and nothing more. No message is fetched, so
+        no content is read. A source that lists threads gives the threads' ids."""
+        ...
+
     async def changes_since(self, history_point: str, known: frozenset[str] = frozenset()) -> MailChanges:
         """Changes since `history_point`. Raises HistoryExpired when it is too old. `known`: the ids of the
         messages Pisa holds; a source with no change feed (a time query) returns only the others."""

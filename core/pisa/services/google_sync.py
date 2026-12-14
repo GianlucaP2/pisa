@@ -263,6 +263,60 @@ async def sync_gmail(
         return SyncResult(ran=True, changed=changed)
 
 
+WINDOW_MESSAGES_MAX = 500  # the most threads one fetch of a past window lists
+
+
+async def fetch_window(
+    pool: AsyncConnectionPool, google: GoogleService, days: int, *, source: MailSource | None = None
+) -> int:
+    """The one signed read of the past days (D-188), when the store does not hold the window: only what pisa
+    lacks of the last `days` days, with the same read-only access the sync uses (`MailSource.recent`, the
+    gmail.readonly scope), stored as context so no other intake reads it. Returns how many messages it stored;
+    0 when Google is not connected, off or stopped. A login failure is raised."""
+    async with pool.connection() as conn:
+        account = await google.account(conn)
+        off = await is_off(conn)
+    if account is None or account.needs_reconnect or off or await google.prompts.reads_stopped("gmail"):
+        return 0
+    async with pool.connection() as conn:
+        known = frozenset(
+            r[0] for r in await (await conn.execute("SELECT id FROM email_messages")).fetchall()
+        )
+    fetched = await (source or google.gmail()).recent(days=days, limit=WINDOW_MESSAGES_MAX, skip=known)
+    fresh = [m for m in fetched if m.id not in known]
+    async with pool.connection() as conn, conn.transaction():
+        await _upsert_messages(conn, fresh, account.account or "", context=True)
+        # the user's own mail is read as new for the other intake; this window is read by perception only
+        await conn.execute(
+            "UPDATE email_messages SET intake_status = 'skipped' "
+            "WHERE id = ANY(%s) AND intake_status = 'pending'",
+            ([m.id for m in fresh],),
+        )
+    _log.info("gmail_window_fetched", days=days, stored=len(fresh))
+    return len(fresh)
+
+
+async def list_window_ids(
+    pool: AsyncConnectionPool, google: GoogleService, days: int, *, source: MailSource | None = None
+) -> list[str]:
+    """The mail of the last `days` days past what the store keeps (`FIRST_SYNC_DAYS`) that pisa lacks, as the
+    provider's list call names it (`MailSource.list_ids`): ids only. Nothing is fetched, stored or read; this
+    is what the preview before the user's yes counts. A listing of threads names threads, so a thread pisa
+    holds a message of counts as held. Empty when Google is not connected, off or stopped."""
+    async with pool.connection() as conn:
+        account = await google.account(conn)
+        off = await is_off(conn)
+    if account is None or account.needs_reconnect or off or await google.prompts.reads_stopped("gmail"):
+        return []
+    async with pool.connection() as conn:
+        held = await (await conn.execute("SELECT id, thread_id FROM email_messages")).fetchall()
+    known = {str(i) for row in held for i in row if i}
+    listed = await (source or google.gmail()).list_ids(
+        days=days, older_than=FIRST_SYNC_DAYS, limit=WINDOW_MESSAGES_MAX
+    )
+    return [i for i in listed if i not in known]
+
+
 async def _arm_access_catchup(conn: AsyncConnection, at: datetime) -> None:
     """The one-time catch-up's start: the first withheld listing (kept once set, and never once done)."""
     await conn.execute(

@@ -33,7 +33,7 @@ Reads the settings only (no network), prints each finding with what to do, and e
   not a bundle id; or `PISA_APP_ATTEST_ENV` is `development` on a production server. Each makes no attestation
   match, so the app's key can't be proven. Copy the App ID from the pisa app (Settings) and restart.
 - With no App ID at all it prints a note, not a finding (a server with no iPhone app is fine): the phone's key
-  signs as a device key. The note also says that `PISA_APNS_TEAM_ID` is the team of the Apple Maps key too.
+  signs as a device key.
 
 `pisa doctor --live` also opens a real session with natural mode's talker (Gemini Live or Grok Voice, with the
 model `PISA_TALKER_MODEL_GEMINI` / `PISA_TALKER_MODEL_XAI` sets, else the catalog's), closes it, and prints OK or

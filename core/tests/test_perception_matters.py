@@ -36,21 +36,31 @@ DIFFERENCES: dict[tuple[str, str, str], str] = {
         "a courier record alone opens a purchase whose order no item showed (gold's courier-only lives; M3's "
         "check that a courier-only life reaches gold with no model call)"
     ),
-    ("purchase", "rule_from", "delivered ->delivered: +@new +delivery_refused"): (
-        "as for shipped: a delivery record alone opens the purchase; and a second attempt delivers a parcel "
-        "the user refused at the first (A1's ruling 1, W7-1)"
+    ("purchase", "rule_from", "delivered ->delivered: +@new +at_pickup_point +delivery_refused"): (
+        "as for shipped: a delivery record alone opens the purchase; a second attempt delivers a parcel "
+        "the user refused at the first (A1's ruling 1, W7-1); and the carrier's own `delivered` closes a "
+        "parcel that waited at a pickup point once it is collected (D-188)"
     ),
-    ("purchase", "rule_from", "cancelled ->cancelled: +delivery_refused"): (
-        "the shop may cancel the order after the user refused the parcel (A1's ruling 1, W7-1)"
+    ("purchase", "rule_from", "cancelled ->cancelled: +at_pickup_point +delivery_refused"): (
+        "the shop may cancel the order after the user refused the parcel (A1's ruling 1, W7-1), or while "
+        "it waits at a pickup point (D-188)"
     ),
     (
         "purchase",
         "states",
         "['cancelled', 'delivered', 'ordered', 'shipped'] -> "
-        "['cancelled', 'delivered', 'delivery_refused', 'ordered', 'shipped']",
+        "['at_pickup_point', 'cancelled', 'delivered', 'delivery_refused', 'ordered', 'shipped']",
     ): (
         "a refused delivery is a step of real life gold holds (A1's ruling 1, the auditor's name): the "
-        "purchase's own state, not terminal"
+        "purchase's own state, not terminal; so is a parcel waiting at a pickup point, which is not "
+        "delivered until it is collected (D-188)"
+    ),
+    ("purchase", "rule_added", "at_pickup_point ->at_pickup_point"): (
+        "a parcel at a pickup point waits on the owner, with the pickup deadline when the mail states one; "
+        "delivering it to the point no longer closes the purchase (D-188)"
+    ),
+    ("purchase", "rule_added", "collected ->delivered"): (
+        "collecting the parcel closes the purchase (D-188)"
     ),
     ("purchase", "rule_added", "delivery_refused ->delivery_refused"): (
         "the courier's record (or a mail) of a refused delivery moves the purchase to `delivery_refused`, "
@@ -65,6 +75,28 @@ DIFFERENCES: dict[tuple[str, str, str], str] = {
     ("appointment", "rule_actor", "appointment @new->booked: any -> other"): (
         "the venue books: the user's own words about an appointment open the matter and move nothing "
         "(gold: the chat or voice opener leaves the matter at @new); a calendar row is the venue's record"
+    ),
+    (
+        "refund",
+        "states",
+        "['acknowledged', 'asked', 'granted', 'info_requested', 'refused'] -> "
+        "['acknowledged', 'asked', 'granted', 'info_requested', 'paid', 'refused']",
+    ): (
+        "a granted refund is not over: the money has to come, and `paid` is the state that closes it (D-188)"
+    ),
+    (
+        "refund",
+        "terminal",
+        "{'granted': 'done', 'refused': 'cancelled'} -> {'paid': 'done', 'refused': 'cancelled'}",
+    ): ("granted waits for the money; the booked payment ends the refund (D-188)"),
+    (
+        "refund",
+        "waiting",
+        "{'asked': 'seller', 'acknowledged': 'seller', 'info_requested': 'seller'} -> "
+        "{'asked': 'seller', 'acknowledged': 'seller', 'info_requested': 'seller', 'granted': 'seller'}",
+    ): ("a granted refund waits on the seller for the money (D-188)"),
+    ("refund", "rule_added", "payment_booked ->paid"): (
+        "the booked payment of a granted refund closes it (D-188)"
     ),
     ("refund", "rule_money", "refund_granted ->granted: +money"): (
         "granting a refund moves money: V14 holds it on any link below confirmed (the rule is terminal too, "

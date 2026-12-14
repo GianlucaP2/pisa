@@ -280,3 +280,50 @@ def test_the_rain_flag_reaches_the_app() -> None:
     assert PlanItem.model_validate(wet).model_dump(exclude_unset=True)["rain"] is True
     dry = PlanItem.model_validate(wet | {"mode": "walk"} | {"rain": None}).model_dump(exclude_none=True)
     assert "rain" not in dry
+
+
+# --- the city at a point: looked up once per ~1 km cell, kept 30 days (OpenStreetMap's etiquette) ----------
+
+
+def test_the_city_of_a_cell_is_looked_up_once_and_refreshed_after_30_days(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    """Each briefing and each weather "here" asks the city at the user's point: OpenStreetMap is asked once
+    for a ~1 km cell, its answer is kept (OSM data, ODbL) and read again for 30 days, then asked once more.
+    Each run is a fresh server (no cache in memory): what spares the lookup is the stored city."""
+    import httpx
+
+    from tests.places_env import run_places
+    from tests.places_fake import FakePlaces
+
+    class Amsterdam(FakePlaces):
+        def _osm_reverse(self, request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"type": "FeatureCollection", "features": [
+                self.photon(5, "Damrak", 52.37, 4.89, city="Amsterdam", postcode="1012", country="NL")
+            ]})  # fmt: skip
+
+    start = rome(2026, 10, 20, 7, 0)
+    cell, same_cell, other_cell = (52.381, 4.886), (52.383, 4.889), (52.402, 4.886)
+
+    def report(point: tuple[float, float], days: int) -> tuple[str, list[str]]:
+        fake = Amsterdam()
+
+        async def go(env: Any) -> str:
+            return (await env.weather.report(f"{point[0]},{point[1]}", None))["label"]
+
+        label = run_places(db, secrets_key, fake, start + timedelta(days=days), go, keys=(), osm_on=True)
+        return label, fake.routes("osm.reverse")
+
+    assert report(cell, 0) == ("Amsterdam", ["osm.reverse"])  # the first briefing in the cell asks
+    assert report(cell, 1) == ("Amsterdam", [])  # the next morning: the stored city
+    assert report(same_cell, 2) == ("Amsterdam", [])  # a few metres away, the same cell
+    assert report(other_cell, 2) == ("Amsterdam", ["osm.reverse"])  # a new cell asks once
+    assert report(cell, 29) == ("Amsterdam", [])
+    assert report(cell, 31) == ("Amsterdam", ["osm.reverse"])  # past 30 days: refreshed once
+    assert report(cell, 32) == ("Amsterdam", [])
+    rows = db.execute("SELECT count(*) FROM place_cities").fetchone()
+    assert rows == (2,)  # one row per cell and language
+
+
+def test_photon_stays_the_default_city_lookup() -> None:
+    from pisa.settings import Settings
+
+    assert Settings.model_fields["osm_geocoder"].default == "photon"

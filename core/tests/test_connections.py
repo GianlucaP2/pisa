@@ -21,7 +21,6 @@ from pisa.domain import connections as rules
 from pisa.domain.errors import PisaError
 from pisa.domain.place_prices import PRICES
 from pisa.infra.keys import KeyStore
-from pisa.services.place_providers import set_maps_key
 from tests.assistant_env import set_settings
 from tests.conftest import FAKE_KEY, TEST_MODELS, dsn, pair, pair_v2_key, seed_catalog, set_key
 from tests.phone_signing import challenge, device_headers, register, sign
@@ -111,8 +110,6 @@ def test_six_categories_every_entry_shaped_alike_and_no_key_material(client, aut
         "voice.xai",
     ]
     assert ids(body, "maps") == [
-        "maps.phone",
-        "maps.apple",
         "maps.google",
         "maps.osm",
         "maps.openrouteservice",
@@ -157,9 +154,8 @@ def test_states_of_maps_web_account_and_notifications(client, auth, db, fake) ->
     assert (
         google["paid_ack"]["cap_cents"] == 1_000_000 and google["needs_paid_ack"] is False
     )  # the suite's OK
-    assert (entry(body, "maps.apple")["paid"], entry(body, "maps.osm")["state"]) == (False, "off")
+    assert entry(body, "maps.osm")["state"] == "off"
     assert entry(body, "maps.openrouteservice")["paid"] is False
-    assert entry(body, "maps.phone")["state"] == "on"
     assert entry(body, "web.tavily")["paid"] is True
     assert entry(body, "accounts.google")["state"] == "not_set_up"
     assert entry(body, "notifications.relay")["state"] == "not_set_up"  # no PISA_PUSH_RELAY_URL in the suite
@@ -233,14 +229,6 @@ def test_every_key_kind_with_a_put_has_a_delete(client, auth, db, secrets_key) -
         assert client.delete(f"/v1/places/providers/{provider}/key", headers=auth).status_code == 204
     assert db.execute("SELECT count(*) FROM place_providers").fetchone() == (0,)
     assert db.execute("SELECT count(*) FROM paid_acks").fetchone() == (2,)  # the OK is of the provider: kept
-
-    async def apple() -> None:
-        async with await psycopg.AsyncConnection.connect(dsn(db), autocommit=True) as conn:
-            await set_maps_key(conn, KeyStore(SecretStr(secrets_key)), "MAPSKEY123", p8()[0])
-
-    asyncio.run(apple())
-    assert client.delete("/v1/places/providers/apple/key", headers=auth).status_code == 204
-    assert db.execute("SELECT count(*) FROM server_secrets WHERE name = 'maps'").fetchone() == (0,)
     osm = client.delete("/v1/places/providers/osm/key", headers=auth)
     assert osm.status_code == 400 and "no key to delete" in osm.json()["error"]["message"]
 
@@ -337,8 +325,8 @@ def test_the_paid_ok_is_signed_with_its_cap_and_bounded_by_the_hard_limit(client
     over = _ack(client, device_headers(client, auth, private, "paid_ack", "google:3001"), 3001)
     assert over.status_code == 400 and "hard monthly limit (3000 cents)" in over.json()["error"]["message"]
     assert _ack(client, auth, 0).status_code == 400 and _ack(client, auth, "500").status_code == 400  # type: ignore[arg-type]
-    free = _ack(client, device_headers(client, auth, private, "paid_ack", "apple:100"), 100, "apple")
-    assert free.status_code == 404  # Apple Maps never bills: nothing to acknowledge
+    free = _ack(client, device_headers(client, auth, private, "paid_ack", "osm:100"), 100, "osm")
+    assert free.status_code == 404  # OpenStreetMap never bills: nothing to acknowledge
     tavily = _ack(client, device_headers(client, auth, private, "paid_ack", "tavily:3000"), 3000, "tavily")
     assert tavily.status_code == 200 and _cap(db, "tavily") == 3000
     entry_ = entry(view(client, auth), "maps.google")
@@ -420,23 +408,20 @@ def test_a_paid_provider_without_the_ok_is_never_called_then_is_after_it(db, sec
 
 def test_with_a_free_provider_the_unacked_one_is_passed_over_quietly(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     unack(db)
-    set_settings(db, {"places": {"search": ["google", "apple"]}})
-    choice = run_places(db, secrets_key, FakePlaces(), NOW, search())
-    assert (choice.provider, choice.skipped) == ("apple", ["google: waits for the paid OK"])
+    choice = run_places(db, secrets_key, FakePlaces(), NOW, search(), osm_on=True)
+    assert (choice.provider, choice.skipped) == ("osm", ["google: waits for the paid OK"])
 
 
 def test_the_acknowledged_cap_stops_the_provider_past_it(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     db.execute("UPDATE paid_acks SET cap_cents = 1 WHERE provider = 'google'")
-    set_settings(db, {"places": {"search": ["google", "apple"]}})
     db.execute(  # the free Text Search Pro allowance is used up: the next search costs, past 1 cent
         "INSERT INTO place_calls (provider, sku, units, at, ok) "
         "VALUES ('google', 'google.text_search_pro', %s, %s, true)",
         (PRICES["google.text_search_pro"].free_per_month, NOW),
     )
-    choice = run_places(db, secrets_key, FakePlaces(), NOW, search())
-    assert (choice.provider, choice.skipped) == ("apple", ["google: its own monthly cap reached"])
-    set_settings(db, {"places": {"search": ["google"]}})
-    with pytest.raises(PisaError) as err:
+    choice = run_places(db, secrets_key, FakePlaces(), NOW, search(), osm_on=True)
+    assert (choice.provider, choice.skipped) == ("osm", ["google: its own monthly cap reached"])
+    with pytest.raises(PisaError) as err:  # OpenStreetMap off: nothing else can
         run_places(db, secrets_key, FakePlaces(), NOW, search())
     assert err.value.code == "places_cap_reached"
     assert err.value.message.startswith("The monthly cap you acknowledged for Google Maps is reached")
@@ -516,7 +501,6 @@ def test_a_key_from_before_the_migration_is_not_called_until_acknowledged(  # ty
                             pool,
                             KeyStore(SecretStr(secrets_key)),
                             http,
-                            team_id=None,
                             owner=owner_at("Europe/Rome"),
                         )
                         try:
@@ -564,7 +548,6 @@ def test_connections_carry_setup_steps(client, auth) -> None:  # type: ignore[no
         and "Settings → Connections" in google["setup"][-1]
     )
     assert entry(english, "web.tavily")["free_tier"] == "1,000 free credits a month, then paid."
-    assert entry(english, "maps.apple")["free_tier"].startswith("Free with the Apple Developer Program")
     assert entry(english, "ai.anthropic")["free_tier"] is None  # the docs describe no free API tier
     assert (
         entry(english, "voice.device")["setup"] == [] and entry(english, "voice.device")["free_tier"] is None

@@ -10,6 +10,7 @@ C5 the replay fails with one line when the brain's p95 grows more than 25% over 
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from typing import Any, cast
@@ -229,7 +230,7 @@ def test_a_step_line_and_the_slow_line_never_stack() -> None:
 
     from pisa.services.conversation import ConversationService
 
-    source = inspect.getsource(ConversationService._answer)  # pyright: ignore[reportPrivateUsage]
+    source = inspect.getsource(ConversationService.respond)
     assert "and not watch.progress\n                        and watch.tool is not None" in source
     assert "if not watch.finished and not watch.progress and quiet:" in source
 
@@ -429,8 +430,18 @@ def test_d5_the_tests_without_a_database_run_alone_and_ci_runs_every_test() -> N
 
     # ci.yml in the public export, the private CI workflow before it
     workflows = REPO_ROOT / ".github" / "workflows"
-    ci = next(p for p in (workflows / "ci.yml", workflows / "pisa-ci.yml") if p.is_file()).read_text()
-    assert "uv run pytest -n auto -q\n" in ci  # every test, in one run (no -m, no -k: none is left out)
+    path = next(p for p in (workflows / "ci.yml", workflows / "pisa-ci.yml") if p.is_file())
+    ci = path.read_text()
+    # every test, in one run (no -m, no -k: none is left out)
+    assert re.search(r"uv run pytest -n auto -q(?: --basetemp \"\$\{RUNNER_TEMP:\?\}/pytest\")?\n", ci)
+    if path.name == "pisa-ci.yml":
+        # a self-hosted runner shares /tmp with other suites: this run's temp folder is its own, under
+        # $RUNNER_TEMP, and the cleanup removes that folder only
+        temp = '"${RUNNER_TEMP:?}/pytest"'
+        assert f"uv run pytest -n auto -q --basetemp {temp}\n" in ci
+        step = ci.split("- name: tests leave no temp files behind\n", 1)[1].split("- name:", 1)[0]
+        assert f"chmod -R u+w {temp}" in step and f"rm -rf {temp}" in step
+        assert step.count("rm ") == 1 and "TMPDIR" not in step and "pytest-of" not in step
     pyproject = (REPO_ROOT / "core" / "pyproject.toml").read_text()
     assert 'markers = ["db:' in pyproject
 

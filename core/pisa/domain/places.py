@@ -33,6 +33,9 @@ GOOGLE_ATTRIBUTION = "Google Maps"  # Google's credit, shown with every Google p
 # places as a plain list credited GOOGLE_ATTRIBUTION, with no map and no coordinates (A1, E1 B2): build 77
 # (2.10) draws any coordinates on Apple's map.
 GOOGLE_COORDS_FROM = "2.11"
+# The contract minor from which a Google place's directions go as a `pisa.directions` frame with its Google
+# Maps link (`url`, by place_id) and no coordinates; an older client gets the place's card with the link.
+GOOGLE_DIRECTIONS_FROM = "2.12"
 CREDIT_JOIN = " · "  # between the credits of a place that shows data of more than one provider
 
 
@@ -54,19 +57,24 @@ def with_google_credit(attribution: str | None, google_fact: bool) -> str | None
     return f"{attribution}{CREDIT_JOIN}{GOOGLE_ATTRIBUTION}"
 
 
-# Apple Developer Program License Agreement, Attachment 6 (2.2 to 2.5): Map Data may not be cached or stored,
-# kept in a derived database, compared to improve another service, or shown without the Apple map. From 0.1.18
-# the server's Apple Maps providers are never used, whatever the configuration; the code goes in 0.1.19
-# (D-122).
-APPLE_MAPS_STOPPED = True
-
-
 def google_place(row: Mapping[str, Any]) -> bool:
     """A place of Google's: its coordinates are Google's (`coords_source`), or Google alone named it (a Google
-    id, and neither Apple's nor OpenStreetMap's). `row`: its `places` columns."""
+    id, and not OpenStreetMap's). `row`: its `places` columns."""
     return row.get("coords_source") == "google" or (
-        bool(row.get("google_place_id")) and not row.get("apple_id") and not row.get("osm_id")
+        bool(row.get("google_place_id")) and not row.get("osm_id")
     )
+
+
+MapProvider = Literal["google", "osm", "user"]
+
+
+def map_provider(row: Mapping[str, Any]) -> MapProvider:
+    """The provider a client is told a place is from (contract 2.12), which picks the map it may be shown on:
+    "google" with a Google id (Google's rule wins), else "osm" with OpenStreetMap's, else "user" (a place no
+    provider found: the owner's own). `row`: its `places` columns."""
+    if row.get("google_place_id"):
+        return "google"
+    return "osm" if row.get("osm_id") else "user"
 
 
 @dataclass(frozen=True)
@@ -298,6 +306,25 @@ MARKED_PLACE = re.compile("\u27e6place:([0-9a-f-]{36})\u27e7")
 
 def mark_place(place_id: str) -> str:
     return _PLACE_MARK.format(place_id)
+
+
+# Where a Google value (address, phone, rating, review count, opening or closing time) a turn's Google results
+# carried was written in a reply: a mark that says only that a fact stood there. Read back it is the card's
+# words, since pisa keeps the value no longer: in the message's language for the user, in English (the
+# language of the model's history) for a later turn's model (`as_the_card`).
+FACT_MARK = "\u27e6fact\u27e7"
+ON_THE_CARD = {"en-US": "(on the card)", "it-IT": "(nella scheda)"}  # A1's wording
+
+
+def as_the_card(value: Any) -> Any:
+    """`value` (text, or JSON of it) with each fact mark as the card's words, for the model."""
+    if isinstance(value, str):
+        return value.replace(FACT_MARK, ON_THE_CARD["en-US"])
+    if isinstance(value, list):
+        return [as_the_card(v) for v in value]
+    if isinstance(value, dict):
+        return {k: as_the_card(v) for k, v in value.items()}
+    return value
 
 
 def as_place_ids(value: Any) -> Any:

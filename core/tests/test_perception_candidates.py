@@ -110,8 +110,9 @@ def nodes_of(conn: psycopg.Connection, type_: str) -> list[UUID]:
 
 
 def test_windows_come_from_the_playbooks_that_expect_the_sense() -> None:
+    # a parcel waits a week at a pickup point before it goes back (D-188): the purchase's window is seven days
     assert cand.windows(TYPES, "api.courier") == {
-        "matter.purchase": timedelta(days=5),
+        "matter.purchase": timedelta(days=7),
         "matter.sale": timedelta(days=6),
     }
     # the purchase awaits its delivery slot from the calendar (W6-1): five days from the order or shipment
@@ -165,7 +166,7 @@ def test_the_time_and_party_route_finds_an_open_matter_in_its_window_only(
     assert inside[matter].routes == ("time_party",) and inside[matter].score == 0.4
     assert inside[matter].nearest == datetime(2026, 11, 12, 8, 14, 9, tzinfo=UTC)
     assert inside[matter].seen == frozenset({("pisa:mail/acct-1", "<b7f2@lumen-oak.example>")})
-    assert matter not in by_node(cand.find(conn, query(courier("ZX-2", "2026-11-18T08:00:00Z"))))
+    assert matter not in by_node(cand.find(conn, query(courier("ZX-2", "2026-11-20T08:00:00Z"))))
     # inside the window of the shipment the replay now awaits (W6-1), the expectation route finds it too
     awaited = by_node(cand.find(conn, query(courier("ZX-2", "2026-11-16T08:00:00Z"))))[matter]
     assert awaited.routes == ("expectation", "time_party") and awaited.expected == ("shipped",)

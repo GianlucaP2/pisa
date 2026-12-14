@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from pisa.domain import locale
 from pisa.domain.lexicon.dates import iso_day_or_none, iso_moment_or_none
+from pisa.domain.places import MapProvider
 
 
 def _absent(value: object) -> bool:
@@ -504,6 +505,8 @@ class FindingRow(_Strict):
     )
     age: Short | None = Field(default=None, exclude_if=_absent)
     url: Https | None = Field(default=None, exclude_if=_absent)
+    # a place's provider (contract 2.12): the map the app may show it on
+    provider: MapProvider | None = Field(default=None, exclude_if=_absent)
 
     @model_validator(mode="after")
     def _fits(self) -> "FindingRow":

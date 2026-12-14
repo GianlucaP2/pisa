@@ -60,6 +60,7 @@ from pisa.brain.memory_tools import add_memory_tools
 from pisa.brain.money_tools import add_money_tools
 from pisa.brain.night_tools import add_night_tools
 from pisa.brain.people_tools import add_people_tools
+from pisa.brain.perception_tools import add_perception_tools
 from pisa.brain.place_tools import NotePlace, ShowWeather, add_place_tools
 from pisa.brain.plan_tools import add_plan_tools
 from pisa.brain.prefix import StablePrefix
@@ -1119,8 +1120,10 @@ def _tasks(b: _Built) -> None:
         lambda: held.words,
         held,
         card=c.sources_card,
+        contract=lambda: getattr(getattr(b.screen(), "device", None), "contract", None),
     )
     add_storyline_tools(b.agent, data, held)
+    add_perception_tools(b.agent, data, lambda: held.lang)
 
 
 def _places(b: _Built) -> None:

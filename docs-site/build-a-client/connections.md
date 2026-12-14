@@ -52,7 +52,7 @@ entry of a feature off on the server is absent. An entry's `id` is unique (`<cat
 
 | Field | |
 |---|---|
-| `kind` | `ai_provider`, `model_server`, `voice`, `talker`, `phone_maps`, `place_provider`, `web_provider`, `account`, `phone_notify`, `push_relay`, `apns` |
+| `kind` | `ai_provider`, `model_server`, `voice`, `talker`, `place_provider`, `web_provider`, `account`, `phone_notify`, `push_relay`, `apns` |
 | `state` | `on`, `off`, `not_set_up`, `error`, `needs_reconnect` |
 | `paid` | it costs money (a metered service priced in Pisa's tables) |
 | `paid_ack` | `{cap_cents, at}`: the user's OK of this paid maps or web provider; `null` otherwise |
@@ -105,7 +105,7 @@ X-Pisa-Key-Id: device-<your device id>
   isn't exactly `<provider>:<the cap sent>`.
 - 400 `validation_failed`: a cap under 1 cent, not a whole number, or over the hard limit (checked before the
   nonce is spent).
-- 404 `not_found`: a provider that needs no OK (Apple Maps, OpenStreetMap…), or the places feature is off.
+- 404 `not_found`: a provider that needs no OK (OpenStreetMap, OpenRouteService…), or the places feature is off.
 
 `DELETE /v1/connections/paid/{provider}` withdraws it (no signature: it only stops spending).
 

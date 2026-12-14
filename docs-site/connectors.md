@@ -47,19 +47,17 @@ the server holds any key, and while the policy asks a device key, does the sessi
 ## Places
 
 Places and web search are not connectors (no switch in `GET /v1/connectors`): they are providers. Place search
-and travel times are asked, in order, of **your phone's own maps** (no key: an app that grants `pisa.maps`),
-then **Google Maps or Apple Maps with your key**, then **OpenStreetMap**, free (search with no key; travel
-times with your free OpenRouteService key). With none of them the rest of Pisa works and the assistant says
+and travel times are asked, in order, of **Google Maps with your key**, then **OpenStreetMap**, free (search with no
+key; travel times with your free OpenRouteService key). With none of them the rest of Pisa works and the assistant says
 plainly that places aren't set up (error `place_provider_not_configured`). Data from OpenStreetMap comes with
 its credit, "© OpenStreetMap contributors", for your client to show. The weather needs no key (Open-Meteo).
 
 | Provider | What it does | Where to get a key | How to set it |
 |---|---|---|---|
-| Apple Maps | travel times, place search | a paid Apple Developer Program membership: a Maps key (a `.p8` file and its 10-character key id) in your Apple developer account, Certificates, Identifiers & Profiles, [Keys](https://developer.apple.com/account/resources/authkeys/list) | your team id in `PISA_APNS_TEAM_ID`, then `pisa secrets set-maps --key-id <key id> < AuthKey_<key id>.p8`, or `PUT /v1/places/providers/apple/key` with `{"key": "<the .p8 text>", "key_id": "<key id>"}` |
 | Google Maps | travel times, place search, place details (hours, phone, website, reviews, photos) | a Google Cloud project with billing on, the Places API (New) and the Routes API enabled, and an [API key](https://console.cloud.google.com/apis/credentials) | `pisa setup` (its Maps & places section), or `PUT /v1/places/providers/google/key` with `{"key": "<the API key>"}` |
 | Tavily | web research (the assistant's web search, page reading, a place's research, the night's searches) | a Tavily account and its [API key](https://app.tavily.com) (1,000 free credits a month) | `pisa setup` (its Web research section), or `PUT /v1/places/providers/tavily/key` with `{"key": "<the API key>"}` |
-| OpenStreetMap | place search, after the phone and your keys | no key: on unless `PISA_OSM_ENABLED=0` | nothing to set |
-| OpenRouteService | travel times on foot, by bike or by car, after the phone and your keys (no public transport) | a free account and its [API key](https://openrouteservice.org/dev/#/signup) | `PUT /v1/places/providers/openrouteservice/key` with `{"key": "<the API key>"}` |
+| OpenStreetMap | place search, after your keys | no key: on unless `PISA_OSM_ENABLED=0` | nothing to set |
+| OpenRouteService | travel times on foot, by bike or by car, after your keys (no public transport) | a free account and its [API key](https://openrouteservice.org/dev/#/signup) | `PUT /v1/places/providers/openrouteservice/key` with `{"key": "<the API key>"}` |
 
 Google Maps and Tavily cost money above their free allowance: Pisa calls them only after you give your OK to
 each and to its own monthly cap, in Settings → Connections ([Connections](connections.md#the-paid-ok)). A key

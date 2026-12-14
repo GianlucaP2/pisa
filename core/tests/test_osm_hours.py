@@ -12,7 +12,8 @@ from pisa.connectors.osm import OsmConfig
 from pisa.domain.places import Period, open_state, osm_hours
 from pisa.ports.places import PlaceResults
 from tests.test_osm_places import NOMINATIM, OVERPASS, PHOTON, json_answer, run, setup
-from tests.test_phone_maps import _map_search, maps_env  # pyright: ignore[reportPrivateUsage]
+from tests.test_place_order import map_search as _map_search
+from tests.test_place_order import maps_env
 
 ROME = "Europe/Rome"
 TUESDAY_11 = datetime(2026, 11, 24, 10, 0, tzinfo=UTC)  # Tuesday 11:00 in Rome (the maps env's clock)

@@ -42,6 +42,7 @@ from pisa.perception.tools.turn import budgets
 _log = get_logger("pisa.perception")
 SLOT = "perception.extract"
 JOB = "perception"
+JOB_BACKFILL = "perception_backfill"  # the past-days read: its own cap, outside the day's (D-188)
 # a plan is at most 12 nodes + 24 edges + 2 merges (catalog/budgets.toml `[turn.extraction]`), and room for a
 # reasoning model's thinking
 MAX_OUTPUT_TOKENS = 2_400 + REASONING_TOKENS
@@ -255,7 +256,12 @@ async def read(
 
 
 async def call(
-    gateway: ModelGateway, rendered: prompt.Rendered, message: str, context: Context | None = None
+    gateway: ModelGateway,
+    rendered: prompt.Rendered,
+    message: str,
+    context: Context | None = None,
+    *,
+    backfill: bool = False,
 ) -> Plan | Skipped:
     """`read` through the gateway on perception's budget. Raises `PisaError`: budget_exceeded (a cap),
     model_not_configured (no model on the slot), provider errors after the fallback; and `Unreadable`."""
@@ -290,7 +296,7 @@ async def call(
         ctx.usage.update(usage)
         return Plan(output, usage, tuple(sent))
 
-    with ledger.perception_budget(), ledger.job_scope(JOB):
+    with ledger.perception_budget(), ledger.job_scope(JOB_BACKFILL if backfill else JOB):
         done = await gateway.run(
             SLOT,
             once,

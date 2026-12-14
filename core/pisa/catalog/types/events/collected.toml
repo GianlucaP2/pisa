@@ -1,0 +1,17 @@
+# The event kind `collected`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "The user, or someone for them, collected the parcel at the pickup point or the locker. A parcel waiting there is `at_pickup_point`. A courier taking a parcel from the sender is `picked_up`, not this."
+
+[[examples]]
+lang = "en"
+text = "Parcel collected at the locker, thank you."
+
+[[examples]]
+lang = "it"
+text = "Il pacco è stato ritirato dal destinatario."
+
+[[examples]]
+lang = "es"
+text = "Tu paquete está esperando en el punto de recogida."
+not = true

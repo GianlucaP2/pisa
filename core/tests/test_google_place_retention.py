@@ -5,7 +5,7 @@ The purge is the places prune of the periodic job (`pisa.services.maintenance.pr
 `lon` of a Google row older than 30 days and leaves the `place_id`; the place is found again when it is
 needed.
 A row with no clock of its own (`coords_at` missing) is never kept for good. Another source's coordinates
-(the phone, OpenStreetMap) are not Google's and stay.
+(OpenStreetMap's) are not Google's and stay.
 """
 
 import asyncio
@@ -65,10 +65,9 @@ def test_a_google_row_with_no_clock_is_not_kept_for_good(db) -> None:  # type: i
 
 
 def test_other_sources_coordinates_are_not_googles_to_purge(db) -> None:  # type: ignore[no-untyped-def]
-    phone = add_place(db, "Dal telefono", "phone", NOW - timedelta(days=90), None)
     osm = add_place(db, "Da OSM", "osm", NOW - timedelta(days=90), None)
     sweep(db, NOW)
-    assert row(db, phone)[:2] == (45.46, 9.19) and row(db, osm)[:2] == (45.46, 9.19)
+    assert row(db, osm)[:2] == (45.46, 9.19)
 
 
 def test_the_job_runs_the_purge(db, app_settings) -> None:  # type: ignore[no-untyped-def]

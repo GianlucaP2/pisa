@@ -148,3 +148,42 @@ def test_the_contract_2_10_rest_fixtures_match_the_api_models() -> None:
     public = serialization.load_der_public_key(base64.b64decode(parts["signing_public_key_der_b64"]))
     assert isinstance(public, ec.EllipticCurvePublicKey)
     public.verify(base64.b64decode(body.signature), challenge.canonical.encode(), ec.ECDSA(hashes.SHA256()))
+
+
+def test_the_history_fixtures_match_the_api_models_and_a_place_ref_is_a_pisa_place_id() -> None:
+    """The conversation history's fixtures (`protocol/fixtures/history`) are what its routes answer; a place
+    shown by reference names a pisa place (`place:<uuid>`, its `place_id` the uuid), as `show_place` sends
+    it."""
+    from pisa.api import schemas
+    from pisa.services.places import PlacesService
+
+    def load(name: str) -> str:
+        return (PROTOCOL_DIR / "fixtures" / "history" / name).read_text()
+
+    schemas.ConversationList.model_validate_json(load("conversations.list.json"))
+    turns = schemas.ConversationTurns.model_validate_json(load("conversation.turns.json"))
+    places = [o for t in turns.turns for o in t.shown if o.kind == "place"]
+    assert places
+    for shown in places:
+        assert shown.ref is not None
+        place_id = PlacesService.parse_id(shown.ref["place_id"])
+        assert shown.object_id == f"place:{place_id}"
+
+
+def test_no_rest_fixture_has_an_apple_place_field_or_provider() -> None:
+    """Contract 2.12: no Apple field in the place schemas and no Apple provider: the fixtures show none (the
+    Apple Maps link the app opens, `links.apple_maps`, stays)."""
+
+    def apple(value: object) -> list[str]:
+        if isinstance(value, dict):
+            keys = [k for k in value if k.startswith("apple") and k != "apple_maps"]
+            return keys + [a for v in value.values() for a in apple(v)]
+        if isinstance(value, list):
+            return [a for v in value for a in apple(v)]
+        return ["apple"] if value == "apple" else []
+
+    found = {
+        path.name: apple(json.loads(path.read_text()))
+        for path in sorted((PROTOCOL_DIR / "fixtures" / "rest").glob("*.json"))
+    }
+    assert {name: keys for name, keys in found.items() if keys} == {}

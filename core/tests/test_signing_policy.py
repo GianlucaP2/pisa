@@ -182,6 +182,7 @@ ROUTE_CLASSES: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/v1/perception"): frozenset(
         {"egress", "account", "erase", "saved_approval"}
     ),  # 2.10: key promotion
+    ("POST", "/v1/perception/backfill"): frozenset({"egress"}),  # 2.12: the past-days read, its own act
     ("POST", "/v1/questions/{question_id}/answer"): frozenset({"account"}),
     ("POST", "/v1/questions/{question_id}/undo"): frozenset({"account"}),
     ("DELETE", "/v1/conversations/{thread_id}"): frozenset({"erase"}),

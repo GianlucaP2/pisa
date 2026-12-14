@@ -324,8 +324,8 @@ Pisa's setup guide starts. Each step explains what it asks and why. Press Return
    and a model name from your provider's list of models (for example `openai:` followed by the model's name),
    then press Return. Pisa tests the model, which can take a minute.
 3. **Voice.** Nothing to type unless you set a Google key: it says voice talks use the phone's own voice.
-4. **Maps & places.** It lists Apple Maps and Google Maps, what each is for and where its key comes from (the
-   phone's own maps and OpenStreetMap need no key). `Store a key now: google, or skip`: press Return to skip;
+4. **Maps & places.** It lists Google Maps, what it is for and where its key comes from (OpenStreetMap
+   needs no key). `Store a key now: google, or skip`: press Return to skip;
    Pisa works without one, and you can add a key later ([Places and web search](../places-and-web.md)).
 5. **Web research.** `Store a key now: tavily, or skip`: press Return to skip.
 6. **Accounts.** Nothing to type: it says whether Google (Gmail and Calendar) is connected, and what is next

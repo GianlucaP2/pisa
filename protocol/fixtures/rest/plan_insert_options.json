@@ -42,7 +42,7 @@
             "title": "4 min on foot",
             "mode": "walk",
             "minutes": 4,
-            "provider": "apple",
+            "provider": "google",
             "to_place_id": "5f8fd6c8-7107-4001-aad7-797190c1a9e1",
             "leave_at": "2026-10-24T11:30:00+02:00"
           },
@@ -89,7 +89,7 @@
         ],
         "unplanned": [],
         "sources": {
-          "routes": "apple",
+          "routes": "google",
           "skipped": []
         }
       }
@@ -129,7 +129,7 @@
             "title": "4 min on foot",
             "mode": "walk",
             "minutes": 4,
-            "provider": "apple",
+            "provider": "google",
             "to_place_id": "5f8fd6c8-7107-4001-aad7-797190c1a9e1",
             "leave_at": "2026-10-24T11:30:00+02:00"
           },
@@ -179,7 +179,7 @@
           }
         ],
         "sources": {
-          "routes": "apple",
+          "routes": "google",
           "skipped": []
         }
       }

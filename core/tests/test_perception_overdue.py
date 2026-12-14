@@ -115,14 +115,16 @@ def test_a_late_arrival_withdraws_the_alarm(conn: psycopg.Connection, blobs: Blo
     assert ("expect.0", "shipped", "met") in rows(conn, matter)
     assert journal(conn)[-1] == ["overdue", "shipped", "withdrawn"]
     # the delivery is awaited from the shipment's time, and a check after its window raises its own alarm
-    delivered = next(x for x in expectation.stored(conn, [matter]) if x.event_type == "delivered")
+    delivered = next(
+        x for x in expectation.stored(conn, [matter]) if x.event_type == "delivered|at_pickup_point"
+    )
     assert delivered.end == datetime(2026, 11, 18, 10, tzinfo=UTC)
     # its grace runs to 19 Nov 10:00 (Thursday): nothing before, the alarm after
     assert check(conn, datetime(2026, 11, 19, 9, 59, tzinfo=UTC)).raised == ()
     raised = check(conn, datetime(2026, 11, 20, 12, tzinfo=UTC)).raised
     assert len(raised) == 1 and {a["slot"]: a["state"] for a in alarms(conn)} == {
         "shipped": "withdrawn",
-        "delivered": "open",
+        "delivered|at_pickup_point": "open",
     }
 
 

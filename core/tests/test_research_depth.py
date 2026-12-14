@@ -348,7 +348,7 @@ def test_the_breakfast_is_researched_shown_whole_and_said_short(db, secrets_key,
     assert [p["name"] for p in card["places"]] == ["Forno Antico", "Bar Centro Express", "Caffè Centrale"]
     assert card["places"][0]["photo_count"] == 2 and card["places"][0]["sources"][0]["url"] == GUIDE
     # walk times: ONE call for every candidate
-    assert len([r for r in world.routes() if r in ("google.matrix", "apple.etas")]) == 1
+    assert len([r for r in world.routes() if r == "google.matrix"]) == 1
     # spoken: short and human, never a list; the sheet carries the rest (typed: the same short lead)
     words = [s for s in t.said if s != "Cerco, un attimo."]
     assert len(words) <= 2 and "Forno Antico" in " ".join(words)

@@ -89,6 +89,8 @@ class AssistantDataService:
         # whether a timed reminder reaches the user (`phone_notify.Reach`: a push path, or the phone's own
         # notifications working), set by the runtime; None: not known here, taken as reaching (as before)
         self.reach: Callable[..., Awaitable[bool]] | None = None
+        # the open list's source (D-188): the second reading's `open_matters`, set by the runtime (None: no)
+        self.open_matters_source: Callable[[str], Awaitable[dict[str, Any]]] | None = None
 
     def today(self) -> date:
         return self._tasks.owner.day(self._tasks.now())
@@ -413,6 +415,13 @@ class AssistantDataService:
         except Exception as exc:  # the cards are a help: a turn goes on without them
             _log.warning("storyline_cards_skipped", cause=exc.__class__.__name__)
             return Cards()
+
+    async def open_matters(self, lang: str) -> dict[str, Any]:
+        """What is still open from their mail (`perception.live.open_list`): empty while the second reading is
+        off or not wired."""
+        if self.open_matters_source is None:
+            return {"items": []}
+        return await self.open_matters_source(lang)
 
     async def storyline_progress(self, event: ChatEvent, words: str, turn: str) -> str:
         """The user's own word on a storyline (`services/storyline_chat`): what the tool says."""

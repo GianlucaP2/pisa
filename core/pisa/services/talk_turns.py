@@ -55,7 +55,8 @@ class TalkTurns:
         glyph_matrix = live is not None and protocol_versions.A2UI_CATALOG_V4_ID in live.negotiated.catalogs
         contract = live.negotiated.contract if live is not None else None
         return Opening(route=route, line=line, ask_id=ask_id if line else None, chosen=self.chosen,
-                       asked=self.asked, decide=self.decide, blocks=blocks, in_card=self.in_card,
+                       asked=self.asked, decide=self.decide, object_event=self.object_event, blocks=blocks,
+                       in_card=self.in_card,
                        spoken=self.spoken, glyph_matrix=glyph_matrix, contract=contract,
                        **({"kinds": kinds} if kinds else {}))  # fmt: skip
 
@@ -132,6 +133,11 @@ class TalkTurns:
         """A tap on a drawing's element Pisa showed: "Sul disegno: …" around its label."""
         said = self.runtime.conversations.tap(self.device_id, object_id, element_id)
         return said[0] if said is not None else None
+
+    async def object_event(self, object_id: str, event: str, present_id: str | None) -> None:
+        """The phone's word on a screen in the talk (an ack's status; seen, expanded, kept, closed): the
+        show's outcome on its decision row, by the same path as /v2/live (`conversations.object_event`)."""
+        await self.runtime.conversations.object_event(self.device_id, object_id, event, present_id=present_id)
 
     async def decide(self, approval_id: str, yes: bool) -> tuple[str, bool]:
         return await tap_decision(self.runtime, self.device_id, approval_id, yes, self.lang)

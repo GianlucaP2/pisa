@@ -19,6 +19,7 @@ from pydantic_ai.messages import (
 )
 
 from pisa.services import conversation_history
+from tests import test_research_eval as research_eval
 from tests.places_env import PlaceEnv, run_places
 from tests.research_world import PLACES, ResearchWorld, ids
 from tests.test_research_eval import NOW, research
@@ -166,3 +167,27 @@ def test_the_stored_model_messages_keep_none_of_googles_values(db, secrets_key) 
 
 def test_model_text_with_the_same_numbers_and_no_google_result_is_stored_as_written(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     assert "Ha 4.5 stelle, fino alle 23:00." in _save_model(db, secrets_key, google=False)
+
+
+def test_a_later_turns_model_reads_the_fact_marks_as_the_card(db, secrets_key, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    seen: list[str] = []
+    script = research_eval.script
+
+    def watched(*args: Any) -> Any:
+        model = script(*args)
+
+        async def reply(messages, info):  # type: ignore[no-untyped-def]
+            seen.append(ModelMessagesTypeAdapter.dump_json(messages).decode())
+            async for out in model(messages, info):
+                yield out
+
+        return reply
+
+    turn = research(
+        db, secrets_key, "Un ristorante con terrazza?", STEPS, "Ecco: 4.5 stelle, fino alle 23:00."
+    )
+    assert conversation_history.FACT_MARK in _contents(db)[0][1]  # kept as the mark
+    monkeypatch.setattr(research_eval, "script", watched)
+    research(db, secrets_key, "E domani?", [], "Ok.", device=turn.device)
+    assert seen and "(on the card)" in seen[-1]
+    assert "⟦fact⟧" not in seen[-1] and "\\u27e6fact\\u27e7" not in seen[-1]

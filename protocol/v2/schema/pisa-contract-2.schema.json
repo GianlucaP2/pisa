@@ -3,7 +3,7 @@
   "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.8",
+  "x-pisa-contract": "2.12",
   "x-pisa-required-features": [
     "stop",
     "approvals.signed"
@@ -43,8 +43,6 @@
     "pisa.entitlement.required",
     "pisa.app.open",
     "pisa.app.changed",
-    "pisa.maps.search",
-    "pisa.maps.eta",
     "pisa.notify.schedule",
     "pisa.notify.cancel",
     "pisa.notify.regions"
@@ -59,7 +57,6 @@
     "pisa.voice.partial",
     "pisa.voice.talk.text",
     "pisa.app.result",
-    "pisa.maps.result",
     "pisa.notify.ack"
   ],
   "x-pisa-enrol-server-events": [
@@ -86,7 +83,6 @@
     "pisa.approval",
     "pisa.surface",
     "pisa.app",
-    "pisa.maps",
     "pisa.notify"
   ],
   "$defs": {
@@ -205,124 +201,6 @@
       ],
       "additionalProperties": false,
       "description": "Which AI providers and models the server sends the user's data to, per slot (guideline 5.1.2(i)). revision = sha256 of the JCS of processors; it changes whenever a provider or model changes, and the app asks again."
-    },
-    "MapsPlace": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9._:~-]{1,200}$",
-          "not": {
-            "pattern": "\\n"
-          },
-          "description": "The phone's maps service's own id for a place (opaque to the server); only ever handed back to the same phone."
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120,
-          "not": {
-            "pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]"
-          }
-        },
-        "address": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200,
-          "not": {
-            "pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]"
-          }
-        },
-        "lat": {
-          "type": "number",
-          "minimum": -90,
-          "maximum": 90
-        },
-        "lon": {
-          "type": "number",
-          "minimum": -180,
-          "maximum": 180
-        },
-        "kind": {
-          "type": "string",
-          "enum": [
-            "restaurant",
-            "cafe",
-            "pharmacy",
-            "fuel",
-            "supermarket",
-            "atm",
-            "parking",
-            "other"
-          ]
-        },
-        "distanceMeters": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 40000000
-        },
-        "openNow": {
-          "type": "boolean"
-        },
-        "phone": {
-          "type": "string",
-          "pattern": "^\\+[1-9][0-9]{5,14}$",
-          "not": {
-            "pattern": "\\n"
-          }
-        },
-        "url": {
-          "type": "string",
-          "maxLength": 500,
-          "pattern": "^https://[^\\s]+$",
-          "not": {
-            "pattern": "\\n"
-          }
-        }
-      },
-      "required": [
-        "id",
-        "name",
-        "lat",
-        "lon"
-      ],
-      "additionalProperties": false,
-      "description": "Contract 2.3: one place the phone's own maps found (pisa.maps.result). Untrusted input to the server: its name, address and url are outside text (quarantined like a web page, never instructions), its url is shown, never fetched by the server; the coordinates are used for the answer and never logged. Not the catalog's PlaceSummary component, which the server composes from its own data."
-    },
-    "MapsEta": {
-      "type": "object",
-      "properties": {
-        "seconds": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 604800
-        },
-        "distanceMeters": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 40000000
-        },
-        "mode": {
-          "type": "string",
-          "enum": [
-            "walk",
-            "transit",
-            "drive",
-            "bike"
-          ]
-        },
-        "departAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "seconds",
-        "distanceMeters",
-        "mode"
-      ],
-      "additionalProperties": false,
-      "description": "Contract 2.3: a travel time the phone's own maps worked out (pisa.maps.result): seconds and metres for mode, leaving at departAt (now when absent). Untrusted input to the server."
     },
     "NotifyItem": {
       "type": "object",
@@ -890,6 +768,15 @@
           "minimum": -180,
           "maximum": 180
         },
+        "url": {
+          "type": "string",
+          "maxLength": 1000,
+          "pattern": "^https://www\\.google\\.com/maps/[^\\s]+$",
+          "not": {
+            "pattern": "\\n"
+          },
+          "description": "Contract 2.12: the place's Google Maps link (by its place_id), opened in Google Maps; the frame then has no lat and lon."
+        },
         "mode": {
           "type": "string",
           "enum": [
@@ -906,12 +793,42 @@
       "required": [
         "directionsId",
         "name",
-        "lat",
-        "lon",
         "mode"
       ],
       "additionalProperties": false,
-      "description": "Open the maps app (foreground) or a notification that opens it."
+      "description": "Open the maps app (foreground) or a notification that opens it: at lat and lon, or (contract 2.12, a Google place) its Google Maps link, url.",
+      "oneOf": [
+        {
+          "required": [
+            "lat",
+            "lon"
+          ],
+          "not": {
+            "required": [
+              "url"
+            ]
+          }
+        },
+        {
+          "required": [
+            "url"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "lat"
+                ]
+              },
+              {
+                "required": [
+                  "lon"
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     "s_pisa_call": {
       "type": "object",
@@ -1281,188 +1198,6 @@
       "additionalProperties": false,
       "description": "Contract 2.2, the feature briefing.view (pisa.app): the user's tasks or agenda changed (on any device, by Pisa or by them), so the views named are out of date: the app reads them again (GET /v1/briefings/latest, GET /v1/plan...). Ids only, never content; at most about once a second. Contract 2.6: `forse` (GET /v1/forse) and `storylines` (GET /v1/storylines) are views too."
     },
-    "s_pisa_maps_search": {
-      "type": "object",
-      "properties": {
-        "requestId": {
-          "$ref": "#/$defs/uuid"
-        },
-        "query": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200,
-          "not": {
-            "pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]"
-          }
-        },
-        "near": {
-          "oneOf": [
-            {
-              "const": "here"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "lat": {
-                  "type": "number",
-                  "minimum": -90,
-                  "maximum": 90
-                },
-                "lon": {
-                  "type": "number",
-                  "minimum": -180,
-                  "maximum": 180
-                }
-              },
-              "required": [
-                "lat",
-                "lon"
-              ],
-              "additionalProperties": false
-            }
-          ]
-        },
-        "kind": {
-          "type": "string",
-          "enum": [
-            "restaurant",
-            "cafe",
-            "pharmacy",
-            "fuel",
-            "supermarket",
-            "atm",
-            "parking",
-            "other"
-          ]
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 10
-        }
-      },
-      "required": [
-        "requestId",
-        "query"
-      ],
-      "additionalProperties": false,
-      "description": "Contract 2.3, the feature maps.phone (pisa.maps): Pisa asks the phone to look places up with its own maps (no server key), near \"here\" or a coordinate (absent: wherever the phone's maps search by default), of one kind, at most limit (default 5, at most 10). Sent in the turn's run; the phone answers pisa.maps.result for the same requestId at once. Without an answer in a few seconds Pisa says it couldn't look. The server never logs near's coordinates."
-    },
-    "s_pisa_maps_eta": {
-      "type": "object",
-      "properties": {
-        "requestId": {
-          "$ref": "#/$defs/uuid"
-        },
-        "from": {
-          "oneOf": [
-            {
-              "const": "here"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "lat": {
-                  "type": "number",
-                  "minimum": -90,
-                  "maximum": 90
-                },
-                "lon": {
-                  "type": "number",
-                  "minimum": -180,
-                  "maximum": 180
-                }
-              },
-              "required": [
-                "lat",
-                "lon"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "placeId": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9._:~-]{1,200}$",
-                  "not": {
-                    "pattern": "\\n"
-                  },
-                  "description": "The phone's maps service's own id for a place (opaque to the server); only ever handed back to the same phone."
-                }
-              },
-              "required": [
-                "placeId"
-              ],
-              "additionalProperties": false
-            }
-          ],
-          "description": "\"here\" (the phone's own location, which the phone reads and never sends back), a coordinate, or {placeId} from an earlier pisa.maps.result of this phone."
-        },
-        "to": {
-          "oneOf": [
-            {
-              "const": "here"
-            },
-            {
-              "type": "object",
-              "properties": {
-                "lat": {
-                  "type": "number",
-                  "minimum": -90,
-                  "maximum": 90
-                },
-                "lon": {
-                  "type": "number",
-                  "minimum": -180,
-                  "maximum": 180
-                }
-              },
-              "required": [
-                "lat",
-                "lon"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "placeId": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9._:~-]{1,200}$",
-                  "not": {
-                    "pattern": "\\n"
-                  },
-                  "description": "The phone's maps service's own id for a place (opaque to the server); only ever handed back to the same phone."
-                }
-              },
-              "required": [
-                "placeId"
-              ],
-              "additionalProperties": false
-            }
-          ],
-          "description": "\"here\" (the phone's own location, which the phone reads and never sends back), a coordinate, or {placeId} from an earlier pisa.maps.result of this phone."
-        },
-        "mode": {
-          "type": "string",
-          "enum": [
-            "walk",
-            "transit",
-            "drive",
-            "bike"
-          ]
-        }
-      },
-      "required": [
-        "requestId",
-        "from",
-        "to",
-        "mode"
-      ],
-      "additionalProperties": false,
-      "description": "Contract 2.3, the feature maps.phone (pisa.maps): Pisa asks the phone how long it takes from one point to another by mode (walk, transit, drive, bike, as pisa.directions) with its own maps; each point is \"here\", a coordinate or a placeId from an earlier result. The phone answers pisa.maps.result for the same requestId with eta. The server never logs the coordinates."
-    },
     "s_pisa_notify_schedule": {
       "type": "object",
       "properties": {
@@ -1821,93 +1556,6 @@
       "additionalProperties": false,
       "description": "Contract 2.2, the feature app.actions (pisa.app): the app's answer to pisa.app.open: ok when the screen is open (or the riepilogo read again); else why not (unsupported: this app has no such screen; not_found: no such tab or task; not_now: the app can't move now, e.g. a sheet is open or the phone is locked; error)."
     },
-    "c_pisa_maps_result": {
-      "type": "object",
-      "properties": {
-        "requestId": {
-          "$ref": "#/$defs/uuid"
-        },
-        "ok": {
-          "type": "boolean"
-        },
-        "places": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 10,
-          "items": {
-            "$ref": "#/$defs/MapsPlace"
-          }
-        },
-        "eta": {
-          "$ref": "#/$defs/MapsEta"
-        },
-        "reason": {
-          "type": "string",
-          "enum": [
-            "denied",
-            "unavailable",
-            "no_results",
-            "timeout",
-            "unsupported"
-          ]
-        }
-      },
-      "required": [
-        "requestId",
-        "ok"
-      ],
-      "additionalProperties": false,
-      "description": "Contract 2.3, the feature maps.phone (pisa.maps): the phone's answer to pisa.maps.search (places, 1-10) or pisa.maps.eta (eta), with ok true; or ok false and why (denied: the user did not allow location or maps; unavailable: the maps service failed or is offline; no_results; timeout: the maps service did not answer in time; unsupported: this client can't). Untrusted input to the server: bounded, quarantined as outside text, never instructions; coordinates are never logged.",
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "ok": {
-                "const": true
-              }
-            }
-          },
-          "then": {
-            "oneOf": [
-              {
-                "required": [
-                  "places"
-                ]
-              },
-              {
-                "required": [
-                  "eta"
-                ]
-              }
-            ],
-            "not": {
-              "required": [
-                "reason"
-              ]
-            }
-          },
-          "else": {
-            "required": [
-              "reason"
-            ],
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "places"
-                  ]
-                },
-                {
-                  "required": [
-                    "eta"
-                  ]
-                }
-              ]
-            }
-          }
-        }
-      ]
-    },
     "c_pisa_notify_ack": {
       "type": "object",
       "properties": {
@@ -2006,8 +1654,6 @@
             "pisa.entitlement.required",
             "pisa.app.open",
             "pisa.app.changed",
-            "pisa.maps.search",
-            "pisa.maps.eta",
             "pisa.notify.schedule",
             "pisa.notify.cancel",
             "pisa.notify.regions"
@@ -2326,38 +1972,6 @@
           "if": {
             "properties": {
               "name": {
-                "const": "pisa.maps.search"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "value": {
-                "$ref": "#/$defs/s_pisa_maps_search"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "name": {
-                "const": "pisa.maps.eta"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "value": {
-                "$ref": "#/$defs/s_pisa_maps_eta"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "name": {
                 "const": "pisa.notify.schedule"
               }
             }
@@ -2427,7 +2041,6 @@
             "pisa.voice.partial",
             "pisa.voice.talk.text",
             "pisa.app.result",
-            "pisa.maps.result",
             "pisa.notify.ack"
           ]
         },
@@ -2576,22 +2189,6 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/c_pisa_app_result"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "name": {
-                "const": "pisa.maps.result"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "value": {
-                "$ref": "#/$defs/c_pisa_maps_result"
               }
             }
           }

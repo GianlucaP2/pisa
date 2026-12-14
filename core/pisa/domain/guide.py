@@ -648,11 +648,6 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "app_id_unset_phone": "An iPhone is paired and no App ID is set: its key can't be proven, so it "
         "can't sign what the signing policy asks a present person for. Set PISA_APNS_TEAM_ID and "
         "PISA_APNS_TOPIC and restart pisa.",
-        "apple_stopped_setup": "pisa no longer uses Apple Maps on the server: its terms don't let pisa store "
-        "what it returns. Use Google Maps or OpenStreetMap instead.",
-        "apple_stopped_doctor": "An Apple Maps key or Apple Maps place order is still set; pisa ignores it, "
-        "because it no longer uses Apple Maps on the server. Nothing needs doing; you can remove the key in "
-        "the app's Places settings.",
         "osm_position_sent": "With OpenStreetMap on, pisa sends your approximate position (about 1 km) to "
         "the OpenStreetMap server to name the city.",
         "gmail_sync_stalled": "Gmail is connected, but pisa has stored no new mail for {hours} hours while "
@@ -708,11 +703,6 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "app_id_unset_phone": "Un iPhone è abbinato e nessun App ID è impostato: la sua chiave non si può "
         "provare, quindi non può firmare ciò per cui le regole di firma chiedono una persona presente. "
         "Imposta PISA_APNS_TEAM_ID e PISA_APNS_TOPIC e riavvia pisa.",
-        "apple_stopped_setup": "pisa non usa più Apple Maps sul server: le sue condizioni non permettono di "
-        "conservare ciò che restituisce. Usa Google Maps o OpenStreetMap.",
-        "apple_stopped_doctor": "È ancora impostata una chiave o un ordine dei luoghi di Apple Maps; pisa li "
-        "ignora, perché non usa più Apple Maps sul server. Non serve fare nulla; puoi togliere la chiave "
-        "nelle impostazioni Luoghi dell'app.",
         "osm_position_sent": "Con OpenStreetMap acceso, pisa invia la tua posizione approssimativa (circa 1 "
         "km) al server di OpenStreetMap per dare il nome alla città.",
         "gmail_sync_stalled": "Gmail è collegato, ma pisa non ha salvato nuova posta da {hours} ore mentre "

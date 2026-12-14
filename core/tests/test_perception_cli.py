@@ -68,7 +68,7 @@ def run(*words: str, capsys: pytest.CaptureFixture[str]) -> tuple[int, str, str]
     code = cli.main(["perception", *words])
     out = capsys.readouterr()
     shown = "".join(  # what the command prints, not the test process's own log lines
-        line + "\n" for line in out.out.splitlines() if re.fullmatch(r"[a-z.]+: \S+", line)
+        line + "\n" for line in out.out.splitlines() if re.fullmatch(r"[a-z. ]+: .+", line)
     )
     return code, shown, out.err
 
@@ -173,6 +173,37 @@ def test_status_prints_codes_only(host: psycopg.Connection, capsys: pytest.Captu
         lines[0] == "enabled: yes"
         and lines[1].startswith("since: 20")
         and lines[-1] == "paused.code: budget_exceeded"
+    )
+
+
+def test_status_prints_the_past_days_progress_as_counts(
+    host: psycopg.Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run("on", capsys=capsys)
+    assert run("status", capsys=capsys)[1].splitlines()[-1] == "paused.code: -"  # no read asked: no line
+    host.execute(
+        "UPDATE perception.live SET backfill_days = 14, backfill_at = now(), backfill_mails = 4, "
+        "backfill_cap_eur = 0.04, backfill_stopped = 'cap'"
+    )
+    host.execute(
+        "INSERT INTO perception.intake (sense, source_ref, sent_at, enqueued_at, state, done_at, backfill) "
+        "VALUES ('mail', 'f1', now(), now(), 'done', now(), true), "
+        "('mail', 'f2', now(), now(), 'done', now(), true)"
+    )
+    lines = run("status", capsys=capsys)[1].splitlines()
+    assert lines[-1] == "past days: stopped at its cap, 2 of 4 mails read"
+    host.execute(
+        "UPDATE perception.live SET backfill_mails = NULL, backfill_cap_eur = NULL, backfill_stopped = NULL"
+    )
+    assert run("status", capsys=capsys)[1].splitlines()[-1] == "past days: reading, 2 mails read so far"
+    host.execute("UPDATE perception.live SET backfill_stopped = 'fetch_failed'")
+    assert run("status", capsys=capsys)[1].splitlines()[-1] == (
+        "past days: failed: the mail could not be fetched; turn reading off and on to try again, "
+        "2 mails read so far"
+    )
+    host.execute("UPDATE perception.live SET backfill_stopped = NULL, enabled = false")
+    assert run("status", capsys=capsys)[1].splitlines()[-1] == (
+        "past days: stopped before it was through, 2 mails read so far"
     )
 
 

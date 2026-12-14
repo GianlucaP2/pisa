@@ -811,6 +811,23 @@ def _matter(about: Iterable[Mapping[str, Any]]) -> str | None:
     return next((str(a["id"]) for a in about if a["kind"] == "matter"), None)
 
 
+def settled_in_window(conn: psycopg.Connection) -> set[str]:
+    """The matters the past-days read (D-188) both opened and closed: closed, and every statement of every
+    step rests on a mail that read queued (`intake.backfill`). Nothing is asked about them: they are over."""
+    return {
+        str(r[0])
+        for r in conn.execute(
+            "SELECT h.matter_id FROM perception.matter_head h WHERE h.status = 'closed' "
+            "AND EXISTS (SELECT 1 FROM perception.intake i WHERE i.backfill) "
+            "AND NOT EXISTS (SELECT 1 FROM perception.edge e "
+            "JOIN perception.support s ON s.target_kind = 'edge' AND s.target_id = e.edge_id "
+            "LEFT JOIN perception.intake i ON i.observation_id = s.observation_id "
+            "WHERE e.to_id = h.matter_id AND e.type = 'part_of' AND e.status = 'live' AND upper_inf(e.sys) "
+            "AND NOT coalesce(i.backfill, false))"
+        ).fetchall()
+    }
+
+
 def refresh(conn: psycopg.Connection, types: GraphTypes, table: cal.Table, config: Config) -> list[UUID]:
     """Write the candidate questions (`candidates`) inside the caller's transaction: new ones inserted,
     candidates updated with their doubts and value, candidates whose doubts are all settled deleted. A
@@ -822,7 +839,19 @@ def refresh(conn: psycopg.Connection, types: GraphTypes, table: cal.Table, confi
             "WHERE q.state = 'dismissed' AND q.reply = 'never' AND a ->> 'kind' = 'matter'"
         ).fetchall()
     }
-    found = [c for c in candidates(conn, types, table, config) if (c.kind, _matter(c.about)) not in silenced]
+    settled = settled_in_window(conn)
+    for matter in sorted(
+        settled
+    ):  # a question released before the matter closed inside the window: withdrawn
+        conn.execute(
+            "UPDATE perception.question SET state = 'expired' WHERE state = 'released' AND about @> %s",
+            (Jsonb([{"kind": "matter", "id": matter}]),),
+        )
+    found = [
+        c
+        for c in candidates(conn, types, table, config)
+        if (c.kind, _matter(c.about)) not in silenced and _matter(c.about) not in settled
+    ]
     ids = [c.id for c in found]
     # the merge proposals' questions written at proposal time (tools.run) give way to the manager's own; an
     # `applied` card is the replay's (`replay.write`), never a candidate of the doubts

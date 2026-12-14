@@ -28,9 +28,7 @@ In direct mode, `PISA_APNS_TOPIC` is **your own client's bundle id** (the app id
 
 The same two settings are the pisa app's **App ID** (`<team id>.<bundle id>`, e.g. `A1B2C3D4E5.com.example.pisa`),
 which App Attest proves a phone's key against ([Configuration](configuration.md)). The pisa app shows its App ID
-in Settings: copy it from there. `pisa init` asks for it (`--app-id`) and writes both. They are one pair for
-everything on the server that signs with your team: `PISA_APNS_TEAM_ID` is also the team of the Apple Maps key
-([Places and web search](places-and-web.md)), so the app and the Maps key must come from the same team.
+in Settings: copy it from there. `pisa init` asks for it (`--app-id`) and writes both.
 
 The rest of this page describes what the PISA app shows in relay and direct mode. A client of your own decides
 what it shows.

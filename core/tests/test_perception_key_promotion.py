@@ -169,14 +169,15 @@ def test_the_setting_reads_off_when_its_row_is_absent_malformed_or_off(conn: psy
 
 
 def test_a_money_step_is_never_promoted_even_when_the_promotion_holds_for_its_edge() -> None:
-    """The refund's `refund_granted` moves money and closes the matter; `refund_refused` closes it and moves
-    none. With the promotion holding for both edges, only the second is taken without a question."""
+    """The refund's `refund_granted` moves money (and the matter then waits for it); `refund_refused` closes
+    the matter and moves none. With the promotion holding for both edges, only the second is taken without a
+    question."""
     refund = TYPES.matters["refund"]
     asked = event("refund_requested", 0, "corroborated", own_words(1), relation="opens")
     granted = with_(event("refund_granted", 1, "corroborated", code_record(2)), promoted=True)
     refused = with_(event("refund_refused", 1, "corroborated", code_record(2)), promoted=True)
     money = next(r for r in refund.rules if r.event == "refund_granted")
-    assert money.money and money.to in refund.state.terminal
+    assert money.money and money.to not in refund.state.terminal  # D-188: granted waits for the money
     assert not replay.promotes(refund, money, granted)
     held = replay.replay(refund, [asked, granted]).records[-1]
     assert (held.applied, held.reasons[0], held.by) == (False, "needs_confirmation", None)

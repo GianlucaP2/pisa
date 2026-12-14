@@ -32,7 +32,7 @@ testing tool.
   [TGI](models/tgi.md); [upgrading](models/upgrading.md) from before automatic probing.
 - [Connectors](connectors.md): mail and calendar (and the Google Cloud setup they need), health, banks, and the
   other sources.
-- [Places and web search](places-and-web.md): Apple Maps, Google Maps and Tavily: which key goes where, what each
+- [Places and web search](places-and-web.md): Google Maps, OpenStreetMap and Tavily: which key goes where, what each
   enables, what it costs.
 - [Notifications](notifications.md): push through the relay (the PISA app), directly with your own Apple key, or
   none.

@@ -11,6 +11,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -37,6 +38,7 @@ class State:
     started_at: datetime | None = None
     paused_code: str | None = None
     paused_since: datetime | None = None
+    backfill: Any = None
 
 
 CARD = {
@@ -87,6 +89,24 @@ class Fake:
         self._do("turn_on")
         self.on = True
         return self._state()
+
+    async def start_backfill(self, days: int) -> State:
+        self._do("start_backfill", days)
+        return self._state()
+
+    async def stop_backfill(self) -> State:
+        self._do("stop_backfill")
+        return self._state()
+
+    async def backfill_preview(self, days: int) -> dict[str, Any]:
+        self._do("backfill_preview", days)
+        return {
+            "days": days,
+            "mails": 4,
+            "cap_eur": "0.04",
+            "subject": "never shown",
+            "from": "x@example.invalid",
+        }
 
     async def turn_off(self) -> State:
         self._do("turn_off")
@@ -160,6 +180,10 @@ ROUTES = [
     ("GET", "/v1/perception", None),
     ("POST", "/v1/perception", {"enabled": True}),
     ("GET", "/v1/perception/maybe_late", None),
+    ("GET", "/v1/perception/backfill-preview?days=7", None),
+    ("POST", "/v1/perception/backfill", {"days": 7}),
+    ("POST", "/v1/perception/backfill/stop", None),
+    ("GET", "/v1/perception/matters", None),
     ("GET", "/v1/questions", None),
     ("POST", f"/v1/questions/{QUESTION}/answer", {"reply": "yes", "answer_id": ANSWER_ID}),
     ("POST", f"/v1/questions/{QUESTION}/undo", None),
@@ -189,7 +213,7 @@ def test_discovery_says_2_10_and_lists_the_features_only_while_served(
     runtime = client.app.state.runtime
     runtime.enabled = frozenset()  # the suite runs with PISA_EXPERIMENTAL=all: switch it off
     doc = client.get("/v1/server").json()
-    assert doc["contract"]["versions"][-3:] == ["2.9", "2.10", "2.11"] and versions.CONTRACT == "2.11"
+    assert doc["contract"]["versions"][-4:] == ["2.9", "2.10", "2.11", "2.12"] and versions.CONTRACT == "2.12"
     assert "perception" not in ids() and "perception.cards" not in ids()  # a 2.8 app's discovery, unchanged
     runtime.enabled = frozenset({"perception"})
     assert "perception" in ids() and "perception.cards" not in ids()  # shadow (D18): the routes, no cards
@@ -232,6 +256,102 @@ def test_turning_on_is_signed_egress_over_the_target_on(
     done = client.post("/v1/perception", json=body, headers=sign(client, phone, "perception_on", "on"))
     assert done.status_code == 200 and done.json()["enabled"] is True
     assert [c[0] for c in on.calls] == ["turn_on"]
+    assert on.calls == [("turn_on", ())]  # only the mail from now on
+
+
+def test_the_past_days_read_is_its_own_signed_act_naming_the_days(
+    client: Any, db: psycopg.Connection, on: Fake, phone: Any
+) -> None:
+    """Contract 2.12 (D-188): `POST /v1/perception/backfill {days}` is a separate signed act, op
+    `perception_backfill`, target `days:<n>`, class `egress`: a signature for turning reading on, or for
+    other days, is refused and nothing reaches the service; 1 to 30 days only. `POST /v1/perception` no longer
+    takes the days."""
+    _, token, _, _ = phone
+    body = {"days": 14}
+    wrong = (("perception_on", "on"), ("perception_on", "days:14"), ("perception_backfill", "days:7"),
+             ("perception_backfill", "14"), ("perception_backfill", "on:14"))  # fmt: skip
+    for op, target in wrong:
+        refused = client.post("/v1/perception/backfill", json=body, headers=sign(client, phone, op, target))
+        assert code(refused) == "biometric_required", (op, target)
+    assert (
+        code(client.post("/v1/perception/backfill", json=body, headers=auth(token))) == "biometric_required"
+    )
+    assert on.calls == []
+    done = client.post(
+        "/v1/perception/backfill", json=body, headers=sign(client, phone, "perception_backfill", "days:14")
+    )
+    assert done.status_code == 200 and on.calls == [("start_backfill", (14,))]
+    for bad in ({"days": 0}, {"days": 31}, {}, {"days": "7"}):
+        assert (
+            code(client.post("/v1/perception/backfill", json=bad, headers=auth(token))) == "validation_failed"
+        )
+    old = client.post("/v1/perception", json={"enabled": True, "backfill_days": 7}, headers=auth(token))
+    assert old.status_code == 400 and code(old) == "validation_failed"  # one way: the days are their own act
+    assert on.calls == [("start_backfill", (14,))]
+
+
+@pytest.mark.parametrize("refusal", ["backfill_not_on", "backfill_once"])
+def test_the_past_days_read_is_refused_while_off_and_a_second_time(
+    client: Any, on: Fake, phone: Any, refusal: str
+) -> None:
+    """The service's refusals pass through as they are: 404 while reading is off, 400 a second time in the
+    same opt-in."""
+    status, code_ = (404, "not_found") if refusal == "backfill_not_on" else (400, "validation_failed")
+    on.raises = PisaError(code_, refusal, "x")
+    got = client.post(
+        "/v1/perception/backfill",
+        json={"days": 7},
+        headers=sign(client, phone, "perception_backfill", "days:7"),
+    )
+    assert got.status_code == status and code(got) == code_
+
+
+def test_stopping_the_read_needs_the_device_and_no_signature_and_is_harmless_twice(
+    client: Any, device: Any, on: Fake
+) -> None:
+    """`POST /v1/perception/backfill/stop` only reduces processing: the paired device, no signature; the
+    answer is the state; a second stop is no error."""
+    _, token = device
+    assert client.post("/v1/perception/backfill/stop").status_code == 401
+    on.on = True
+    for _ in range(2):
+        got = client.post("/v1/perception/backfill/stop", headers=auth(token))
+        assert got.status_code == 200 and got.json()["enabled"] is True
+    assert on.calls == [("stop_backfill", ()), ("stop_backfill", ())]
+
+
+def test_the_backfill_preview_is_counts_only_and_needs_the_device_but_not_the_opt_in(
+    client: Any, device: Any, on: Fake
+) -> None:
+    """Contract 2.12: `GET /v1/perception/backfill-preview?days=N`: the mails and the cap, nothing else, with
+    perception still off (the app shows it before it signs the read, `days:<n>`); 1 to 30 days only."""
+    _, token = device
+    assert client.get("/v1/perception/backfill-preview?days=14").status_code in (401, 403)  # no device
+    got = client.get("/v1/perception/backfill-preview?days=14", headers=auth(token))
+    assert got.status_code == 200 and got.json() == {"mails": 4, "cap_eur": "0.04"}
+    assert on.calls == [("backfill_preview", (14,))] and on.on is False
+    for bad in ("0", "31", "x", ""):
+        refused = client.get(f"/v1/perception/backfill-preview?days={bad}", headers=auth(token))
+        assert refused.status_code == 400 and code(refused) == "validation_failed", bad
+    assert code(client.get("/v1/perception/backfill-preview", headers=auth(token))) == "validation_failed"
+    assert on.calls == [("backfill_preview", (14,))]
+
+
+def test_the_state_carries_the_past_days_progress_when_there_is_one(
+    client: Any, device: Any, on: Fake
+) -> None:
+    _, token = device
+    assert "backfill" not in client.get("/v1/perception", headers=auth(token)).json()
+    on.on = True
+    state = on._state()  # pyright: ignore[reportPrivateUsage]
+    state.backfill = SimpleNamespace(state="stopped_at_cap", read=2, total=4)
+    on._state = lambda: state  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+    got = client.get("/v1/perception", headers=auth(token)).json()
+    assert got["backfill"] == {"state": "stopped_at_cap", "read": 2, "total": 4}
+    for shown in ("stopped", "failed"):  # reading turned off mid-read; three failed fetches
+        state.backfill = SimpleNamespace(state=shown, read=1, total=None)
+        got = client.get("/v1/perception", headers=auth(token)).json()
+        assert got["backfill"] == {"state": shown, "read": 1, "total": None}
 
 
 def test_the_opt_in_asks_a_stronger_key_than_a_device_key_by_default(

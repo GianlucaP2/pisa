@@ -31,6 +31,7 @@ ROWS: dict[str, str] = {
     "explore": "a stay or a fix of where they were (the fog of war, the map of the life)",
     "people_zone": "a person with a time zone",
     "aire_asked": "Pisa asked about the AIRE registration and the question is still fresh",
+    "perception_on": "they turned the second reading of their mail on (the open list's tool needs it)",
 }
 KEPT: dict[str, str] = {
     "drawing": "the conversation's last drawing",

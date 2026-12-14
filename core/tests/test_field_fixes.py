@@ -278,9 +278,9 @@ def test_the_options_budget_holds_after_an_infeasible_skip(db, secrets_key, monk
     async def go(service, clock):  # type: ignore[no-untyped-def]
         return await service.options({"event_id": day["lunch"]}, "fit")
 
-    got = with_options(db, secrets_key, go, fake=fake, keys=("apple",))
+    got = with_options(db, secrets_key, go, fake=fake, keys=("google",))
     assert len(calls) == 2 and got["options"] == []  # the day as it is, and the skip: nothing more
-    assert fake.routes("apple.search") == []  # no similar-place search once the time is up
+    assert fake.routes("google.search") == []  # no similar-place search once the time is up
 
 
 # --- M14 ---------------------------------------------------------------------------------
@@ -341,8 +341,8 @@ def test_elsewhere_is_checked_again_back_in_that_city(db, secrets_key) -> None: 
 
 
 def test_with_only_google_the_city_is_unknown_and_google_is_never_called(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
-    """Google is for places: it has no geocoder. With OpenStreetMap off there is no city, as with no provider
-    (Apple's keys, if any, are ignored), and no paid call is made to look for one."""
+    """Google is for places: it has no geocoder. With OpenStreetMap off there is no city, as with no provider,
+    and no paid call is made to look for one."""
     from tests.places_env import run_places
 
     fake = Amsterdam.fake()

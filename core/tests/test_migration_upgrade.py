@@ -185,7 +185,25 @@ def _email(i: int, row: dict[str, Any]) -> dict[str, Any]:
     return {"id": f"gm-{i}", "thread_id": f"th-{i}", "sent_at": NOW - timedelta(days=1), **row}
 
 
+def _app_settings(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    # a place order as 0.1.17 allowed it: 0051 takes Apple out of it
+    return {
+        "key": "settings", "value": Jsonb({"places": {"search": ["apple", "google"], "routes": ["apple"]}}),
+        **row,
+    }  # fmt: skip
+
+
+def _server_secret(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    # another secret than Apple Maps' (0051 deletes `maps`, its own test): the count after the upgrade holds
+    return {"name": "apns", "ciphertext": b"sealed", "meta": Jsonb({"key_id": "ABCDE12345"}), **row}
+
+
+def _place_provider(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    return {"set_at": NOW, **row}
+
+
 SEEDS: dict[str, Callable[[int, dict[str, Any]], dict[str, Any]]] = {
+    "app_settings": _app_settings,
     "approvals": _approval,
     "phone_keys": _phone_key,
     "phone_challenges": _challenge,
@@ -197,7 +215,11 @@ SEEDS: dict[str, Callable[[int, dict[str, Any]], dict[str, Any]]] = {
     "place_insights": _place_insight,
     "place_notes": _place_note,
     "places": _places,
+    "place_providers": _place_provider,
+    "server_secrets": _server_secret,
 }
+# what a later migration deletes of the seed, by table: the count after the upgrade is the seed's less these
+GONE = {"place_providers": "provider = 'apple'"}  # 0051: no Apple Maps
 
 
 @pytest.fixture
@@ -276,9 +298,13 @@ def _seed(
                 ),
                 list(row.values()),
             )
-        # what is in the table (the place `_place` made too), so the upgrade's count is checked against it
+        # what is in the table (the place `_place` made too) less what a later migration deletes of it, so the
+        # upgrade's count is checked against it
         counts[table] = conn.execute(
-            sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))
+            sql.SQL("SELECT count(*) FROM {} WHERE NOT ({})").format(
+                sql.Identifier(table),
+                sql.SQL(GONE.get(table, "false")),  # pyright: ignore[reportArgumentType]
+            )
         ).fetchone()[0]  # type: ignore[index]
     return counts
 
@@ -774,3 +800,112 @@ def test_0050_lets_a_place_note_have_no_position(own_url: str, monkeypatch: pyte
     with psycopg.connect(own_url, autocommit=True) as conn:
         conn.execute("UPDATE place_notes SET lat = NULL, lon = NULL")
         assert conn.execute("SELECT count(*), count(lat) FROM place_notes").fetchone() == (1, 0)
+
+
+def _0051_places(conn: psycopg.Connection) -> dict[str, uuid.UUID]:
+    """One place of each kind a 0.1.18 server holds (synthetic, near Rome)."""
+    rows = {
+        # the phone's maps (Apple Map Data): its name, address and position go
+        "phone": {"name": "Farmacia Esempio", "address": "Via Esempio 1, 00100 Roma",
+                  "coords_source": "phone"},
+        # an Apple Maps place: its id, name, address and position go
+        "apple": {"name": "Bar Esempio", "address": "Via Esempio 2, 00100 Roma", "coords_source": "apple",
+                  "apple_id": "I0000EXAMPLE0001"},
+        # OpenStreetMap's place, its position since from the phone: OpenStreetMap's name stays, the rest goes
+        "osm_phone": {"name": "Forno Esempio", "address": "Via Esempio 3, 00100 Roma",
+                      "coords_source": "phone", "osm_id": "node/3"},
+        # untouched: OpenStreetMap's, Google's (an id and its 30-day position), and a place of no provider
+        "osm": {"name": "Chiosco Esempio", "address": "Via Esempio 4, 00100 Roma", "coords_source": "osm",
+                "osm_id": "node/4"},
+        "google": {"name": None, "address": None, "coords_source": "google",
+                   "google_place_id": "ChIJesempio51"},
+        "none": {"name": "Posto Esempio", "address": None, "coords_source": None},
+    }  # fmt: skip
+    ids = {}
+    for i, (kind, row) in enumerate(rows.items()):
+        values = {
+            "id": uuid.UUID(int=0x5100 + i), "lat": 41.9 + i / 1000, "lon": 12.5, "coords_at": NOW,
+            "created_at": NOW, "updated_at": NOW, **row,
+        }  # fmt: skip
+        if values["coords_source"] is None:
+            values |= {"lat": None, "lon": None, "coords_at": None}
+        conn.execute(
+            sql.SQL("INSERT INTO places ({}) VALUES ({})").format(
+                sql.SQL(", ").join(map(sql.Identifier, values)),
+                sql.SQL(", ").join(sql.Placeholder() * len(values)),
+            ),
+            list(values.values()),
+        )
+        ids[kind] = values["id"]
+    return ids
+
+
+def test_0051_takes_apple_s_map_data_out_and_keeps_the_places(
+    own_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Apple's terms (DPLA Attachment 6): no Apple Map Data on the server. The phone's and Apple's names,
+    addresses and positions go, the rows stay (notes, tasks and plans point at them); the owner's own words
+    for a place (a note's place name) stay; Apple goes from the place order, and its key from the server."""
+    _migrate_with(own_url, _through("0050_google_legacy_rows.sql"), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        ids = _0051_places(conn)
+        for i, kind in enumerate(("phone", "osm")):  # a note on the phone's place, one on OpenStreetMap's
+            conn.execute(
+                "INSERT INTO place_notes (id, text, lat, lon, radius_m, place_name, place_id, created_at) "
+                "VALUES (%s, 'prendere il pane', 41.9, 12.5, 150, 'la farmacia sotto casa', %s, %s)",
+                (uuid.UUID(int=0x6200 + i), ids[kind], NOW),
+            )
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('settings', %s)",
+            (Jsonb({"places": {"search": ["apple", "google"], "routes": ["apple"], "web": ["tavily"]},
+                    "language": "it-IT"}),),
+        )  # fmt: skip
+        for name in ("maps", "apns"):
+            conn.execute(
+                "INSERT INTO server_secrets (name, ciphertext, meta) VALUES (%s, 'sealed', '{}')", (name,)
+            )
+        for provider in ("apple", "google"):
+            conn.execute("INSERT INTO place_providers (provider, set_at) VALUES (%s, %s)", (provider, NOW))
+    assert migrate(own_url) == ["0051_apple_off.sql"]
+
+    def state(conn: psycopg.Connection) -> dict[str, Any]:
+        return {
+            "places": {
+                r[0]: r[1:]
+                for r in conn.execute(
+                    "SELECT id, name, address, lat IS NOT NULL, lon IS NOT NULL, coords_source, "
+                    "coords_at IS NOT NULL, osm_id, google_place_id FROM places"
+                ).fetchall()
+            },
+            "notes": conn.execute(
+                "SELECT place_id, place_name, lat IS NOT NULL FROM place_notes ORDER BY id"
+            ).fetchall(),
+            "settings": conn.execute("SELECT value FROM app_settings WHERE key = 'settings'").fetchone(),
+            "secrets": conn.execute("SELECT name FROM server_secrets ORDER BY name").fetchall(),
+            "providers": conn.execute("SELECT provider FROM place_providers ORDER BY provider").fetchall(),
+        }
+
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        after = state(conn)
+    places = after["places"]
+    assert places[ids["phone"]] == (None, None, False, False, None, False, None, None)
+    assert places[ids["apple"]] == (None, None, False, False, None, False, None, None)
+    assert places[ids["osm_phone"]] == ("Forno Esempio", None, False, False, None, False, "node/3", None)
+    assert places[ids["osm"]] == ("Chiosco Esempio", "Via Esempio 4, 00100 Roma", True, True, "osm", True,
+                                  "node/4", None)  # fmt: skip
+    assert places[ids["google"]] == (None, None, True, True, "google", True, None, "ChIJesempio51")
+    assert places[ids["none"]] == ("Posto Esempio", None, False, False, None, False, None, None)
+    # the owner's words stay; a note's copy of the phone's position goes with it, OpenStreetMap's stays
+    assert after["notes"] == [
+        (ids["phone"], "la farmacia sotto casa", False), (ids["osm"], "la farmacia sotto casa", True),
+    ]  # fmt: skip
+    assert after["settings"] == (
+        {"places": {"search": ["google"], "routes": ["google"], "web": ["tavily"]}, "language": "it-IT"},
+    )
+    assert after["secrets"] == [("apns",)] and after["providers"] == [("google",)]
+    with psycopg.connect(own_url, autocommit=True) as conn, pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("UPDATE places SET coords_source = 'phone' WHERE id = %s", (ids["osm"],))  # no phone
+    # a second run changes nothing: the migration is recorded, and the data is as it left it
+    assert migrate(own_url) == []
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        assert state(conn) == after

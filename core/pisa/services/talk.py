@@ -63,6 +63,7 @@ from pisa.domain.errors import PisaError
 from pisa.domain.latency import MODEL_READS
 from pisa.domain.learning import sensitive_place
 from pisa.domain.owner import Owner
+from pisa.domain.places import as_the_card
 from pisa.domain.ready import NOT_NEXT, Hit
 from pisa.domain.reflex import rules_read
 from pisa.domain.settings import is_quiet
@@ -359,6 +360,11 @@ class Hooks:
     # ("Sul disegno: …"), None when gone
     asked: Callable[[str, str], Awaitable[str | None]] = lambda object_id, element_id: _no_words()
     decide: Callable[[str, bool], Awaitable[tuple[str, bool]]] = lambda approval_id, yes: _not_open()
+    # the phone's word on a screen Pisa showed (its ack's status, or seen, expanded, kept, closed): the show's
+    # outcome, recorded as /v2/live records it (the object id, the word, the show's present_id when known)
+    object_event: Callable[[str, str, str | None], Awaitable[None]] = lambda object_id, event, present_id: (
+        _nothing()
+    )
     first_said: Callable[[], Awaitable[None]] = lambda: _nothing()  # Pisa's own first line was said
     # Pisa's question was just said aloud: the cards it asks are read out now
     asked_aloud: Callable[[], Awaitable[None]] = lambda: _nothing()
@@ -1005,6 +1011,19 @@ class TalkRun:
                 await self._choose(str(message.get("id") or ""), str(message.get("choice") or ""))
             elif kind == "talk.ask":  # a tap on a drawing's element
                 await self._tap(str(message.get("id") or ""), str(message.get("element_id") or ""))
+            elif kind in ("talk.shown", "talk.seen"):  # the phone's word on a screen: as on /v2/live
+                word = message.get("status") or message.get("event") or ""
+                await self._screen_word(str(message.get("id") or ""), str(word))
+
+    async def _screen_word(self, show_id: str, word: str) -> None:
+        """An ack or a seen/expanded/kept/closed on a screen: a show of this talk by its show id (its
+        present_id), else one shown before the talk by its object id. Recorded, never answered."""
+        obj = self.screen.shown(show_id) if self.screen is not None else None
+        object_id, present_id = (str(obj["object_id"]), show_id) if obj is not None else (show_id, None)
+        try:
+            await self.hooks.object_event(object_id, word, present_id)
+        except Exception:
+            _log.warning("talk_screen_word_failed", session_id=str(self.session_id))
 
     async def _route(self, route: str) -> None:
         """The user's audio moved (speaker, AirPods, the car, the glasses): the session stays."""
@@ -2505,6 +2524,9 @@ class Opening:
     # ("Sul disegno: …"), None when gone
     asked: Callable[[str, str], Awaitable[str | None]] = lambda object_id, element_id: _no_words()
     decide: Callable[[str, bool], Awaitable[tuple[str, bool]]] = lambda approval_id, yes: _not_open()
+    object_event: Callable[[str, str, str | None], Awaitable[None]] = lambda object_id, event, present_id: (
+        _nothing()
+    )
     # the answer to the last words after a lost peer, written into the talk's turn (its id, the text, the
     # language) on the app's open live session: True when it went (else it is a notice)
     in_card: Callable[[str | None, str, str], bool] = lambda turn_id, text, lang: False
@@ -2726,6 +2748,7 @@ class TalkService:
                 chosen=opening.chosen,
                 asked=opening.asked,
                 decide=opening.decide,
+                object_event=opening.object_event,
                 first_said=lambda: self._asked_said(opening.ask_id),
                 asked_aloud=lambda: self._read_out_now(device_id),
                 routed=lambda route: self._routed(session_id, route),
@@ -3298,9 +3321,13 @@ class TalkService:
                 (device_id, day),
             )
         ).fetchall()
-        # the model reads the marked form, built from their words and Pisa's `meant`
+        # the model reads the marked form, built from their words and Pisa's `meant`; a Google value kept as
+        # the fact mark is the card's words
         return history.digest(
-            [(role, understand.as_read(content, meant, fixes)) for role, content, meant, fixes in rows]
+            [
+                (role, as_the_card(understand.as_read(content, meant, fixes)))
+                for role, content, meant, fixes in rows
+            ]
         )
 
     # --- what Pisa's brain said, as a whisper's kind

@@ -26,7 +26,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from pisa.brain import place_research as brain
 from pisa.brain.models.gateway import CallContext, ModelGateway
-from pisa.domain import places as place_rules
+from pisa.connectors.osm import CACHE_AREA_DECIMALS, rounded
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
 from pisa.domain.places import (
@@ -42,6 +42,7 @@ from pisa.domain.places import (
     google_maps_link,
     google_place,
     map_links,
+    map_provider,
     mark_place,
     matches_text,
     names_city,
@@ -53,7 +54,6 @@ from pisa.domain.places import (
 )
 from pisa.logging import get_logger
 from pisa.ports.places import (
-    GEOCODE_ID_PREFIX,
     Coord,
     Leg,
     Photo,
@@ -64,8 +64,7 @@ from pisa.ports.places import (
     TravelEstimate,
     Usage,
 )
-from pisa.services import phone_maps, stays
-from pisa.services.phone_maps import PROVIDER as PHONE
+from pisa.services import stays
 from pisa.services.place_providers import JOB_PHRASE, PlaceProviderService
 from pisa.services.place_providers import PROVIDERS as PLACE_PROVIDERS
 
@@ -90,6 +89,7 @@ NOT_RELINKED = (
 NO_MATCH_RETRY = timedelta(days=7)
 RESOLUTION_TTL = timedelta(days=30)  # a resolved location text is searched again after this
 GOOGLE_LABEL_TTL = timedelta(days=30)  # a Google-only place nothing refers to is kept this long (terms)
+CITY_TTL = timedelta(days=30)  # the city of a ~1 km cell (OpenStreetMap's) is asked again after this
 # every table of theirs that points at a place (ON DELETE SET NULL): the prune's NOT EXISTS names each; a
 # test checks the list against the database (each has its place_id index, 0091). Episode_links
 # (`place`, id) and profile_claims (`place:<id>`) point at one by text, and keep it too.
@@ -161,10 +161,8 @@ def city_of(address: str | None) -> str:
 def relinkable(row: dict[str, Any]) -> bool:
     """A place may be looked up again at Google only from data pisa may pair with it: the place Google's own
     retired id named (no name kept, its position Google's), or OpenStreetMap's name and position. Never a
-    name, an id or a position that came from Apple (A1, 11 Dec: Apple's Map Data is never compared or paired
-    with another service's); a place whose source can't be told is not relinked."""
-    if row.get("apple_id") or row.get("coords_source") == "apple":
-        return False
+    name or a position that came from Apple (Apple's Map Data is never compared or paired with another
+    service's); a place whose source can't be told is not relinked."""
     if row.get("name") is None:  # a Google place: only its place_id was kept
         return row.get("coords_source") in ("google", None)
     return bool(row.get("osm_id")) and row.get("coords_source") in ("osm", None)
@@ -288,25 +286,16 @@ class PlacesService:
     # --- identity ----------------------------------------------------------------------------------------
 
     async def upsert(self, conn: AsyncConnection, found: ProviderPlace) -> uuid.UUID:
-        """The Pisa place for a provider result (see the module docstring), updated with what it brings. The
-        phone's maps (contract 2.3) keep no id here (theirs is opaque, the phone's own): their place is the
-        row with the same name less than 50 m away, else a new one."""
-        if found.provider == "apple" and place_rules.APPLE_MAPS_STOPPED:  # A1, 11 Dec: none is stored
-            raise PisaError("place_provider_error", "pisa stores no Apple Maps place.", "Search again")
+        """The Pisa place for a provider result (see the module docstring), updated with what it brings."""
         info = PLACE_PROVIDERS.get(found.provider)
         id_column = info.id_column if info is not None else None
-        # a provider that keeps place ids, or the phone
-        assert id_column is not None or found.provider == PHONE
+        assert id_column is not None  # every provider keeps its place ids
         # Google's name and address are never kept (D-183): a Google place is its place_id and coordinates
         label, address = (found.name, found.address) if keeps_text(found.provider) else (None, None)
         now = self._clock()
-        row = (
-            await (
-                await conn.execute(f"SELECT id FROM places WHERE {id_column} = %s", (found.provider_id,))  # noqa: S608
-            ).fetchone()
-            if id_column is not None
-            else None
-        )
+        row = await (
+            await conn.execute(f"SELECT id FROM places WHERE {id_column} = %s", (found.provider_id,))  # noqa: S608
+        ).fetchone()
         if row is None and found.lat is not None and found.lon is not None:
             margin = 0.001  # ~100 m of latitude: the candidates for "same name, < 50 m"
             candidates = await (
@@ -325,21 +314,7 @@ class PlacesService:
                     row = (cid,)
                     break
         coords = found.lat is not None and found.lon is not None
-        if row is None and id_column is None:  # the phone's: no id to keep
-            made = await (
-                await conn.execute(
-                    "INSERT INTO places (id, name, category, address, lat, lon, coords_source, coords_at, "
-                    "created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-                    (
-                        uuid.uuid4(), label, found.category, address, found.lat, found.lon,
-                        found.provider if coords else None, now if coords else None, now, now,
-                    ),
-                )
-            ).fetchone()  # fmt: skip
-            assert made is not None
-            return made[0]
         if row is None:
-            assert id_column is not None
             # Parallel searches (the fan-out) can meet the same new place at once: the provider id is
             # unique, so a second insert takes the first one's row instead of failing the turn.
             inserted = await (
@@ -362,9 +337,8 @@ class PlacesService:
             ).fetchone()
             assert row is not None  # the conflicting row's insert committed before ours went on
         place_id = row[0]
-        keep_id: LiteralString = f"{id_column} = %s, " if id_column is not None else ""  # the phone's: never
-        # A result's coordinates replace the place's (Apple's never win: none is stored, A1 11 Dec); Google's
-        # restart their 30-day clock.
+        keep_id: LiteralString = f"{id_column} = %s, "
+        # A result's coordinates replace the place's; Google's restart their 30-day clock.
         await conn.execute(
             # The first provider's name, category and address stay: Pisa's label for the place doesn't flip.
             # Google's fill none of them but the category (pisa's key for Google's type, `category_key`).
@@ -376,7 +350,7 @@ class PlacesService:
             "coords_at = CASE WHEN %s THEN %s ELSE coords_at END, "
             "coords_source = CASE WHEN %s THEN %s ELSE coords_source END WHERE id = %s",
             (
-                *([found.provider_id] if id_column is not None else []), label, found.category,
+                found.provider_id, label, found.category,
                 address, now,
                 coords, found.lat,
                 coords, found.lon,
@@ -389,7 +363,7 @@ class PlacesService:
 
     async def _row(self, conn: AsyncConnection, place_id: uuid.UUID) -> dict[str, Any]:
         cur = await conn.execute(
-            "SELECT id, name, category, address, lat, lon, apple_id, google_place_id, google_no_match_at, "
+            "SELECT id, name, category, address, lat, lon, google_place_id, google_no_match_at, "
             "osm_id, coords_source FROM places WHERE id = %s",
             (place_id,),
         )
@@ -399,7 +373,7 @@ class PlacesService:
                 "not_found", f"There is no place with id {place_id}.", "Search for the place again"
             )
         keys = (
-            "id", "name", "category", "address", "lat", "lon", "apple_id", "google_place_id",
+            "id", "name", "category", "address", "lat", "lon", "google_place_id",
             "google_no_match_at", "osm_id", "coords_source",
         )  # fmt: skip
         return dict(zip(keys, row, strict=True))
@@ -410,7 +384,7 @@ class PlacesService:
             await self._row(conn, place_id)
 
     async def kept_label(self, conn: AsyncConnection, place_id: uuid.UUID) -> str | None:
-        """The label pisa may keep for a place: the name Apple, OpenStreetMap or the phone's maps gave it,
+        """The label pisa may keep for a place: the name OpenStreetMap gave it,
         else the owner's own words for it (the latest place note's place, as they said it); None for a place
         known only from Google (D-183: its name is read from Google when shown)."""
         row = await (
@@ -518,12 +492,7 @@ class PlacesService:
             raise _invalid("limit must be a whole number from 1 to 10.")
         # no provider can search places here: said as not set up, before any location is looked for (§29 w4:
         # "non so dove sei" for a search nothing could run)
-        # (a turn with the phone's maps can always search: the phone answers first, with no key)
-        if (
-            provider is None
-            and phone_maps.active() is None
-            and JOB_PHRASE["search"] in await self.providers.unset()
-        ):
+        if provider is None and JOB_PHRASE["search"] in await self.providers.unset():
             raise PisaError(
                 "place_provider_not_configured",
                 "No provider for place search is ready: none has a key on this server.",
@@ -622,16 +591,28 @@ class PlacesService:
             hours_unknown = True
         out = PlaceResults()
         out.not_applied = not_applied.get(choice.provider, ())
+        out.provider = choice.provider
         async with self._pool.connection() as conn:
             # One order for every search's inserts, so parallel searches that meet the same places in another
             # rank never wait on each other in a circle (a deadlock); the results keep the provider's rank.
             saved: dict[tuple[str, str], uuid.UUID] = {}
             for found in sorted(choice.value, key=lambda f: (f.provider, f.provider_id)):
                 saved[(found.provider, found.provider_id)] = await self.upsert(conn, found)
+            known = {
+                r[0]: {"google_place_id": r[1], "osm_id": r[2]}
+                for r in await (
+                    await conn.execute(
+                        "SELECT id, google_place_id, osm_id FROM places WHERE id = ANY(%s)",
+                        (list(saved.values()),),
+                    )
+                ).fetchall()
+            }
             for found in choice.value:
                 place_id = saved[(found.provider, found.provider_id)]
                 cached = await self._cached(conn, place_id)
-                summary = self._summary(place_id, found, cached, center)
+                summary = self._summary(place_id, found, cached, center) | {
+                    "provider": map_provider(known[place_id])
+                }
                 if widened:
                     summary["widened_km"] = NEAR_MAX_M // 1000  # none close enough: the nearest, up to 25 km
                 if hours_unknown and summary.get("open_now") is False:
@@ -646,7 +627,6 @@ class PlacesService:
                         ),
                         "attributes": found.attributes or (cached.attributes if cached else {}),
                         "photo_count": len(found.photos or (cached.photos if cached else [])),
-                        "provider": choice.provider,
                     }  # fmt: skip
                 out.append(summary)
         return out
@@ -667,7 +647,7 @@ class PlacesService:
             rows = await (
                 await conn.execute(
                     # where: constant text, one or two "lon BETWEEN %s AND %s"
-                    "SELECT id, name, category, address, lat, lon, apple_id, google_place_id, osm_id, "  # noqa: S608
+                    "SELECT id, name, category, address, lat, lon, google_place_id, osm_id, "  # noqa: S608
                     "coords_source FROM places WHERE lat BETWEEN %s AND %s "
                     f"AND ({where})",
                     (lat_lo, lat_hi, *[v for pair in lons for v in pair]),
@@ -676,7 +656,7 @@ class PlacesService:
             ranked = sorted(rows, key=lambda r: (distance_m(center, (r[4], r[5])), r[1] or ""))
             lang = await self._owner.lang(conn)
             out: list[dict[str, Any]] = []
-            for pid, name, category, address, plat, plon, apple_id, google_id, osm_id, source in ranked:
+            for pid, name, category, address, plat, plon, google_id, osm_id, source in ranked:
                 if len(out) >= limit:
                     break
                 cached = await self._cached(conn, pid)
@@ -701,11 +681,11 @@ class PlacesService:
                     "lat": plat, "lon": plon, "distance_m": distance_m(center, (plat, plon)),
                     "open_now": is_open, "rating": cached.rating if cached else None,
                     "rating_count": cached.rating_count if cached else None,
+                    "provider": map_provider({"google_place_id": google_id, "osm_id": osm_id}),
                     # Google's credit with a Google place (OpenStreetMap's goes with its search results)
                     **({"attribution": credit} if (credit := with_google_credit(
                         GOOGLE_ATTRIBUTION if google_place({
-                            "apple_id": apple_id, "google_place_id": google_id, "osm_id": osm_id,
-                            "coords_source": source,
+                            "google_place_id": google_id, "osm_id": osm_id, "coords_source": source,
                         }) else None,
                         cached is not None and cached.provider == "google",
                     )) else {}),
@@ -922,9 +902,7 @@ class PlacesService:
         """Find this place's id at the details provider and link it, only if it is the same spot.
         A mismatch is remembered for a week, so Pisa doesn't pay to look again."""
         now = self._clock()
-        if place_rules.APPLE_MAPS_STOPPED and not relinkable(
-            row
-        ):  # A1, 11 Dec: none of Apple's goes to Google
+        if not relinkable(row):  # none of Apple's goes to Google, nor a name of no known source
             raise PlaceProviderError(f"{adapter.id}: {NOT_RELINKED}")
         if coord is None:
             raise PlaceProviderError(f"{adapter.id}: this place has no position to check a match against.")
@@ -1012,7 +990,6 @@ class PlacesService:
             insight["text"] = _named_again(insight["text"], name)
         return {
             "id": str(place_id),
-            "apple_id": None if (row["apple_id"] or "").startswith(GEOCODE_ID_PREFIX) else row["apple_id"],
             "name": name,
             "category": row["category"] or (info.category if info else None),
             "address": row["address"] or (info.address if info else None),
@@ -1039,13 +1016,7 @@ class PlacesService:
                 info is not None and info.provider == "google",
             ),
             "sources": {
-                "search": "apple"
-                if row["apple_id"]
-                else "google"
-                if row["google_place_id"]
-                else "osm"
-                if row["osm_id"]
-                else None,
+                "search": map_provider(row),  # the app picks the map it may show the place on
                 "details": details_provider,
                 "fetched_at": now.isoformat(),
                 "skipped": skipped,
@@ -1120,7 +1091,6 @@ class PlacesService:
                 "disclosure": info.description_disclosure or GOOGLE_AI_DISCLOSURE,
                 "flag_uri": info.description_flag_uri,
             }
-        apple = row["apple_id"]
         return {
             "id": str(place_id),
             "place_id": row["google_place_id"],
@@ -1146,7 +1116,6 @@ class PlacesService:
                 for r in (info.reviews if info else [])[:REVIEWS_SHOWN]
             ],
             "menu": {"url": menu[0], "highlights": list(menu[1]), "source": menu[0]} if menu else None,
-            "apple_place_id": None if not apple or apple.startswith(GEOCODE_ID_PREFIX) else apple,
             "photos": [
                 {"index": i, "attribution": {"name": p.author, "uri": p.author_uri}}
                 for i, p in enumerate(info.photos if info else [])
@@ -1541,10 +1510,24 @@ class PlacesService:
 
     async def city_at(self, coord: Coord, lang: str | None = None) -> str | None:
         """The city at a point (a reverse geocode, in `lang` or the user's language), or None when no
-        provider can say."""
-        if lang is None:
-            async with self._pool.connection() as conn:
+        provider can say. OpenStreetMap's answer is kept for the point's ~1 km cell (the rounding the lookup
+        sends) and read again for CITY_TTL: every briefing asks, and Nominatim's policy discourages periodic
+        lookups from apps."""
+        lat, lon = rounded(coord, CACHE_AREA_DECIMALS)
+        cell = f"{lat:.{CACHE_AREA_DECIMALS}f},{lon:.{CACHE_AREA_DECIMALS}f}"
+        now = self._clock()
+        async with self._pool.connection() as conn:
+            if lang is None:
                 lang = await self._owner.lang(conn)
+            kept = await (
+                await conn.execute(
+                    "SELECT city FROM place_cities WHERE cell = %s AND lang = %s AND looked_up_at > %s "
+                    "AND looked_up_at <= %s",
+                    (cell, lang, now - CITY_TTL, now),
+                )
+            ).fetchone()
+        if kept is not None:
+            return kept[0]
         try:
             choice = await self.providers.choose(
                 "search",
@@ -1556,7 +1539,16 @@ class PlacesService:
         except PisaError as err:
             _log.info("current_city_unknown", code=err.code)
             return None
-        return city_of(choice.value.address) or None if choice.value else None
+        city = city_of(choice.value.address) or None if choice.value else None
+        if choice.provider == "osm":  # OpenStreetMap's data (ODbL) may be kept; no other provider's is
+            async with self._pool.connection() as conn:
+                await conn.execute(
+                    "INSERT INTO place_cities (cell, lang, city, looked_up_at) VALUES (%s, %s, %s, %s) "
+                    "ON CONFLICT (cell, lang) DO UPDATE SET city = EXCLUDED.city, "
+                    "looked_up_at = EXCLUDED.looked_up_at",
+                    (cell, lang, city, now),
+                )
+        return city
 
     async def resolve_pending(self) -> int:
         """Events and open tasks whose location text changed (or was never tried) get a place, or none.
@@ -1671,7 +1663,8 @@ def _named_again(text: str, name: str) -> str:
 
 async def prune(conn: AsyncConnection, now: datetime) -> dict[str, int]:
     """Provider terms and Pisa's retention: expired cache rows, expired research, Google coordinates older
-    than 30 days, Google-only places nothing refers to after 30 days, resolution memos after 30 days."""
+    than 30 days, Google-only places nothing refers to after 30 days, resolution memos and the cities of
+    the cells they were in after 30 days."""
     counts = {}
     cur = await conn.execute("DELETE FROM place_cache WHERE expires_at <= %s", (now,))
     counts["cache"] = cur.rowcount
@@ -1695,7 +1688,7 @@ async def prune(conn: AsyncConnection, now: datetime) -> dict[str, int]:
     # category are Google's) that nothing of theirs refers to goes after 30 days.
     # a place any of their rows points at (a stay, an episode, a note, a plan change…) is their place: kept.
     cur = await conn.execute(
-        "DELETE FROM places p WHERE p.apple_id IS NULL AND p.updated_at < %s AND NOT EXISTS ("
+        "DELETE FROM places p WHERE p.updated_at < %s AND NOT EXISTS ("
         "SELECT 1 FROM calendar_events r WHERE r.place_id = p.id UNION ALL "
         "SELECT 1 FROM tasks r WHERE r.place_id = p.id UNION ALL "
         "SELECT 1 FROM stays r WHERE r.place_id = p.id UNION ALL "
@@ -1715,6 +1708,8 @@ async def prune(conn: AsyncConnection, now: datetime) -> dict[str, int]:
         "DELETE FROM place_resolutions WHERE resolved_at < %s AND failed_at IS NULL", (now - RESOLUTION_TTL,)
     )
     counts["resolutions"] = cur.rowcount
+    cur = await conn.execute("DELETE FROM place_cities WHERE looked_up_at < %s", (now - CITY_TTL,))
+    counts["cities"] = cur.rowcount
     return counts
 
 

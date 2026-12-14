@@ -16,7 +16,6 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
-from pisa.db.migrate import migrate
 from pisa.services import conversation_history
 from tests.places_env import PlaceEnv, at_location, run_places
 from tests.research_world import ResearchWorld
@@ -236,7 +235,9 @@ def test_0048_clears_what_a_0_1_17_server_kept_of_google(
                 "%s, 45.4, 9.1, 'google', %s, %s, %s, %s, %s, %s)",
                 (pid, name, address, datetime.now(UTC), apple_id, google_id, osm_id, NOW, NOW),
             )
-    assert "0048_places_google_retention.sql" in migrate(own_url)
+    # that step alone: 0051 later takes Apple's name out too (its own test)
+    applied = _migrate_with(own_url, _through("0048_places_google_retention.sql"), monkeypatch)
+    assert applied == ["0048_places_google_retention.sql"]
     with psycopg.connect(own_url, autocommit=True) as conn:
         rows = {
             r[0]: r[1:]

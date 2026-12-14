@@ -416,7 +416,7 @@ def test_an_overdue_no_records_the_absence_and_arms_the_line_again(
     assert len(absence) == 1
     rows = conn.execute(
         "SELECT state, on_miss, lower(time_window), upper(time_window) FROM perception.expectation "
-        "WHERE event_type = 'delivered' ORDER BY lower(time_window)"
+        "WHERE event_type = 'delivered|at_pickup_point' ORDER BY lower(time_window)"
     ).fetchall()
     assert [r[:2] for r in rows] == [("missed", "ask"), ("open", "remind")]
     said = absence[0][1]

@@ -92,7 +92,7 @@ def test_without_a_location_a_place_is_matched_anywhere_never_near_a_built_in_ci
     from pisa.ports.places import ProviderPlace
     from pisa.services.places import _distinct_near
 
-    far = ProviderPlace(provider="apple", provider_id="1", name="Corner Cafe", lat=40.7, lon=-74.0)
+    far = ProviderPlace(provider="osm", provider_id="node/1", name="Corner Cafe", lat=40.7, lon=-74.0)
     assert _distinct_near([far], None) == [far]
     assert _distinct_near([far], (51.5, -0.12)) == []  # 50 km is the radius once Pisa knows where the user is
 

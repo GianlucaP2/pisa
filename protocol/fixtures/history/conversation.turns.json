@@ -18,9 +18,9 @@
       "shown": [
         {
           "kind": "place",
-          "object_id": "place:example-osteria-del-ponte",
+          "object_id": "place:7c1e4a2b-3d5f-4a6b-9c8d-0e1f2a3b4c5d",
           "revision": 1796839360123,
-          "ref": {"place_id": "example-osteria-del-ponte", "detail": false},
+          "ref": {"place_id": "7c1e4a2b-3d5f-4a6b-9c8d-0e1f2a3b4c5d", "detail": false},
           "data": null
         },
         {

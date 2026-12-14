@@ -47,8 +47,6 @@ EXTENSION_OF: dict[str, str] = {
     "pisa.surface.focus": "pisa.surface",
     "pisa.app.open": "pisa.app",  # contract 2.2
     "pisa.app.changed": "pisa.app",
-    "pisa.maps.search": "pisa.maps",  # contract 2.3: asked of the phone's own maps in a turn's run
-    "pisa.maps.eta": "pisa.maps",
     # contract 2.3: the phone's own notifications, on the notices thread
     "pisa.notify.schedule": "pisa.notify",
     "pisa.notify.cancel": "pisa.notify",

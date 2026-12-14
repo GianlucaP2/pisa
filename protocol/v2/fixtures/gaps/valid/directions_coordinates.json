@@ -1,0 +1,21 @@
+{
+  "gap": "directions.url",
+  "check": "server_frame",
+  "why": "Any other place's directions: lat and lon, no url.",
+  "frame": {
+    "seq": 7,
+    "threadId": "t-1",
+    "runId": "run-1",
+    "event": {
+      "type": "CUSTOM",
+      "name": "pisa.directions",
+      "value": {
+        "directionsId": "3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c",
+        "name": "Bar Aperto",
+        "mode": "walk",
+        "lat": 45.001,
+        "lon": 9.003
+      }
+    }
+  }
+}

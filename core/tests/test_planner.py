@@ -47,7 +47,7 @@ def run(
     action: Callable[[PlannerService, PlaceEnv], Awaitable[Any]],
     *,
     fake: FakePlaces | None = None,
-    keys: tuple[str, ...] = ("apple", "google", "tavily"),
+    keys: tuple[str, ...] = ("google", "tavily"),
     models: FakeModels | None = None,
 ) -> Any:
     async def go() -> Any:
@@ -64,9 +64,9 @@ def run(
 def place(db: psycopg.Connection, name: str, coord: tuple[float, float], google_id: str | None = None) -> str:
     pid = uuid.uuid4()
     db.execute(
-        "INSERT INTO places (id, name, lat, lon, coords_source, coords_at, apple_id, google_place_id, "
-        "created_at, updated_at) VALUES (%s, %s, %s, %s, 'apple', now(), %s, %s, now(), now())",
-        (pid, name, coord[0], coord[1], f"I-{name}", google_id),
+        "INSERT INTO places (id, name, lat, lon, coords_source, coords_at, osm_id, google_place_id, "
+        "created_at, updated_at) VALUES (%s, %s, %s, %s, 'osm', now(), %s, %s, now(), now())",
+        (pid, name, coord[0], coord[1], f"node/{pid.int % 10**12}", google_id),
     )
     return str(pid)
 
@@ -568,10 +568,10 @@ def test_a_place_without_a_position_is_said_and_not_searched_every_time(db, secr
         "places: no position for Ferramenta Bianchi: planned as if done anywhere"
         in (first["sources"]["skipped"])
     )
-    searches = len(fake.routes("apple.search")) + len(fake.routes("google.search"))
+    searches = len(fake.routes("google.search"))
     assert searches >= 1
     run(db, secrets_key, rome(2026, 10, 20, 9, 30), lambda p, env: p.plan(), fake=fake)
-    assert len(fake.routes("apple.search")) + len(fake.routes("google.search")) == searches
+    assert len(fake.routes("google.search")) == searches
 
 
 def test_an_opening_that_falls_during_a_meeting(db, secrets_key, squeezed_day) -> None:  # type: ignore[no-untyped-def]
@@ -644,7 +644,7 @@ def store_plan(
         "date": "2026-10-20",
         "items": [
             {"kind": "travel", "start": leave_at.isoformat(), "end": arrive.isoformat(), "title": "x",
-             "mode": "transit", "minutes": minutes, "provider": "apple", "to_place_id": place_id,
+             "mode": "transit", "minutes": minutes, "provider": "google", "to_place_id": place_id,
              "leave_at": leave_at.isoformat()},
             {"kind": "event", "start": arrive.isoformat(), "end": (arrive + timedelta(hours=1)).isoformat(),
              "title": "Cliente", "event_id": "ev1", "place_id": place_id},

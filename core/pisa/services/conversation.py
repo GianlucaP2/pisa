@@ -144,7 +144,7 @@ from pisa.domain.learning import sensitive_place
 from pisa.domain.lexicon import languages
 from pisa.domain.lexicon.advice import NOT_ADVICE
 from pisa.domain.owner import Owner
-from pisa.domain.places import as_place_ids
+from pisa.domain.places import as_place_ids, as_the_card
 from pisa.domain.sheet import SheetData
 from pisa.domain.speculation import follows
 from pisa.domain.tasks import LOW, in_small_hours, is_short_yes
@@ -154,15 +154,13 @@ from pisa.logging import get_logger
 from pisa.services import conversation_history, outcomes, presence, retention
 from pisa.services import decisions as decision_log
 from pisa.services.conversation_deps import ConversationDeps
-from pisa.services.phone_maps import PhoneMaps
-from pisa.services.phone_maps import using as phone_maps_turn
 from pisa.services.skills import SkillsService
 from pisa.services.stop import stopped_now
 from pisa.services.voice import Speaker
 from pisa.services.voice6 import outside_kinds as voice6_outside
 
 if TYPE_CHECKING:
-    pass
+    from pisa.ports.places import ProviderPlace
 
 NEW_CONVERSATION_AFTER = timedelta(minutes=30)
 # one holding phrase per wait: another utterance this soon after one, with no reply between,
@@ -582,7 +580,8 @@ async def _recent_turns(conn: AsyncConnection, conversation_id: uuid.UUID) -> li
         )
     ).fetchall()
     # the model reads the marked form, built now from their words and Pisa's `meant`; what
-    # grounds a change is their words with the step's corrections only
+    # grounds a change is their words with the step's corrections only. A Google value kept as the fact
+    # mark is the card's words.
     turns: list[Turn] = []
     for r in rows:
         if (
@@ -597,7 +596,7 @@ async def _recent_turns(conn: AsyncConnection, conversation_id: uuid.UUID) -> li
         turns.append(
             Turn(
                 r[0],
-                rules.as_read(r[1], r[5], r[6]),
+                as_the_card(rules.as_read(r[1], r[5], r[6])),
                 r[2],
                 r[3],
                 tuple(r[4] or ()),
@@ -860,22 +859,6 @@ class ConversationService:
         _log.info("understand_owner_fix", corrections=len(fixes))
 
     async def respond(
-        self,
-        device_id: uuid.UUID,
-        text: str,
-        lang: str,
-        emit: Emit,
-        *,
-        phone_maps: PhoneMaps | None = None,
-        **rest: Any,
-    ) -> str:
-        """Answer one final utterance (`_answer`). `phone_maps`: the phone's own maps for this turn (contract
-        2.3, a socket that granted `pisa.maps`): the places service asks them first while the turn runs
-        (`services.phone_maps.current`); None (a run over HTTP, no grant): never asked."""
-        with phone_maps_turn(phone_maps):
-            return await self._answer(device_id, text, lang, emit, **rest)
-
-    async def _answer(
         self,
         device_id: uuid.UUID,
         text: str,
@@ -3252,8 +3235,6 @@ class ConversationService:
                     )
                 ).fetchall()
                 keys = {r[0] for r in rows}
-                if await (await conn.execute("SELECT 1 FROM server_secrets WHERE name = 'maps'")).fetchone():
-                    keys.add("apple")
                 push = (
                     await (
                         await conn.execute(
@@ -3274,7 +3255,7 @@ class ConversationService:
         facts = abilities_rules.Facts(
             google="google" in on,
             tasks=self._tools.data is not None,
-            maps=bool(keys & {"apple", "google"}),
+            maps="google" in keys,
             details="google" in keys,
             web="tavily" in keys,
             directions=directions is not None,
@@ -4316,12 +4297,18 @@ class ConversationService:
         *,
         quoted: bool = False,
         outside: list[str] | None = None,
+        read: "dict[str, ProviderPlace] | None" = None,
     ) -> None:
         """An exchange answered without the agent (the briefing phrase), kept in history for what follows.
         `quoted`: Pisa's reply carries titles from its tools (the yes by code), kept as data.
         `outside`: the outside text it retells, which taints later
-        turns while it is in the history."""
+        turns while it is in the history. `read`: the places the reply's answer read (by pisa's place id):
+        a Google place's name becomes its mark and its values the fact mark (`keepable_text`, D-183)."""
         async with self._pool.connection() as conn:
+            if read:
+                named = {pid: place.name for pid, place in read.items()}
+                values = conversation_history.read_values(read.values())
+                reply = await conversation_history.keepable_text(conn, reply, named, values)
             conversation_id = await _conversation_for(conn, device_id, self._clock())
             await _add_message(conn, conversation_id, "user", text, lang, self._clock())
             await _add_message(

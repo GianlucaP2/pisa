@@ -280,3 +280,26 @@ def test_a_reconcile_whose_listing_is_exactly_300_threads_is_whole(db, secrets_k
     result = box.reconcile()
     assert result.error is None
     assert "m-held" not in stored(db)  # its thread is not in the whole listing: deleted, as before
+
+
+def test_listing_the_ids_beyond_the_store_fetches_no_thread_and_stores_nothing(
+    db, secrets_key, clock
+) -> None:  # type: ignore[no-untyped-def]
+    """The preview before the user's yes (GDPR Art. 5(1)(c), 7): the provider's list call alone names the
+    mail past the 7-day store; no thread is read and no row is written."""
+    box = Mailbox(db, secrets_key, clock)
+    box.fake.threads.clear()
+    day = 86400.0
+    box.fake.add_message("t-old1", message("m-old1", "t-old1", epoch=T0.timestamp() - 10 * day))
+    box.fake.add_message("t-old2", message("m-old2", "t-old2", epoch=T0.timestamp() - 12 * day))
+    box.fake.add_message("t-near", message("m-near", "t-near", epoch=T0.timestamp() - 2 * day))
+    box.fake.add_message("t-far", message("m-far", "t-far", epoch=T0.timestamp() - 20 * day))
+    before = db.execute("SELECT count(*) FROM email_messages").fetchone()
+
+    async def go() -> list[str]:
+        async with mcp_env(db, secrets_key, box.fake, clock) as (google, pool):
+            return await google_sync.list_window_ids(pool, google, 14)
+
+    assert sorted(run(go)) == ["t-old1", "t-old2"]  # past the store, inside 14 days
+    assert box.calls("get_thread") == 0 and box.calls("search_threads") >= 1
+    assert db.execute("SELECT count(*) FROM email_messages").fetchone() == before

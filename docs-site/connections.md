@@ -10,7 +10,7 @@ PISA app's Settings → Connections is one such client.
 |---|---|
 | AI models | each AI provider (Anthropic, OpenAI, Gemini…) and each model server of yours, with the feature slots whose model is on it |
 | Voice | the phone's own voice, the server's voices (OpenAI, ElevenLabs) and natural voice (Gemini Live, and xAI when it is on) |
-| Maps & places | your phone's own maps, Apple Maps, Google Maps, OpenStreetMap and OpenRouteService |
+| Maps & places | Google Maps, OpenStreetMap and OpenRouteService |
 | Web research | Tavily |
 | Accounts | your Google account (Gmail and Google Calendar) |
 | Notifications | on the phone itself, through a push relay, or direct to Apple's push service |
@@ -24,9 +24,8 @@ Store review mode the maps, web, Google account, push relay and server voices ([
   waiting for your OK), `error` (its last test failed, or Google's sync keeps failing) or `needs_reconnect`
   (Google no longer accepts Pisa's authorization: connect again).
 - **paid**: whether it costs money: a metered service with a price in Pisa's tables. The AI providers, the
-  server's voices, natural voice, Google Maps and Tavily do. Your phone's maps, Apple Maps (a daily quota, never
-  billed), OpenStreetMap, OpenRouteService's free plan, your own model server, your Google account and the
-  notification paths don't.
+  server's voices, natural voice, Google Maps and Tavily do. OpenStreetMap, OpenRouteService's free plan, your
+  own model server, your Google account and the notification paths don't.
 - **data_out**: what leaves your server and to whom, in one fixed sentence ("Web searches and page addresses,
   to Tavily"). It is the code's own wording, never your data. Two of them are worth reading before you rely
   on the free fallbacks ([OpenStreetMap](places-and-web.md#what-is-sent-where)):

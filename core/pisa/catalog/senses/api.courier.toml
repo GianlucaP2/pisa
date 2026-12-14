@@ -6,4 +6,6 @@ text   = { segments = "json.fields", free_text = ["/note"] }
 map = [
   { when = { "/status" = "delivered" }, event = "delivered", facets = [{ name = "place", pointer = "/place" }] },
   { when = { "/status" = "in_transit" }, event = "shipped", facets = [] },
-  { pointer = "/tracking_number", facet = "tracking_number", strength = "key" } ]
+  { pointer = "/tracking_number", facet = "tracking_number", strength = "key" },
+  { when = { "/status" = "ready_for_pickup" }, event = "at_pickup_point", facets = [{ name = "place", pointer = "/place" }] },
+  { when = { "/status" = "collected" }, event = "collected", facets = [] } ]

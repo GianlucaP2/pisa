@@ -24,11 +24,16 @@ from pydantic import (
 from pisa.domain import approvals, locale, sheet
 from pisa.domain.drawing import ASK_MAX, graphemes
 from pisa.domain.errors import PisaError, ProtocolErrorCode
+from pisa.domain.places import MapProvider
 from pisa.domain.sheet import RitualSheetData
 
 Uuid = Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F-]{36}$")]
 Lang = locale.Tag
 Priority = Literal["low", "normal", "urgent"]
+
+
+# a Google Maps link (`domain.places.google_maps_link`): the only url a directions frame carries
+GOOGLE_MAPS_URL = r"^https://www\.google\.com/maps/\S+$"
 
 
 def _absent(value: object) -> bool:
@@ -236,6 +241,8 @@ class ShownPlace(_Strict):
         default_factory=list
     )
     different: bool = False  # "something different": unlike the user's usual, labelled; ≤ 1 a card
+    # contract 2.12: where the place is from, so the app picks the map it may be shown on
+    provider: MapProvider | None = Field(default=None, exclude_if=_absent)
 
 
 class SourceLink(_Strict):
@@ -414,15 +421,27 @@ class Call(_Message):
 
 
 class Directions(_Message):
-    """Open directions to a place in the phone's maps app."""
+    """Open directions to a place in the phone's maps app: at `lat` and `lon`, or (contract 2.12, a Google
+    place) its Google Maps link `url` with no coordinates (Google's terms: its content never goes on a
+    non-Google map). Exactly one of the two."""
 
     type: Literal["directions"] = "directions"
     directions_id: Uuid
     name: Annotated[str, StringConstraints(min_length=1, max_length=120)]
-    lat: Annotated[float, Field(ge=-90, le=90)]
-    lon: Annotated[float, Field(ge=-180, le=180)]
+    lat: Annotated[float, Field(ge=-90, le=90)] | None = Field(default=None, exclude_if=_absent)
+    lon: Annotated[float, Field(ge=-180, le=180)] | None = Field(default=None, exclude_if=_absent)
+    url: Annotated[str, StringConstraints(max_length=1000, pattern=GOOGLE_MAPS_URL)] | None = Field(
+        default=None, exclude_if=_absent
+    )
     mode: Literal["walk", "transit", "drive", "bike"]
     place_id: Uuid | None = Field(default=None, exclude_if=_absent)
+
+    @model_validator(mode="after")
+    def _coordinates_or_link(self) -> "Directions":
+        coords = self.lat is not None and self.lon is not None
+        if coords == (self.url is not None) or (not coords and (self.lat, self.lon) != (None, None)):
+            raise ValueError("directions have lat and lon, or url, never both and never neither")
+        return self
 
 
 class ActionDone(_Message):
@@ -534,6 +553,7 @@ class CompareRow(_Strict):
     place_id: Uuid
     name: Annotated[str, StringConstraints(max_length=120)]
     cells: Annotated[list[CompareCell], Field(min_length=1, max_length=6)]
+    provider: MapProvider | None = Field(default=None, exclude_if=_absent)  # as ShownPlace's
 
 
 class CompareData(_Strict):

@@ -81,6 +81,8 @@ DEVICE_OP_CLASSES: dict[str, ActionClass] = {
     # store, is undone by erasing it, and is signed because only a device signature is the user's word
     # (design D8, D9; E1 ruled)
     "perception_on": "egress",
+    # contract 2.12: the one read of the past days is its own consent, a new flow of older mail to a model
+    "perception_backfill": "egress",
     "perception_off": "account",
     "perception_answer": "account",
     # contract 2.10: letting pisa apply a step on its own, from a key it can stand behind, is a standing yes

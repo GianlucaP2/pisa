@@ -143,7 +143,9 @@ class DiscoveryContract(_Discovery):
         "2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card "
         "kind, the signed undo, the key promotion setting, the perception export, the texts digest, the "
         "phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config "
-        "(the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals",
+        "(the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals. "
+        "2.12: the past-days read of perception and its preview, the open matters, a Google place's "
+        "directions as a Google Maps link; the phone-maps frames and feature removed",
     )
 
 
@@ -593,7 +595,7 @@ class GoogleTierState(BaseModel):
 class ConnectionEntry(BaseModel):
     id: str = Field(description="unique: `<category>.<provider>`, e.g. `ai.anthropic`, `maps.google`")
     kind: Literal[
-        "ai_provider", "model_server", "voice", "talker", "phone_maps", "place_provider", "web_provider",
+        "ai_provider", "model_server", "voice", "talker", "place_provider", "web_provider",
         "account", "phone_notify", "push_relay", "apns",
     ]  # fmt: skip
     category: Literal["ai", "voice", "maps", "web", "accounts", "notifications"]
@@ -1044,8 +1046,8 @@ class QuietSettings(BaseModel):
 
 
 class PlacesSettings(BaseModel):
-    routes: list[Literal["apple", "google"]] = Field(description="Travel times: order of preference")
-    search: list[Literal["apple", "google"]] = Field(description="Place search: order of preference")
+    routes: list[Literal["google"]] = Field(description="Travel times: order of preference")
+    search: list[Literal["google"]] = Field(description="Place search: order of preference")
     details: list[Literal["google"]] = Field(description="Place details (hours, phone, reviews); [] = off")
     web: list[Literal["tavily"]] = Field(description="Web research; [] = off")
     default_mode: Literal["drive", "transit", "walk", "bike"] = Field(
@@ -1820,7 +1822,7 @@ class PlaceTest(BaseModel):
 
 
 class PlaceProvider(BaseModel):
-    id: Literal["apple", "google", "tavily", "osm", "openrouteservice"]
+    id: Literal["google", "tavily", "osm", "openrouteservice"]
     name: str
     configured: bool
     key_last4: str | None
@@ -1833,8 +1835,9 @@ class PlaceProvidersResponse(BaseModel):
 
 
 class PlaceKey(BaseModel):
-    key: Annotated[str, Field(min_length=1, max_length=1000)]  # apple: the .p8 text
-    key_id: Annotated[str, Field(min_length=1, max_length=20)] | None = None  # apple only
+    model_config = ConfigDict(extra="forbid")
+
+    key: Annotated[str, Field(min_length=1, max_length=1000)]
 
 
 class PlaceTestResult(BaseModel):
@@ -1859,6 +1862,12 @@ class PlaceUsage(BaseModel):
     items: list[PlaceUsageItem]
 
 
+MAP_PROVIDER = (
+    "Contract 2.12: where the place is from, which decides the map it may be shown on: google (a Google id: "
+    "Google's map and link only), osm (OpenStreetMap's id), user (a place no provider found: the owner's own)"
+)
+
+
 class PlaceSummary(BaseModel):
     id: str
     name: str
@@ -1875,6 +1884,7 @@ class PlaceSummary(BaseModel):
         description="The credit its data's licence asks to be shown with it "
         '("© OpenStreetMap contributors"); null when none',
     )
+    provider: Literal["google", "osm", "user"] = Field(description=MAP_PROVIDER)
 
 
 class PlaceSearchResponse(BaseModel):
@@ -1935,7 +1945,7 @@ class PlaceRelated(BaseModel):
 
 
 class PlaceSources(BaseModel):
-    search: str | None
+    search: Literal["google", "osm", "user"] = Field(description=MAP_PROVIDER)
     details: str | None
     fetched_at: DateTime
     skipped: list[str] = Field(description="Providers skipped for this answer, and why")
@@ -1943,7 +1953,6 @@ class PlaceSources(BaseModel):
 
 class Place(BaseModel):
     id: str
-    apple_id: str | None = Field(description="Apple Maps place id, for MapKit's own place card")
     name: str
     category: str | None
     address: str | None
@@ -2740,7 +2749,6 @@ class PlaceDetails(BaseModel):
     description: PlaceDescription | None = None
     reviews: list[PlaceDetailsReview]
     menu: PlaceMenu | None
-    apple_place_id: str | None = Field(description="for MapKit's own place card (iOS 18+)")
     photos: list[PlacePhotoRef] = Field(description="GET …/photos/{index} for each one's URL")
 
 
@@ -3475,6 +3483,72 @@ class QuestionBudget(BaseModel):
     released_today: int = Field(ge=0)
 
 
+class PerceptionBackfill(BaseModel):
+    """Contract 2.12: how the one read of the past days stands, counts and a code only."""
+
+    state: Literal["running", "done", "stopped_at_cap", "stopped", "failed"] = Field(
+        description="`running` while pisa fetches and reads, `done` when every mail is read, "
+        "`stopped_at_cap` when the read's own cost cap ended it, `stopped` when reading was turned off "
+        "before it was through, `failed` when pisa could not fetch the mail (3 tries); turning reading off "
+        "and on starts a new opt-in"
+    )
+    read: int = Field(ge=0, description="the mails read so far")
+    total: int | None = Field(
+        ge=0, description="the mails it stated it would read; null until pisa has counted the window"
+    )
+
+
+class BackfillPreview(BaseModel):
+    """Contract 2.12: what the past-days read of N days would do, stated before the user signs it.
+    Counts only:
+    no mail text and no sender."""
+
+    mails: int = Field(ge=0, description="the mails that would reach the model")
+    cap_eur: str = Field(
+        pattern=r"^\d+(\.\d+)?$",
+        description="the read's own cost cap in euro, a decimal string (0.01 a mail)",
+    )
+
+
+class MatterWait(BaseModel):
+    """What an open matter waits for: codes and a day, no sentence."""
+
+    event: str = Field(description="the next step its open line awaits, as the matter's playbook names it")
+    by: Literal["you", "other"] = Field(description="who owes it: the user (`you`) or the other party")
+    due: date | None = Field(description="the day it is due, in the user's zone; null: no end to its window")
+
+
+class OpenMatter(BaseModel):
+    """Contract 2.12: one of the user's matters from their mail, structured fields only (no sentence, no mail
+    text)."""
+
+    matter_id: UUID
+    kind: str = Field(
+        description="the matter's kind: `purchase`, `refund`, `sale`, `appointment`, `matter`..."
+    )
+    party: str | None = Field(
+        description="the other party's name as the mail wrote it (the user's own data), at most 80 "
+        "characters on one line; null when no mail names one"
+    )
+    state: str = Field(description="the matter's state, as its playbook names it (`at_pickup_point`...)")
+    waits_for: MatterWait | None = Field(description="null when nothing is awaited, and for a closed matter")
+    closed_at: AwareDatetime | None = Field(description="when it closed; null while it is open")
+    mails: list[str] = Field(
+        description="the ids of the mails it rests on, newest first, at most 5 (the app opens them in its "
+        "mail view as `email:<id>`); never their text"
+    )
+
+
+class OpenMatters(BaseModel):
+    """Contract 2.12: what is still open from the user's mail, the read behind the chat's open list."""
+
+    items: list[OpenMatter] = Field(
+        description="the open matters first (the soonest due first), then those closed in the last "
+        "`closed_days` days (the latest first); only the user's own, never one only an unknown sender states"
+    )
+    closed_days: int = Field(ge=1, description="how long a closed matter stays listed, in days")
+
+
 class PerceptionState(BaseModel):
     """Whether pisa reads each new mail a second time, and what it needs to. Codes and counts only."""
 
@@ -3491,6 +3565,13 @@ class PerceptionState(BaseModel):
     ready: PerceptionReady
     paused: PerceptionPaused | None
     budget: QuestionBudget
+    backfill: PerceptionBackfill | None = Field(
+        default=None,
+        description="Contract 2.12: the one read of the past days of this opt-in (`POST "
+        "/v1/perception/backfill`), absent "
+        "until one was asked: pisa fetches the days past its 7-day store and reads them after the answer, so "
+        "this shows `running` first",
+    )
     erase: EraseJob | None = Field(
         default=None,
         description="Only the answer of `POST /v1/perception` with `delete`: the deletion of what pisa "
@@ -3504,7 +3585,9 @@ class PerceptionIn(BaseModel):
     `perception_off`, target `off`; with `delete`, op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow in
     their zone (everything up to now), which covers the turning off. Contract 2.10: `key_promotion`, op
     `perception_key_promotion`, target `on` for true or `off` for false (the value is in the signed text;
-    class `saved_approval`)."""
+    class `saved_approval`). The past days are their own act (contract 2.12, `BackfillIn`)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     enabled: bool | None = Field(
         default=None,
@@ -3530,6 +3613,23 @@ class PerceptionIn(BaseModel):
         if self.delete and self.enabled is not False:
             raise ValueError("delete goes with enabled false")
         return self
+
+
+class BackfillIn(BaseModel):
+    """Contract 2.12: read the mail of the past days too, once for each time reading is turned on. Signed
+    (`device` challenge): op `perception_backfill`, target `days:<n>` (the days are in the signed text; class
+    `egress`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: int = Field(
+        ge=1,
+        le=30,
+        strict=True,
+        description="the past days to read, 1 to 30. The read runs on its own cost cap (not the day's) and "
+        "stops at it; the same rules as new mail hold (pisa's own sent mail and a sender they said never "
+        "reach no model)",
+    )
 
 
 class QuestionSource(BaseModel):

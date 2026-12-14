@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from starlette.websockets import WebSocketDisconnect
 
 from pisa.api.perception import cards_on, perception_on
-from pisa.api.server import FEATURES, google_on, phone_maps_on, phone_notify_on, served
+from pisa.api.server import FEATURES, google_on, phone_notify_on, served
 from pisa.db.errors import UNREACHABLE, database_unreachable
 from pisa.degrade import degrades, fails_closed
 from pisa.domain import protocol_versions as versions
@@ -81,9 +81,6 @@ EXTENSIONS = {
     "pisa.approval": 1,
     "pisa.surface": 1,
     "pisa.app": 1,  # contract 2.2: the app's own screens (`pisa.app.open`, `pisa.app.changed`)
-    # contract 2.3: the phone's own maps (`pisa.maps.search`, `pisa.maps.eta`, `pisa.maps.result`); granted
-    # only while PISA_PHONE_MAPS_ENABLED (and never in review mode)
-    "pisa.maps": 1,
     # contract 2.3: the phone's own notifications (`pisa.notify.schedule`, `.cancel`, `.regions`, the app's
     # `pisa.notify.ack`); granted only while PISA_PHONE_NOTIFY_ENABLED (and never in review mode)
     "pisa.notify": 1,
@@ -144,10 +141,9 @@ class HelloFrame(_Frame):
     resume: _Resume | None = None
 
 
-def negotiate(hello: HelloFrame, *, phone_maps: bool = True, phone_notify: bool = True) -> Negotiated | str:
+def negotiate(hello: HelloFrame, *, phone_notify: bool = True) -> Negotiated | str:
     """The server's picks from the app's lists (CONTRACT-2 §4.2); a refusal's message when they share no
-    contract or AG-UI version. `phone_maps` off: `pisa.maps` is never granted; `phone_notify` off:
-    `pisa.notify` never is."""
+    contract or AG-UI version. `phone_notify` off: `pisa.notify` is never granted."""
     shared = [v for v in versions.CONTRACTS if v in hello.contract.versions]
     if not shared:
         return f"This server speaks contract {' or '.join(versions.CONTRACTS)}; update the app."
@@ -167,10 +163,7 @@ def negotiate(hello: HelloFrame, *, phone_maps: bool = True, phone_notify: bool 
     extensions = {
         k: min(v, EXTENSIONS[k])
         for k, v in hello.extensions.items()
-        if k in EXTENSIONS
-        and v >= 1
-        and (phone_maps or k != "pisa.maps")
-        and (phone_notify or k != "pisa.notify")
+        if k in EXTENSIONS and v >= 1 and (phone_notify or k != "pisa.notify")
     }
     # Pisa's voice back is `pisa.voice.audio`: without `pisa.voice` the app speaks the text itself
     formats = (
@@ -351,8 +344,8 @@ async def live_socket(ws: WebSocket) -> None:
             CLOSE_AUTH_FAILED,
         )
         return
-    maps_on, notify_on = phone_maps_on(runtime.settings), phone_notify_on(runtime.settings)
-    negotiated = negotiate(hello, phone_maps=maps_on, phone_notify=notify_on)
+    notify_on = phone_notify_on(runtime.settings)
+    negotiated = negotiate(hello, phone_notify=notify_on)
     if isinstance(negotiated, str):
         await _refuse(ws, "contract_unsupported", negotiated, CLOSE_PROTOCOL_ERROR)
         return
@@ -385,7 +378,6 @@ async def live_socket(ws: WebSocket) -> None:
     socket = SocketTransport(
         ws,
         served(
-            phone_maps=maps_on,
             phone_notify=notify_on,
             google=google_on(runtime.enabled),
             perception=perception_on(runtime.enabled),

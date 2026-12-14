@@ -4,8 +4,6 @@ Version 2026-10-21. Checked that day against:
 - Google: https://developers.google.com/maps/billing-and-pricing/pricing (global list, first paid tier). The
   page itself was not reachable from the build machine; the numbers come from search results quoting it. The
   operator re-checks them with the live run.
-- Apple: https://developer.apple.com/documentation/applemapsserverapi (free with the Developer Program, 25,000
-  service calls a day shared with MapKit JS: counted, never billed).
 - Tavily: https://docs.tavily.com/documentation/api-credits (1,000 free credits a month; pay as you go
   $0.008 a credit; a basic search is 1 credit, a basic extract 1 credit per 5 pages extracted).
 
@@ -15,9 +13,8 @@ The cost of a month is, per SKU: max(0, units - free) * usd_per_1000 / 1000, in 
 from dataclasses import dataclass
 from decimal import Decimal
 
-# prices as read on 2026-10-21; Apple Maps Server API allows 25,000 calls a day
+# prices as read on 2026-10-21
 GOOGLE_SOURCE = "https://developers.google.com/maps/billing-and-pricing/pricing"
-APPLE_SOURCE = "https://developer.apple.com/documentation/applemapsserverapi"
 TAVILY_SOURCE = "https://docs.tavily.com/documentation/api-credits"
 
 
@@ -32,12 +29,6 @@ class SkuPrice:
 
 
 _SKUS = (
-    # Apple Maps Server API: free (a daily quota, no bill).
-    SkuPrice("apple", "apple.token", "call", None, Decimal(0), APPLE_SOURCE),
-    SkuPrice("apple", "apple.etas", "call", None, Decimal(0), APPLE_SOURCE),
-    SkuPrice("apple", "apple.search", "call", None, Decimal(0), APPLE_SOURCE),
-    SkuPrice("apple", "apple.place", "call", None, Decimal(0), APPLE_SOURCE),
-    SkuPrice("apple", "apple.geocode", "call", None, Decimal(0), APPLE_SOURCE),
     # Google Places API (New): billed at the most expensive field asked for (the field mask).
     # Text Search Essentials (IDs only): unlimited and free.
     SkuPrice("google", "google.text_search_ids", "call", None, Decimal(0), GOOGLE_SOURCE),

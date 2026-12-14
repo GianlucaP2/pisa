@@ -8,7 +8,6 @@ import pytest
 
 from pisa.brain.conversation import UNSET_LINE, UNSET_TOOLS
 from pisa.brain.tool_catalog import HEADER
-from pisa.services.phone_maps import using as phone_maps_turn
 from pisa.services.place_providers import JOB_PHRASE
 from tests.conftest import pair, pair_v2, set_key
 from tests.support.fake_secrets import google_api_key
@@ -78,20 +77,3 @@ def test_no_registered_tool_has_its_capability_said_off(  # type: ignore[no-unty
     assert UNSET_TOOLS[phrase] <= tools, phrase
     for other, names in UNSET_TOOLS.items():  # the invariant, whatever is set: said off means no tool
         assert not (_says_off(prompt, other) and names & tools)
-
-
-def test_the_phones_maps_are_a_provider_for_search_and_travel_times(client) -> None:  # type: ignore[no-untyped-def]
-    """A turn on an app that granted `pisa.maps` can search and route with no key (`places.search` asks the
-    phone first): the line never says those two are off then; the web has no phone."""
-    providers = client.app.state.runtime.place_providers
-
-    async def unset(phone: bool) -> list[str]:
-        if not phone:
-            return await providers.unset()
-        with phone_maps_turn(object()):  # type: ignore[arg-type]
-            return await providers.unset()
-
-    without = client.portal.call(lambda: unset(False))
-    with_phone = client.portal.call(lambda: unset(True))
-    assert JOB_PHRASE["search"] in without and JOB_PHRASE["routes"] in without
-    assert with_phone == [JOB_PHRASE["web"]]

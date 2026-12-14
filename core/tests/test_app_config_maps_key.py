@@ -92,4 +92,4 @@ def test_the_fixtures_match_the_models(client, db) -> None:  # type: ignore[no-u
     sheet = schemas.PlaceDetails.model_validate_json((rest / "place_sheet_google.json").read_text())
     assert sheet.attribution == "Google Maps" and sheet.place_id and sheet.google_maps_uri
     results = schemas.PlaceSearchResponse.model_validate_json((rest / "place_search_google.json").read_text())
-    assert results.results[0].attribution == "Google Maps"
+    assert results.results[0].attribution == "Google Maps" and results.results[0].provider == "google"

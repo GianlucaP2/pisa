@@ -493,7 +493,9 @@ class ChallengeIn(BaseModel):
         "signing_policy_cancel: the pending change's id; "
         "perception_key_promotion: the new value of key promotion, `on` or `off` (2.10; class "
         "`saved_approval`); "
-        "perception_on: `on`; perception_off: `off`; perception_answer: `<id>:<reply>[:<choice>]` or "
+        "perception_on: `on`; perception_backfill: `days:<n>`, the past days to read, 1 to 30 (2.12; class "
+        "`egress`); "
+        "perception_off: `off`; perception_answer: `<id>:<reply>[:<choice>]` or "
         "`<id>:undo`)",
     )
     skill_id: str | None = None

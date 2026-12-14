@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from pisa.domain import google_tier, guide, locale, places, retention
+from pisa.domain import google_tier, locale, places, retention
 from pisa.domain import guardian as guardian_rules
 from pisa.domain import voice as voice_rules
 from pisa.domain.errors import PisaError
@@ -80,8 +80,8 @@ TRIGGERS = ("glasses_on", "app_open", "phrase", "time")
 SECTIONS = ("agenda", "tasks", "email", "weather")
 # which providers may serve each job, and whether the list may be empty (that job off).
 PLACE_JOBS: dict[str, tuple[tuple[str, ...], bool]] = {  # job: (allowed providers, may be empty)
-    "routes": (("apple", "google"), False),
-    "search": (("apple", "google"), False),
+    "routes": (("google",), False),
+    "search": (("google",), False),
     "details": (("google",), True),
     "web": (("tavily",), True),
 }
@@ -320,18 +320,7 @@ def parse_until(value: Any) -> datetime:
     return moment
 
 
-def _no_apple(patch: Any) -> None:
-    """A patch that puts Apple Maps in a places order is refused while it is stopped (0.1.18); a stored order
-    that has it is left alone (ignored where it is read)."""
-    sent = patch.get("places") if isinstance(patch, dict) else None
-    if places.APPLE_MAPS_STOPPED and isinstance(sent, dict):
-        for job in ("routes", "search"):
-            if isinstance(sent.get(job), list) and "apple" in sent[job]:
-                raise _invalid(guide.doctor_text("apple_stopped_setup", "en"))
-
-
 def apply_patch(current: dict[str, Any], patch: Any) -> dict[str, Any]:
-    _no_apple(patch)
     merged = merge(current, patch)
     _sync_modes(merged, patch)
     voice_rules.normalize(current, patch, merged)

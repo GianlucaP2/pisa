@@ -548,3 +548,11 @@ def test_a_row_s_open_at_asked_or_recognition_off_the_contract_is_left_out() -> 
     out = answers.place_row(1, row_in, {"open_now": True}, pick=True)
     assert out["open_at_asked"] == {"ok": True, "source": "map"} and "recognition" not in out
     SheetData.model_validate({"title": "x", "blocks": [{"type": "findings", "rows": [out]}]})
+
+
+def test_a_place_row_names_its_place_s_provider() -> None:
+    """Contract 2.12: a sheet's place row says where the place is from, as the places frame does."""
+    rows = [answers.place_row(n, {"name": f"Posto {n}", "place_id": f"p{n}"}, {"provider": token}, pick=False)
+            for n, token in ((1, "google"), (2, "osm"), (3, "user"))]  # fmt: skip
+    assert [r["provider"] for r in rows] == ["google", "osm", "user"]
+    SheetData.model_validate({"title": "x", "blocks": [{"type": "findings", "rows": rows}]})

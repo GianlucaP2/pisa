@@ -93,6 +93,7 @@ DeviceOp = Literal[
     "signing_policy",  # the signing policy changed (2.8), target the change (`minimum=device`)
     "signing_policy_cancel",  # the pending lowering cancelled (2.8), target its id
     "perception_on",  # reading their mail a second time turned on (2.9), target `on`
+    "perception_backfill",  # the one read of the past days (2.12), target `days:<n>`
     "perception_off",  # turned off (2.9), target `off`
     "perception_answer",  # an answer to a question (2.9), target `<id>:<reply>[:<choice>]` or `<id>:undo`
     "perception_key_promotion",  # pisa may apply a step on its own from a key (2.10), target `on` or `off`

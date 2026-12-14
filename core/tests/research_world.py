@@ -325,7 +325,6 @@ def ids(text: str) -> list[str]:
 class ResearchWorld(FakePlaces):
     def __init__(self) -> None:
         super().__init__()
-        self.apple_search = {"results": []}
         self.google_search = {"places": PLACES}
         self.web = list(WEB)
         self.pages = dict(PAGES)

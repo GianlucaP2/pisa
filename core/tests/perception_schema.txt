@@ -14,7 +14,9 @@ comment expectation.missed_at = when the overdue check found the row missed; kep
 comment expectation.opened_by = the event whose step entered the state the window counts from
 comment facet.tx = the transaction that wrote this version
 comment facet.value_shown = user data: purged by retention
+comment intake.backfill = a row of the past-days read: it runs on its own cap
 comment intake.source_ref = user data: erased with the mail it names
+comment live.backfill_days = the days the user signed for the one past-days read; null: none yet in this opt-in
 comment mention.as_read = the mention was found in a reading, never in source text
 comment mention.facet = the facet name whose value the span states: a code
 comment mention.route = how code found the mention: stated (a facet value whole) or author
@@ -256,6 +258,7 @@ table facet constraint facet_node_id_fkey FOREIGN KEY (node_id) REFERENCES perce
 table facet constraint facet_pkey PRIMARY KEY (id, ver)
 table facet constraint facet_strength_check CHECK ((strength = ANY (ARRAY['key'::text, 'soft'::text, 'structure'::text, 'name'::text, 'attribute'::text, 'appearance'::text])))
 table intake column attempts smallint not null default 0
+table intake column backfill boolean not null default false
 table intake column code text
 table intake column done_at timestamp with time zone
 table intake column enqueued_at timestamp with time zone not null
@@ -268,6 +271,11 @@ table intake column state text not null
 table intake constraint intake_observation_id_fkey FOREIGN KEY (observation_id) REFERENCES perception.observation(id) ON DELETE SET NULL
 table intake constraint intake_pkey PRIMARY KEY (sense, source_ref)
 table intake constraint intake_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'done'::text, 'skipped'::text, 'failed'::text])))
+table live column backfill_at timestamp with time zone
+table live column backfill_cap_eur numeric(12,6)
+table live column backfill_days smallint
+table live column backfill_mails integer
+table live column backfill_stopped text
 table live column enabled boolean not null default false
 table live column enqueued_thru timestamp with time zone
 table live column hour_checked timestamp with time zone
@@ -275,6 +283,10 @@ table live column one boolean not null default true
 table live column paused jsonb
 table live column started_at timestamp with time zone
 table live column stopped_at timestamp with time zone
+table live constraint live_backfill_cap_eur_check CHECK ((backfill_cap_eur >= (0)::numeric))
+table live constraint live_backfill_days_check CHECK (((backfill_days >= 1) AND (backfill_days <= 30)))
+table live constraint live_backfill_mails_check CHECK ((backfill_mails >= 0))
+table live constraint live_backfill_stopped_check CHECK ((backfill_stopped = ANY (ARRAY['cap'::text, 'fetch_failed'::text, 'stopped'::text])))
 table live constraint live_one_check CHECK (one)
 table live constraint live_pkey PRIMARY KEY (one)
 table matter_head column matter_id uuid not null

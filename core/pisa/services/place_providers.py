@@ -6,17 +6,13 @@ configured, can do the request (a transport mode, a filter) and is under the cap
 next. Every provider skipped, and why, is logged and returned to the caller, which names it in the answer's
 `sources`. The order (`order_for`), for a place search and a travel time:
 
-1. **the phone's own maps** (`phone`, contract 2.3's `pisa.maps`): only in a turn on an app that granted it
-   (`services.phone_maps.current`); no key. Its no or its silence (4 s) is never the answer's failure: the
-   next provider is asked;
-2. **the user's order** (settings `places`: Google Maps by default; Apple Maps is stopped (0.1.18: never used,
-   its code goes in 0.1.19); each with its
-   key: Google's from the operator's PISA_GOOGLE_MAPS_SERVER_KEY or from the app);
-3. **the free fallback**: OpenStreetMap for a search (`osm`, no key; PISA_OSM_ENABLED), OpenRouteService for a
+1. **the user's order** (settings `places`: Google Maps, with its key: the operator's
+   PISA_GOOGLE_MAPS_SERVER_KEY or the app's);
+2. **the free fallback**: OpenStreetMap for a search (`osm`, no key; PISA_OSM_ENABLED), OpenRouteService for a
    travel time (`openrouteservice`, the user's own key; no transit). A fallback that isn't set up is passed
    over silently; a provider of the user's order that isn't set up is named in the skipped list
    ("<provider>: not configured");
-4. none of them ready: `place_provider_not_configured` with the detail `provider_not_configured` (the answer
+3. none of them ready: `place_provider_not_configured` with the detail `provider_not_configured` (the answer
    says plainly that places aren't set up).
 
 **Cap**: every HTTP call is recorded in `place_calls` by SKU. Before a call that would cost money (beyond the
@@ -55,15 +51,12 @@ from psycopg import AsyncConnection
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from pisa.connectors.apple_maps import AppleMaps, MapsKey
 from pisa.connectors.google_maps import GoogleMaps
 from pisa.connectors.openrouteservice import ORS_URL, OpenRouteService
 from pisa.connectors.osm import OsmConfig, OsmPlaces
 from pisa.connectors.tavily import Tavily
 from pisa.db.settings import get_setting, set_setting
 from pisa.domain import connections as ack_rules
-from pisa.domain import guide
-from pisa.domain import places as place_rules
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
 from pisa.domain.place_prices import PRICES, extra_cost_usd, month_cost_usd
@@ -73,13 +66,10 @@ from pisa.infra.hard_limit import HardLimits
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
 from pisa.ports.places import PlaceProviderError, Usage
-from pisa.services import phone_maps
 from pisa.services.notifications import enqueue
-from pisa.services.push import apple_setting, check_p8, normalize_p8
 
 Job = Literal["routes", "search", "details", "web"]
-ProviderId = Literal["apple", "google", "tavily", "osm", "openrouteservice"]
-MAPS_SECRET = "maps"  # noqa: S105 (the row name in server_secrets, not a secret)
+ProviderId = Literal["google", "tavily", "osm", "openrouteservice"]
 CAP_NOTIFIED_KEY = "places_cap_notified_on"
 RESERVATION_STALE = timedelta(minutes=5)
 
@@ -90,13 +80,12 @@ class PlaceProvider:
 
     name: str
     jobs: tuple[Job, ...]
-    # Its adapter from (http, key, meter, **the service's options for it), for a provider whose key is an API
-    # key in `place_providers` (a keyless one gets "" for the key); None: its key is an Apple Maps signing key
-    # (the .p8 text and its key id) in `server_secrets`.
-    adapter: Callable[..., Any] | None = None
+    # Its adapter from (http, key, meter, **the service's options for it): its key is an API key in
+    # `place_providers` (a keyless one gets "" for the key).
+    adapter: Callable[..., Any]
     paid_test: bool = False  # its test call can spend a paid credit: the cap is checked first
     # the `places` column of its place ids
-    id_column: Literal["apple_id", "google_place_id", "osm_id"] | None = None
+    id_column: Literal["google_place_id", "osm_id"] | None = None
     # its content may be kept in `place_cache` for 24 hours; Google's never is (D-183): a place is read again
     # each time it is opened, and only its place_id and its coordinates (30 days) are kept
     cached: bool = True
@@ -105,13 +94,8 @@ class PlaceProvider:
         False  # never in the user's order: asked after it (`order_for`), passed over when not set up
     )
 
-    @property
-    def signing_key(self) -> bool:
-        return self.adapter is None
-
 
 PROVIDERS: dict[str, PlaceProvider] = {
-    "apple": PlaceProvider("Apple Maps", ("routes", "search"), id_column="apple_id"),
     "google": PlaceProvider(
         "Google Maps",
         ("routes", "search", "details"),
@@ -136,8 +120,6 @@ PROVIDERS: dict[str, PlaceProvider] = {
         fallback=True,
     ),
 }
-# the phone's own maps (contract 2.3): first for these jobs, in a turn on an app that granted `pisa.maps`
-PHONE_JOBS: tuple[Job, ...] = ("search", "routes")
 JOB_PHRASE = {
     "routes": "travel times",
     "search": "place search",
@@ -171,9 +153,7 @@ def _job_reason(errors: list[PlaceProviderError | PisaError], skipped: list[str]
         return "unreachable" if "unreachable" in err.message else "provider_error"
     if capped:
         return "cap_reached"
-    # the phone's no or silence isn't a setup: what is left decides
-    rest = [s for s in skipped if not s.startswith(f"{phone_maps.PROVIDER}:")]
-    if rest and all(s.endswith(": not configured") for s in rest):
+    if skipped and all(s.endswith(": not configured") for s in skipped):
         return "provider_not_configured"
     return "unsupported"
 
@@ -193,44 +173,6 @@ class Choice[T]:
     skipped: list[str] = field(default_factory=list)
 
 
-def apple_refusal() -> PisaError:
-    """Setup never turns Apple Maps on (`place_rules.APPLE_MAPS_STOPPED`: A1, 11 Dec)."""
-    return PisaError("validation_failed", guide.doctor_text("apple_stopped_setup", "en"), "Use google or osm")
-
-
-async def set_maps_key(conn: AsyncConnection, keys: KeyStore, key_id: str, pem: str) -> None:
-    """Store the Apple Maps .p8 (Fernet-encrypted) next to its key id (not secret). Refused while Apple Maps
-    is stopped (0.1.18): the Apple code goes in 0.1.19 (D-122)."""
-    if place_rules.APPLE_MAPS_STOPPED:
-        raise apple_refusal()
-    key_id = key_id.strip()
-    if not key_id.isalnum() or len(key_id) != 10:
-        raise PisaError(
-            "validation_failed", "An Apple Maps key id is 10 letters and digits, e.g. AB12CD34EF."
-        )
-    pem = normalize_p8(pem)
-    try:
-        check_p8(pem)
-    except PisaError:
-        raise PisaError(
-            "validation_failed",
-            "That is not an Apple Maps key: expected the text of the .p8 file (BEGIN PRIVATE KEY …).",
-            "Paste the whole .p8 text, including the BEGIN and END lines",
-        ) from None
-    await conn.execute(
-        "INSERT INTO server_secrets (name, ciphertext, meta, set_at) VALUES (%s, %s, %s, now()) "
-        "ON CONFLICT (name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, meta = EXCLUDED.meta, "
-        "set_at = now()",
-        (MAPS_SECRET, keys.seal(pem), Jsonb({"key_id": key_id})),
-    )
-    await conn.execute(
-        "INSERT INTO place_providers (provider, set_at) VALUES ('apple', now()) ON CONFLICT "
-        "(provider) DO UPDATE "
-        "SET set_at = now(), last_test_ok = NULL, last_test_at = NULL, last_test_message = NULL"
-    )
-    _log.info("maps_key_set", key_id=key_id)
-
-
 def _ack_needed(provider: str, cap_eur: float) -> PisaError:
     name = PROVIDERS[provider].name
     return PisaError(
@@ -246,7 +188,7 @@ def _unknown(provider: str) -> PisaError:
     return PisaError(
         "not_found",
         f"There is no place provider {provider[:40]!r}.",
-        "Use apple, google, tavily, osm or openrouteservice",
+        "Use google, tavily, osm or openrouteservice",
     )
 
 
@@ -257,7 +199,6 @@ class PlaceProviderService:
         keys: KeyStore,
         http: httpx.AsyncClient,
         *,
-        team_id: str | None,
         owner: Owner,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         hard_limits: HardLimits = hard_limit.DEFAULT,
@@ -279,7 +220,6 @@ class PlaceProviderService:
         self._google_server_key = google_server_key or None
         self._keys = keys
         self._http = http
-        self._team_id = team_id
         self._hard = hard_limits
         self._owner = owner
         self._clock = clock
@@ -577,13 +517,9 @@ class PlaceProviderService:
     async def adapter(self, provider: str, budget: str = "owner") -> Any:
         """The provider's adapter, or None when it is not configured. `budget` "night": a fresh one whose
         calls are metered on the night's budget, never cached beside theirs. None for every provider in
-        review mode (PISA_REVIEW_MODE). `phone`: this turn's phone (`phone_maps.current`), None outside a turn
-        on an app that granted `pisa.maps`; `osm`: None while OpenStreetMap is off."""
-        if self.disabled or (provider == "apple" and place_rules.APPLE_MAPS_STOPPED):
-            return None  # Apple's, whatever its key or the order says (A1, 11 Dec): never called
-        if provider == phone_maps.PROVIDER:
-            delegate = phone_maps.active()
-            return phone_maps.PhoneMapsAdapter(delegate, self._clock) if delegate is not None else None
+        review mode (PISA_REVIEW_MODE). `osm`: None while OpenStreetMap is off."""
+        if self.disabled:
+            return None
         info = PROVIDERS[provider]
         build = info.adapter
         if info.keyless:
@@ -594,29 +530,11 @@ class PlaceProviderService:
                 return cached[1]
             built = build(
                 self._http, "", self._meter_for(provider, budget), **self._options.get(provider, {})
-            )  # type: ignore[misc]
+            )
             if budget == "owner":
                 self._adapters[provider] = (None, built)
             return built
         async with self._pool.connection() as conn:
-            if build is None:  # the Apple Maps signing key
-                row = await (
-                    await conn.execute(
-                        "SELECT ciphertext, meta, set_at FROM server_secrets WHERE name = %s", (MAPS_SECRET,)
-                    )
-                ).fetchone()
-                if row is None:
-                    return None
-                cached = self._adapters.get(provider)
-                if cached is not None and cached[0] == row[2]:
-                    return cached[1]
-                team_id = apple_setting(
-                    self._team_id, "PISA_APNS_TEAM_ID", "Apple team id", "place_provider_not_configured"
-                )
-                key = MapsKey(str(row[1]["key_id"]), team_id, self._keys.unseal(bytes(row[0])))
-                built: Any = AppleMaps(self._http, key, self._meter_for("apple"))
-                self._adapters[provider] = (row[2], built)
-                return built
             row = await (
                 await conn.execute(
                     "SELECT ciphertext, set_at FROM place_providers WHERE provider = %s AND "
@@ -658,11 +576,10 @@ class PlaceProviderService:
     ) -> Choice[T]:
         """Run `do` on the first suitable provider for `job` (see the module docstring). `anywhere`: after the
         order, every other provider that is set up and can (`can`) is asked too, silently passed over
-        otherwise, Apple excepted: a geocoder (OpenStreetMap) answers though the user's places order is Google
-        only. A result `found`
-        rejects (a search with no results) goes on to the next provider; when none finds anything, the last
-        empty result is the answer. `only`: that provider alone (the model asked for it), if the order for the
-        job has it."""
+        otherwise: a geocoder (OpenStreetMap) answers though the user's places order is Google only. A result
+        `found` rejects (a search with no results) goes on to the next provider; when none finds anything, the
+        last empty result is the answer. `only`: that provider alone (the model asked for it), if the order
+        for the job has it."""
         async with self._pool.connection() as conn:
             settings = await self._owner.settings(conn)
         order = self.order_for(job, settings["places"][job])
@@ -675,10 +592,7 @@ class PlaceProviderService:
                     "Use one of those, or leave the provider out",
                 )
             order = [only]
-        # never Apple's (A1, 11 Dec): its Map Data is not stored, so no geocoder of its is asked either
-        extras = (
-            [p for p in PROVIDERS if p not in order and p != "apple"] if anywhere and only is None else []
-        )
+        extras = [p for p in PROVIDERS if p not in order] if anywhere and only is None else []
         order = [*order, *extras]
         cap, lang = settings["places"]["monthly_cap_eur"], settings["language"]
         if not order:
@@ -729,10 +643,6 @@ class PlaceProviderService:
             try:
                 value = await do(adapter)
             except PlaceProviderError as err:
-                if provider == phone_maps.PROVIDER:  # the phone's no or silence: the next one is asked
-                    skipped.append(f"{provider}: {err.message.rsplit(': ', 1)[-1]}")
-                    _log.info("place_provider_phone_passed", job=job)
-                    continue
                 skipped.append(f"{provider}: {err.message}")
                 causes.append(err.message)
                 errors.append(err)
@@ -794,37 +704,22 @@ class PlaceProviderService:
         )
 
     def order_for(self, job: Job, users: list[str]) -> list[str]:
-        """The providers asked for `job`, in order: the phone's maps (in a turn that has them, for a search or
-        a travel time), the user's order, then each free fallback for the job (OpenStreetMap for a search
-        while it is on, OpenRouteService for a travel time)."""
-        first = (
-            [phone_maps.PROVIDER]
-            if job in PHONE_JOBS and phone_maps.active() is not None and not self.disabled
-            else []
-        )
-        # a stored order that has Apple is ignored
-        users = [u for u in users if not (u == "apple" and place_rules.APPLE_MAPS_STOPPED)]
+        """The providers asked for `job`, in order: the user's order, then each free fallback for the job
+        (OpenStreetMap for a search while it is on, OpenRouteService for a travel time)."""
         fallbacks = [
             p for p, info in PROVIDERS.items() if info.fallback and job in info.jobs and p not in users
             and (not info.keyless or self._osm is not None)
         ]  # fmt: skip
-        return [*first, *users, *fallbacks]
+        return [*users, *fallbacks]
 
     # --- provider keys, status and usage --------------------------------------------------------------------
 
     async def unset(self) -> list[str]:
         """What no provider here can do yet, as said to the user ("place search", "travel times", "web
-        research"): no key set for any provider of that job, or review mode (none is ever called). Read live,
-        at the turn: a turn on an app that granted `pisa.maps` has the phone for a search and a travel time
-        (`order_for`), so those are never said to be unset there."""
+        research"): no key set for any provider of that job, or review mode (none is ever called)."""
         configured = set() if self.disabled else {s["id"] for s in await self.statuses() if s["configured"]}
-        phone = phone_maps.active() is not None and not self.disabled
         jobs = ("search", "routes", "web")
-        return [
-            JOB_PHRASE[j]
-            for j in jobs
-            if not (phone and j in PHONE_JOBS) and not any(j in PROVIDERS[p].jobs for p in configured)
-        ]
+        return [JOB_PHRASE[j] for j in jobs if not any(j in PROVIDERS[p].jobs for p in configured)]
 
     async def statuses(self) -> list[dict[str, Any]]:
         async with self._pool.connection() as conn:
@@ -837,16 +732,9 @@ class PlaceProviderService:
                     )
                 ).fetchall()
             }
-            maps = await (
-                await conn.execute("SELECT meta FROM server_secrets WHERE name = %s", (MAPS_SECRET,))
-            ).fetchone()
         out = []
         for provider, info in PROVIDERS.items():
             has_key, last4, ok, at, message = rows.get(provider, (False, None, None, None, None))
-            if info.signing_key:
-                has_key, last4 = maps is not None, str(maps[0]["key_id"])[-4:] if maps else None
-                if place_rules.APPLE_MAPS_STOPPED:
-                    has_key, last4 = False, None  # a stored key is ignored
             if info.keyless:  # no key: ready while the operator has it on
                 has_key, last4 = self._osm is not None and not self.disabled, None
             if provider == "google" and self._google_server_key and not self.disabled:
@@ -863,7 +751,7 @@ class PlaceProviderService:
             )
         return out
 
-    async def set_key(self, provider: str, key: str, key_id: str | None = None) -> None:
+    async def set_key(self, provider: str, key: str) -> None:
         if provider not in PROVIDERS:
             raise _unknown(provider)
         if self.disabled:
@@ -879,19 +767,6 @@ class PlaceProviderService:
                 "switched it off.",
                 "Nothing to set up here",
             )
-        if PROVIDERS[provider].signing_key:
-            if place_rules.APPLE_MAPS_STOPPED:
-                raise apple_refusal()
-            # The user pastes the .p8 text and its key id in the app (note; also `pisa secrets set-maps`).
-            if not key_id:
-                raise PisaError(
-                    "validation_failed",
-                    "The Apple Maps key needs its key id too (10 letters and digits, e.g. FGHIJ67890).",
-                    "Fill in the key id next to the .p8 text",
-                )
-            async with self._pool.connection() as conn:
-                await set_maps_key(conn, self._keys, key_id, key)
-            return
         key = key.strip()
         if len(key) < 8 or any(c.isspace() for c in key):
             raise PisaError(
@@ -923,8 +798,6 @@ class PlaceProviderService:
                 "Nothing to delete here",
             )
         async with self._pool.connection() as conn:
-            if PROVIDERS[provider].signing_key:
-                await conn.execute("DELETE FROM server_secrets WHERE name = %s", (MAPS_SECRET,))
             await conn.execute("DELETE FROM place_providers WHERE provider = %s", (provider,))
         self._adapters.pop(provider, None)
         _log.info("place_key_deleted", provider=provider)
@@ -933,8 +806,6 @@ class PlaceProviderService:
         """One real call of the provider's cheapest kind; the result is stored as last_test."""
         if provider not in PROVIDERS:
             raise _unknown(provider)
-        if provider == "apple" and place_rules.APPLE_MAPS_STOPPED:
-            raise apple_refusal()
         adapter = await self.adapter(provider)
         if adapter is None and PROVIDERS[provider].keyless:
             raise PisaError(
@@ -948,7 +819,7 @@ class PlaceProviderService:
                 f"{PROVIDERS[provider].name} has no key yet, so there is nothing to test.",
                 f"Add the {PROVIDERS[provider].name} key in Settings → Places & search",
             )
-        if PROVIDERS[provider].paid_test:  # Tavily's (Google's and Apple's are free)
+        if PROVIDERS[provider].paid_test:  # Tavily's (Google's is free)
             async with self._pool.connection() as conn:
                 cap = float((await self._owner.settings(conn))["places"]["monthly_cap_eur"])
             if await self._over_cap(adapter.usage_for_search(), cap):

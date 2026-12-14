@@ -12,8 +12,6 @@ from typing import Any, Protocol
 from pisa.domain.places import Mode, Period
 
 Coord = tuple[float, float]  # (lat, lon)
-# a provider id Pisa made for an address with no id of its own (not a provider's id)
-GEOCODE_ID_PREFIX = "geo:"
 
 
 class PlaceProviderError(Exception):
@@ -124,10 +122,12 @@ class PlaceResults(list[dict[str, Any]]):
     """A place search's results (one dict a place), and what the search couldn't do as asked: said to the
     model, never an error. `not_applied`: the filters the provider couldn't apply ("open_now", "rich",
     "radius_m"); `closed_left_out`: places left out because their own listed hours say they are closed now
-    (open now asked of a map that can't filter by it)."""
+    (open now asked of a map that can't filter by it); `provider`: the map that answered (each row's own
+    `provider` says where that place is from)."""
 
     not_applied: tuple[str, ...] = ()
     closed_left_out: int = 0
+    provider: str | None = None
 
 
 @dataclass(frozen=True)

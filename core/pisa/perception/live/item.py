@@ -45,6 +45,7 @@ class Prepared:
     input_sha: str  # sha256(observation id || sha256(canonical cards) || sha256(Rendered.prefix))
     context: Any = None  # the data block's `Context`, what the plan is validated against
     lang: str = ""  # the user's language, for the plan's dates
+    backfill: bool = False  # an item of the past-days read: its call is booked on that read's own cap
 
 
 @dataclass(frozen=True)

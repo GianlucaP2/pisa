@@ -9,8 +9,8 @@ to whom (`DATA_OUT`: a fixed phrase of code, never the user's data), its docs pa
 may offer (each one an existing endpoint, `ACTIONS`).
 
 **Paid** (`paid`): a metered service with a price in Pisa's tables: the AI providers' and voices' (the model
-catalog's prices, `domain.voice`'s), Google Maps' and Tavily's (`domain.place_prices`). The phone's maps,
-Apple Maps (a daily quota, never billed), OpenStreetMap, OpenRouteService's free plan, the user's own model
+catalog's prices, `domain.voice`'s), Google Maps' and Tavily's (`domain.place_prices`).
+OpenStreetMap, OpenRouteService's free plan, the user's own model
 server, the Google account and the notification paths are not.
 
 **The paid OK** (`paid_ack`): a maps or web provider that bills beyond a free allowance (`ACKED`: every
@@ -72,8 +72,6 @@ DATA_OUT: dict[str, str] = {
     "voice.elevenlabs": "The text of Pisa's replies, to ElevenLabs",
     "voice.gemini": "Your voice and the conversation's context, to Google (Gemini Live)",
     "voice.xai": "Your voice and the conversation's context, to xAI",
-    "maps.phone": "Nothing from the server: the phone asks its own maps",
-    "maps.apple": "Place searches and trip ends, to Apple Maps",
     "maps.google": "Place searches, place ids and trip ends, to Google Maps",
     # on by default (PISA_OSM_ENABLED): the public services, unless the server points the URLs at its own
     "maps.osm": (
@@ -143,18 +141,6 @@ SETUP: dict[str, dict[str, tuple[str, ...]]] = {
             "Copia la chiave e incollala in Pisa, poi scegli un modello per ogni funzione.",
         ),
     },
-    "maps.apple": {
-        "en": (
-            "Join the Apple Developer Program and make a Maps private key (a .p8 file) with its key id.",
-            "Set your Apple team id in PISA_APNS_TEAM_ID.",
-            "Store the key in Pisa: pisa secrets set-maps --key-id <the key id> < AuthKey_XXXXXXXXXX.p8",
-        ),
-        "it": (
-            "Iscriviti all'Apple Developer Program e crea una chiave privata Maps (un file .p8) con il suo id.",
-            "Imposta il tuo team id Apple in PISA_APNS_TEAM_ID.",
-            "Salva la chiave in Pisa: pisa secrets set-maps --key-id <l'id della chiave> < AuthKey_XXXXXXXXXX.p8",
-        ),
-    },
     "maps.google": {
         "en": (
             "In Google Cloud, turn on billing and enable the Places API (New) and the Routes API.",
@@ -199,10 +185,6 @@ FREE_TIER: dict[str, dict[str, str]] = {
     "ai.google": {
         "en": "A free tier with limited models and rate limits; on it Google may use your content to improve its products.",
         "it": "Un piano gratuito con modelli e limiti di richieste ridotti; con quello Google può usare i tuoi contenuti per migliorare i suoi prodotti.",
-    },
-    "maps.apple": {
-        "en": "Free with the Apple Developer Program: 25,000 calls a day, never billed.",
-        "it": "Gratis con l'Apple Developer Program: 25.000 chiamate al giorno, mai a pagamento.",
     },
     "maps.google": {
         "en": "A free monthly allowance for each kind of call, paid per call above it.",

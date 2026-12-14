@@ -325,7 +325,7 @@ def test_no_maps_web_or_google_call_and_no_ai_change_from_the_app(
         http = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
         try:
             owner = runtime.owner
-            providers = PlaceProviderService(pool, keys(secrets_key), http, team_id=None, owner=owner,
+            providers = PlaceProviderService(pool, keys(secrets_key), http, owner=owner,
                                              disabled=True)  # fmt: skip
             assert await providers.adapter("tavily") is None and await providers.adapter("google") is None
             with pytest.raises(PisaError) as set_up:
@@ -632,7 +632,10 @@ KNOWN_OUTBOUND = frozenset({
 # outside text Pisa already holds (mail synced before, read from its own database): no call outward now
 # outside text already on the server: no call leaves it (Memoria's `find_note`: their own notes, read back as
 # outside text since a note may hold anything; `app_help`: the app's own screen map, contract 2.2)
-STORED_OUTSIDE_TEXT = frozenset({"get_trips", "list_bills", "while_i_was_away", "find_note", "app_help"})
+# (`open_matters`: the matters the second reading already worked out from their mail, read from its own store)
+STORED_OUTSIDE_TEXT = frozenset(
+    {"get_trips", "list_bills", "while_i_was_away", "find_note", "app_help", "open_matters"}
+)
 # the tool families whose every tool reaches outside (`ToolFamilies` fields): Learn's papers, the handoffs and
 # the merchants' carts, the public feeds
 OUTBOUND_FAMILIES = frozenset({"learn", "handoffs", "world", "public"})

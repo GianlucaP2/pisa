@@ -24,5 +24,7 @@ entities = [
 events = [
   { fields = { "/status" = "delivered" }, event = "delivered", relation = "advances", evidence = "/status" },
   { fields = { "/status" = "in_transit" }, event = "shipped", relation = "advances", evidence = "/status" },
+  { fields = { "/status" = "ready_for_pickup" }, event = "at_pickup_point", relation = "advances", evidence = "/status" },
+  { fields = { "/status" = "collected" }, event = "collected", relation = "advances", evidence = "/status" },
   { fields = { "/status" = "refused" }, event = "delivery_refused", relation = "advances", evidence = "/status" } ]
 joins = [ { kind = "sale", party = "key" }, { kind = "purchase", party = "any" } ]

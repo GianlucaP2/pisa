@@ -80,7 +80,7 @@ async def set_key(
     await runtime.autopilot.keys.guard(
         "place_key", target, signed.nonce, signed.signature, signed.key_id, device_id=signed.device_id
     )
-    await runtime.place_providers.set_key(provider_id, body.key, body.key_id)
+    await runtime.place_providers.set_key(provider_id, body.key)
     return Response(status_code=204)
 
 
@@ -140,7 +140,7 @@ async def place(
 @router.get("/{place_id}/details", response_model=schemas.PlaceDetails)
 async def details(place_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
     """The detail sheet: hours, phone, website, what the reviews say (Google's summary, else Pisa's
-    with its sources), up to 5 review excerpts, the menu as Pisa read it, Apple's place id, the photos'
+    with its sources), up to 5 review excerpts, the menu as Pisa read it, the photos'
     attributions."""
     return await runtime.places.detail_sheet(PlacesService.parse_id(place_id))
 

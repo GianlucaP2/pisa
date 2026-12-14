@@ -225,8 +225,9 @@ def test_the_open_sweep_is_bounded_by_the_window_and_what_is_awaited(
     one = chat("t-1", "Booked a haircut for Saturday.", "2026-11-09T19:00:00Z")
     matter = run(conn, blobs, one, opener_without_key(one)).made["n1"]
     widest = max(cand.windows(TYPES, "mail").values())
-    # six days on: past the purchase's own mail window (five days), within the widest (ten): swept
-    inside = ranked(conn, mail("news@other.example", "A note.", "m1", "Sun, 15 Nov 2026 19:00:00 +0000"))
+    # eight days on: past the purchase's own mail window (seven days: a parcel waits that long at a pickup
+    # point, D-188), within the widest (ten): swept
+    inside = ranked(conn, mail("news@other.example", "A note.", "m1", "Tue, 17 Nov 2026 19:00:00 +0000"))
     assert widest.days == 10 and [m.node for m in inside.matters] == [matter]
     assert levels(inside, matter)["window"] == "no" and inside.matters[0].routes == ()
     # eleven days on: no route, no item near, nothing awaited: no candidate

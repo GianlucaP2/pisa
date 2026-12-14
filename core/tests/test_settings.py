@@ -197,15 +197,15 @@ def test_patch(client, auth) -> None:  # type: ignore[no-untyped-def]
         ({"planner": {"leave_lead_min": 31}}, "planner.leave_lead_min must be a whole number from 0 to 30."),
         (
             {"places": {"routes": []}},
-            "places.routes must be a non-empty list of apple and google, each at most once.",
+            "places.routes must be a non-empty list of google, each at most once.",
         ),
         (
             {"places": {"search": ["google", "google"]}},
-            "places.search must be a non-empty list of apple and google, each at most once.",
+            "places.search must be a non-empty list of google, each at most once.",
         ),
         (
             {"places": {"routes": ["tomtom"]}},
-            "places.routes must be a non-empty list of apple and google, each at most once.",
+            "places.routes must be a non-empty list of google, each at most once.",
         ),
         ({"places": {"details": ["apple"]}}, "places.details must be a list of google, each at most once."),
         ({"places": {"web": ["google"]}}, "places.web must be a list of tavily, each at most once."),

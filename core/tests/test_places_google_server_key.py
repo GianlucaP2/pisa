@@ -29,7 +29,7 @@ async def service(db: Any, secrets_key: str, fake: FakePlaces, server_key: str |
     pool = await open_pool(dsn(db), max_size=3)
     http = httpx.AsyncClient(transport=httpx.MockTransport(fake))
     providers = PlaceProviderService(
-        pool, KeyStore(SecretStr(secrets_key)), http, team_id=None, owner=owner_at("Europe/Rome"),
+        pool, KeyStore(SecretStr(secrets_key)), http, owner=owner_at("Europe/Rome"),
         clock=lambda: NOW, google_server_key=server_key,
     )  # fmt: skip
     return pool, http, providers

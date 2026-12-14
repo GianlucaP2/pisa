@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 from pisa.brain.models.providers import PROVIDERS_BY_ID
 from pisa.domain import connections as rules
 from pisa.domain import experimental
-from pisa.domain import places as place_rules
 from pisa.services import phone_notify
 from pisa.services.google import is_off
 from pisa.services.place_providers import PROVIDERS as PLACE_PROVIDERS
@@ -144,19 +143,11 @@ def _voice(runtime: "Runtime", providers: dict[str, dict[str, Any]]) -> list[Ent
 
 
 async def _places(runtime: "Runtime") -> tuple[list[Entry], list[Entry]]:
-    """Maps & places, then web research: the phone's maps and every place provider, with the paid OK."""
+    """Maps & places, then web research: every place provider, with the paid OK."""
     service = runtime.place_providers
     statuses = {s["id"]: s for s in await service.statuses()}
     acks = await service.acks()
     maps: list[Entry] = []
-    # the server no longer asks the phone's maps (A1, 11 Dec: Apple Map Data never reaches the server)
-    phone_on = (
-        runtime.settings.phone_maps_enabled and not service.disabled and not place_rules.APPLE_MAPS_STOPPED
-    )
-    maps.append(
-        _entry("maps.phone", "phone_maps", "maps", "iPhone Maps", "on" if phone_on else "off",
-               provider="phone", data_out=rules.data_out("maps.phone"))
-    )  # fmt: skip
     web: list[Entry] = []
     for provider, info in PLACE_PROVIDERS.items():
         status = statuses[provider]

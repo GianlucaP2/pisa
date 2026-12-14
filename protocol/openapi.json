@@ -1424,6 +1424,47 @@
         "title": "AutonomySet",
         "type": "object"
       },
+      "BackfillIn": {
+        "additionalProperties": false,
+        "description": "Contract 2.12: read the mail of the past days too, once for each time reading is turned on. Signed\n(`device` challenge): op `perception_backfill`, target `days:<n>` (the days are in the signed text; class\n`egress`).",
+        "properties": {
+          "days": {
+            "description": "the past days to read, 1 to 30. The read runs on its own cost cap (not the day's) and stops at it; the same rules as new mail hold (pisa's own sent mail and a sender they said never reach no model)",
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "BackfillIn",
+        "type": "object"
+      },
+      "BackfillPreview": {
+        "description": "Contract 2.12: what the past-days read of N days would do, stated before the user signs it.\nCounts only:\nno mail text and no sender.",
+        "properties": {
+          "cap_eur": {
+            "description": "the read's own cost cap in euro, a decimal string (0.01 a mail)",
+            "pattern": "^\\d+(\\.\\d+)?$",
+            "title": "Cap Eur",
+            "type": "string"
+          },
+          "mails": {
+            "description": "the mails that would reach the model",
+            "minimum": 0.0,
+            "title": "Mails",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mails",
+          "cap_eur"
+        ],
+        "title": "BackfillPreview",
+        "type": "object"
+      },
       "Bill": {
         "properties": {
           "amount": {
@@ -2348,6 +2389,7 @@
                   "signing_policy",
                   "signing_policy_cancel",
                   "perception_on",
+                  "perception_backfill",
                   "perception_off",
                   "perception_answer",
                   "perception_key_promotion"
@@ -2396,7 +2438,7 @@
                 "type": "null"
               }
             ],
-            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, `free_eea_own_use` or `paid`; voice_budget_guard: the new value, `on` or `off`; ai_caps_raise: `<daily>:<monthly>`, the new caps in euros with two decimals (e.g. `1.50:20.00`); google_saved_approval: `<product>:<prompt id>`, `gmail` or `calendar` and the id GET /v1/connectors/google/prompts gives; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`; signing_policy: the change, sorted `name=kind` pairs joined by `,` (e.g. `minimum=device` or `minimum=presence,send=biometric`); signing_policy_cancel: the pending change's id; perception_key_promotion: the new value of key promotion, `on` or `off` (2.10; class `saved_approval`); perception_on: `on`; perception_off: `off`; perception_answer: `<id>:<reply>[:<choice>]` or `<id>:undo`)",
+            "description": "device: what it acts on (revoke_device: the device id; provider_key: `<provider_id>:<SHA-256 hex of the key>`; google_connect: the SHA-256 hex of the redirect_uri GET /v1/connectors/google gives; google_disconnect: `google`; place_key: `<provider_id>:<SHA-256 hex of the key>`; google_credentials: the SHA-256 hex of `<web_client_id>\\n<web_client_secret>`; messages_retention: the shorter value, `1y` or `90d`; erase: `<family>:<YYYY-MM-DD>`; connector: `<id>:<SHA-256 hex of the PATCH body as sent>`; connector_credential: `<id>:<SHA-256 hex of the PUT body as sent>` or `<id>:delete`; connector_consent: `<id>:start` or `<id>:<SHA-256 hex of the bank's code>`; model_server: `<server id>:<SHA-256 hex of the POST or PATCH body as sent>`; google_ai_tier: the new tier, `free_eea_own_use` or `paid`; voice_budget_guard: the new value, `on` or `off`; ai_caps_raise: `<daily>:<monthly>`, the new caps in euros with two decimals (e.g. `1.50:20.00`); google_saved_approval: `<product>:<prompt id>`, `gmail` or `calendar` and the id GET /v1/connectors/google/prompts gives; ai_slot: `<slot id>:<SHA-256 hex of the PUT body as sent>`; signing_policy: the change, sorted `name=kind` pairs joined by `,` (e.g. `minimum=device` or `minimum=presence,send=biometric`); signing_policy_cancel: the pending change's id; perception_key_promotion: the new value of key promotion, `on` or `off` (2.10; class `saved_approval`); perception_on: `on`; perception_backfill: `days:<n>`, the past days to read, 1 to 30 (2.12; class `egress`); perception_off: `off`; perception_answer: `<id>:<reply>[:<choice>]` or `<id>:undo`)",
             "title": "Target"
           },
           "type": {
@@ -3146,7 +3188,6 @@
               "model_server",
               "voice",
               "talker",
-              "phone_maps",
               "place_provider",
               "web_provider",
               "account",
@@ -4625,7 +4666,7 @@
         "additionalProperties": false,
         "properties": {
           "versions": {
-            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config (the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals",
+            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config (the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals. 2.12: the past-days read of perception and its preview, the open matters, a Google place's directions as a Google Maps link; the phone-maps frames and feature removed",
             "items": {
               "type": "string"
             },
@@ -10211,6 +10252,45 @@
         "title": "MapsConfig",
         "type": "object"
       },
+      "MatterWait": {
+        "description": "What an open matter waits for: codes and a day, no sentence.",
+        "properties": {
+          "by": {
+            "description": "who owes it: the user (`you`) or the other party",
+            "enum": [
+              "you",
+              "other"
+            ],
+            "title": "By",
+            "type": "string"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the day it is due, in the user's zone; null: no end to its window",
+            "title": "Due"
+          },
+          "event": {
+            "description": "the next step its open line awaits, as the matter's playbook names it",
+            "title": "Event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event",
+          "by",
+          "due"
+        ],
+        "title": "MatterWait",
+        "type": "object"
+      },
       "MaybeLate": {
         "description": "The quiet lines of the day page: an expected step pisa hasn't seen. No push, no badge, never spoken.",
         "properties": {
@@ -11600,6 +11680,106 @@
         "title": "OfferTranscript",
         "type": "object"
       },
+      "OpenMatter": {
+        "description": "Contract 2.12: one of the user's matters from their mail, structured fields only (no sentence, no mail\ntext).",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when it closed; null while it is open",
+            "title": "Closed At"
+          },
+          "kind": {
+            "description": "the matter's kind: `purchase`, `refund`, `sale`, `appointment`, `matter`...",
+            "title": "Kind",
+            "type": "string"
+          },
+          "mails": {
+            "description": "the ids of the mails it rests on, newest first, at most 5 (the app opens them in its mail view as `email:<id>`); never their text",
+            "items": {
+              "type": "string"
+            },
+            "title": "Mails",
+            "type": "array"
+          },
+          "matter_id": {
+            "format": "uuid",
+            "title": "Matter Id",
+            "type": "string"
+          },
+          "party": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the other party's name as the mail wrote it (the user's own data), at most 80 characters on one line; null when no mail names one",
+            "title": "Party"
+          },
+          "state": {
+            "description": "the matter's state, as its playbook names it (`at_pickup_point`...)",
+            "title": "State",
+            "type": "string"
+          },
+          "waits_for": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatterWait"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when nothing is awaited, and for a closed matter"
+          }
+        },
+        "required": [
+          "matter_id",
+          "kind",
+          "party",
+          "state",
+          "waits_for",
+          "closed_at",
+          "mails"
+        ],
+        "title": "OpenMatter",
+        "type": "object"
+      },
+      "OpenMatters": {
+        "description": "Contract 2.12: what is still open from the user's mail, the read behind the chat's open list.",
+        "properties": {
+          "closed_days": {
+            "description": "how long a closed matter stays listed, in days",
+            "minimum": 1.0,
+            "title": "Closed Days",
+            "type": "integer"
+          },
+          "items": {
+            "description": "the open matters first (the soonest due first), then those closed in the last `closed_days` days (the latest first); only the user's own, never one only an unknown sender states",
+            "items": {
+              "$ref": "#/components/schemas/OpenMatter"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "closed_days"
+        ],
+        "title": "OpenMatters",
+        "type": "object"
+      },
       "OpeningPeriod": {
         "properties": {
           "close": {
@@ -12231,6 +12411,49 @@
         "title": "People",
         "type": "object"
       },
+      "PerceptionBackfill": {
+        "description": "Contract 2.12: how the one read of the past days stands, counts and a code only.",
+        "properties": {
+          "read": {
+            "description": "the mails read so far",
+            "minimum": 0.0,
+            "title": "Read",
+            "type": "integer"
+          },
+          "state": {
+            "description": "`running` while pisa fetches and reads, `done` when every mail is read, `stopped_at_cap` when the read's own cost cap ended it, `stopped` when reading was turned off before it was through, `failed` when pisa could not fetch the mail (3 tries); turning reading off and on starts a new opt-in",
+            "enum": [
+              "running",
+              "done",
+              "stopped_at_cap",
+              "stopped",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the mails it stated it would read; null until pisa has counted the window",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "state",
+          "read",
+          "total"
+        ],
+        "title": "PerceptionBackfill",
+        "type": "object"
+      },
       "PerceptionExport": {
         "description": "What the second reading worked out, as data they can keep (contract 2.10): `GET /v1/data/export?\nfamily=perception`. The graph's matters with their steps, who plays what, and the entities with their\nfacets. No mail text, no attachment, no snippet, no quote and no model output: ids, kinds, states, dates\nand facet values.",
         "properties": {
@@ -12270,7 +12493,8 @@
         "type": "object"
       },
       "PerceptionIn": {
-        "description": "Change one setting of the second reading, by one signature. Either `enabled` or `key_promotion`, never\nboth (400 `validation_failed`). Signed (`device` challenge): `perception_on`, target `on`;\n`perception_off`, target `off`; with `delete`, op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow in\ntheir zone (everything up to now), which covers the turning off. Contract 2.10: `key_promotion`, op\n`perception_key_promotion`, target `on` for true or `off` for false (the value is in the signed text;\nclass `saved_approval`).",
+        "additionalProperties": false,
+        "description": "Change one setting of the second reading, by one signature. Either `enabled` or `key_promotion`, never\nboth (400 `validation_failed`). Signed (`device` challenge): `perception_on`, target `on`;\n`perception_off`, target `off`; with `delete`, op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow in\ntheir zone (everything up to now), which covers the turning off. Contract 2.10: `key_promotion`, op\n`perception_key_promotion`, target `on` for true or `off` for false (the value is in the signed text;\nclass `saved_approval`). The past days are their own act (contract 2.12, `BackfillIn`).",
         "properties": {
           "delete": {
             "default": false,
@@ -12355,6 +12579,17 @@
       "PerceptionState": {
         "description": "Whether pisa reads each new mail a second time, and what it needs to. Codes and counts only.",
         "properties": {
+          "backfill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PerceptionBackfill"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contract 2.12: the one read of the past days of this opt-in (`POST /v1/perception/backfill`), absent until one was asked: pisa fetches the days past its 7-day store and reads them after the answer, so this shows `running` first"
+          },
           "budget": {
             "$ref": "#/components/schemas/QuestionBudget"
           },
@@ -13012,18 +13247,6 @@
             ],
             "title": "Address"
           },
-          "apple_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Apple Maps place id, for MapKit's own place card",
-            "title": "Apple Id"
-          },
           "attributes": {
             "additionalProperties": {
               "type": "boolean"
@@ -13204,7 +13427,6 @@
         },
         "required": [
           "id",
-          "apple_id",
           "name",
           "category",
           "address",
@@ -13262,18 +13484,6 @@
       },
       "PlaceDetails": {
         "properties": {
-          "apple_place_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "for MapKit's own place card (iOS 18+)",
-            "title": "Apple Place Id"
-          },
           "attribution": {
             "anyOf": [
               {
@@ -13439,7 +13649,6 @@
           "review_summary",
           "reviews",
           "menu",
-          "apple_place_id",
           "photos"
         ],
         "title": "PlaceDetails",
@@ -13639,25 +13848,13 @@
         "type": "object"
       },
       "PlaceKey": {
+        "additionalProperties": false,
         "properties": {
           "key": {
             "maxLength": 1000,
             "minLength": 1,
             "title": "Key",
             "type": "string"
-          },
-          "key_id": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Key Id"
           }
         },
         "required": [
@@ -13947,7 +14144,6 @@
           },
           "id": {
             "enum": [
-              "apple",
               "google",
               "tavily",
               "osm",
@@ -14138,15 +14334,14 @@
             "type": "string"
           },
           "search": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "description": "Contract 2.12: where the place is from, which decides the map it may be shown on: google (a Google id: Google's map and link only), osm (OpenStreetMap's id), user (a place no provider found: the owner's own)",
+            "enum": [
+              "google",
+              "osm",
+              "user"
             ],
-            "title": "Search"
+            "title": "Search",
+            "type": "string"
           },
           "skipped": {
             "description": "Providers skipped for this answer, and why",
@@ -14254,6 +14449,16 @@
             ],
             "title": "Open Now"
           },
+          "provider": {
+            "description": "Contract 2.12: where the place is from, which decides the map it may be shown on: google (a Google id: Google's map and link only), osm (OpenStreetMap's id), user (a place no provider found: the owner's own)",
+            "enum": [
+              "google",
+              "osm",
+              "user"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
           "rating": {
             "anyOf": [
               {
@@ -14287,7 +14492,8 @@
           "distance_m",
           "open_now",
           "rating",
-          "rating_count"
+          "rating_count",
+          "provider"
         ],
         "title": "PlaceSummary",
         "type": "object"
@@ -14531,10 +14737,7 @@
           "routes": {
             "description": "Travel times: order of preference",
             "items": {
-              "enum": [
-                "apple",
-                "google"
-              ],
+              "const": "google",
               "type": "string"
             },
             "title": "Routes",
@@ -14543,10 +14746,7 @@
           "search": {
             "description": "Place search: order of preference",
             "items": {
-              "enum": [
-                "apple",
-                "google"
-              ],
+              "const": "google",
               "type": "string"
             },
             "title": "Search",
@@ -18444,7 +18644,8 @@
                 "2.8",
                 "2.9",
                 "2.10",
-                "2.11"
+                "2.11",
+                "2.12"
               ]
             },
             "features": [
@@ -23752,7 +23953,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.18"
+    "version": "0.1.19"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -43618,7 +43819,7 @@
         ]
       },
       "post": {
-        "description": "Contract 2.10: with `key_promotion` instead of `enabled`, set whether pisa applies a step on\nits own from\na key it can stand behind (signed: op `perception_key_promotion`, target `on` or `off`; the answer is the\nstate, with `key_promotion`). It is off on a fresh install, and only this signed call changes it.\nTurn the second reading on (signed: op `perception_on`, target `on`, class `egress`) or off (op\n`perception_off`, target `off`). Only the mail that arrives after it is turned on is read. What pisa\nalready worked out stays under its retention. With `delete`, off and everything pisa worked out from their\nmail is deleted now (a job, in `erase`; op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow). 403\n`biometric_required` or `signature_kind_required`; 409 `model_not_configured`, `ai_consent_required` or\n`perception_blob_root_missing` when it cannot start; 404 `not_found` while the feature is off.",
+        "description": "Contract 2.10: with `key_promotion` instead of `enabled`, set whether pisa applies a step on\nits own from\na key it can stand behind (signed: op `perception_key_promotion`, target `on` or `off`; the answer is the\nstate, with `key_promotion`). It is off on a fresh install, and only this signed call changes it.\nTurn the second reading on (signed: op `perception_on`, target `on`, class `egress`) or off (op\n`perception_off`, target `off`). Only the mail that arrives after it is turned on is read; the past\ndays are their own signed act (contract 2.12, `POST /v1/perception/backfill`). What pisa already worked\nout stays under its retention. With `delete`, off and everything pisa worked out from their\nmail is deleted now (a job, in `erase`; op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow). 403\n`biometric_required` or `signature_kind_required`; 409 `model_not_configured`, `ai_consent_required` or\n`perception_blob_root_missing` when it cannot start; 404 `not_found` while the feature is off.",
         "operationId": "set_state_v1_perception_post",
         "parameters": [
           {
@@ -43792,6 +43993,508 @@
           }
         },
         "summary": "Set State",
+        "tags": [
+          "perception"
+        ]
+      }
+    },
+    "/v1/perception/backfill": {
+      "post": {
+        "description": "Contract 2.12 (D-188): read the mail of the past `days` days too, once for each time reading is\nturned on: its own signed act (op `perception_backfill`, target `days:<n>`, class `egress`), so the\nsignature names the days. The answer comes at once, with `backfill` `running`: pisa fetches the days past\nits 7-day store and reads them afterwards, on the read's own cost cap, with the same rules as new mail.\n403 `biometric_required` or `signature_kind_required`; 404 `not_found` while reading is off (or the\nfeature is); 400 `validation_failed` a second time in the same opt-in; 409 `model_not_configured`,\n`ai_consent_required` or `perception_blob_root_missing` when it cannot start.",
+        "operationId": "start_backfill_v1_perception_backfill_post",
+        "parameters": [
+          {
+            "description": "a `device` challenge's nonce",
+            "in": "header",
+            "name": "x-pisa-nonce",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a `device` challenge's nonce",
+              "title": "X-Pisa-Nonce"
+            }
+          },
+          {
+            "description": "its signature, base64",
+            "in": "header",
+            "name": "x-pisa-signature",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its signature, base64",
+              "title": "X-Pisa-Signature"
+            }
+          },
+          {
+            "description": "the signing key",
+            "in": "header",
+            "name": "x-pisa-key-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the signing key",
+              "title": "X-Pisa-Key-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackfillIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceptionState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "biometric_required, signature_kind_required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Start Backfill",
+        "tags": [
+          "perception"
+        ]
+      }
+    },
+    "/v1/perception/backfill-preview": {
+      "get": {
+        "description": "Contract 2.12: what the read of the past `days` days would do, before the user signs it: the\nmails that would reach the model and the read's own cost cap. A pure read of counts (no mail text, no\nsender), allowed while the second reading is off; 400 `validation_failed` for `days` outside 1 to 30; 409\nwhen it cannot start (`model_not_configured`, `ai_consent_required`, `perception_blob_root_missing`); 404\n`not_found` while the feature is off.",
+        "operationId": "backfill_preview_v1_perception_backfill_preview_get",
+        "parameters": [
+          {
+            "description": "the past days to read, 1 to 30",
+            "in": "query",
+            "name": "days",
+            "required": true,
+            "schema": {
+              "description": "the past days to read, 1 to 30",
+              "maximum": 30,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackfillPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Backfill Preview",
+        "tags": [
+          "perception"
+        ]
+      }
+    },
+    "/v1/perception/backfill/stop": {
+      "post": {
+        "description": "Contract 2.12: stop the past-days read only. No further mail of it is read, its `backfill.state`\nbecomes `stopped`, the fetched mail it will never read is deleted, and reading itself stays on. Not\nsigned: it only does less. With no read running, the state as it is (no error).",
+        "operationId": "stop_backfill_v1_perception_backfill_stop_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PerceptionState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Stop Backfill",
+        "tags": [
+          "perception"
+        ]
+      }
+    },
+    "/v1/perception/matters": {
+      "get": {
+        "description": "Contract 2.12: what is still open from their mail, the same matters as the chat's open list: the open\nones and those closed in the last 7 days, the user's own only. Structured fields only: ids, kinds, states,\nthe party's name as the mail wrote it, a wait's event, side and day, the mails' ids; no sentence and no\nmail text. A pure read; empty while the user's opt-in is off (no cards' gate: it is a pull, as the\nchat's); 404 `not_found` while the feature is off.",
+        "operationId": "open_matters_v1_perception_matters_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenMatters"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Open Matters",
         "tags": [
           "perception"
         ]
@@ -45696,7 +46399,7 @@
     },
     "/v1/places/{place_id}/details": {
       "get": {
-        "description": "The detail sheet: hours, phone, website, what the reviews say (Google's summary, else Pisa's\nwith its sources), up to 5 review excerpts, the menu as Pisa read it, Apple's place id, the photos'\nattributions.",
+        "description": "The detail sheet: hours, phone, website, what the reviews say (Google's summary, else Pisa's\nwith its sources), up to 5 review excerpts, the menu as Pisa read it, the photos'\nattributions.",
         "operationId": "details_v1_places__place_id__details_get",
         "parameters": [
           {

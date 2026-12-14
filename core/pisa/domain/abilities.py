@@ -32,7 +32,7 @@ class Facts:
 
     google: bool = False  # Google connected (Gmail and Calendar)
     tasks: bool = True  # Pisa's own tasks, reminders and plan
-    maps: bool = False  # a place provider has its key (Apple Maps or Google Maps): places, travel times
+    maps: bool = False  # a place provider has its key (Google Maps): places, travel times
     details: bool = False  # Google Maps: hours and reviews
     web: bool = False  # Tavily's key: web research
     directions: bool = False  # the phone's app opens maps (pisa.directions)
@@ -144,15 +144,14 @@ _CAN: dict[str, dict[str, str]] = {
 _MISSING: dict[str, dict[str, str]] = {
     "it": {
         "google": "Google, per posta e calendario (lo colleghi nell'app: Impostazioni, Collegamenti)",
-        "places": "mappe e ricerche web (servono le chiavi di Apple Maps, Google Maps o Tavily: "
+        "places": "mappe e ricerche web (servono le chiavi di Google Maps o Tavily: "
         "Impostazioni, Collegamenti)",
         "phone": "messaggi e chiamate dal telefono (l'app di questo telefono non li apre ancora)",
         "push": "le notifiche (le attivi nell'app: Impostazioni, Notifiche)",
     },
     "en": {
         "google": "Google, for mail and calendar (connect it in the app: Settings, Connections)",
-        "places": "maps and web research (they need an Apple Maps, Google Maps or Tavily key: Settings, "
-        "Connections)",
+        "places": "maps and web research (they need a Google Maps or Tavily key: Settings, Connections)",
         "phone": "messages and calls from the phone (this phone's app doesn't open them yet)",
         "push": "notifications (turn them on in the app: Settings, Notifications)",
     },

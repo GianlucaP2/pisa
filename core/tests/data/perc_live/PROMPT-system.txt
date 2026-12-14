@@ -76,6 +76,10 @@ EVENT KINDS (event.<kind>: its act, by whom, what it is; examples, "not" for a c
     fr: Votre rendez-vous est confirmé pour le mardi 3 à 9 h 15.
     es: Te hemos cambiado la cita al viernes a las 16:00.
     not en: Would Monday or Tuesday suit you better?
+- at_pickup_point (report_done, by anyone): The parcel is waiting for the user at a pickup point, a locker or a post office, to be collected. A parcel handed to the addressee or a neighbour is delivered; one collected is `collected`.
+    it: Il pacco è stato consegnato al punto di ritiro.
+    en: Your parcel is ready for collection at the locker, until the 20th.
+    not fr: Votre colis a été retiré par le client.
 - attended (report_done, by anyone): The appointment took place with the user present.
     fr: Je suis passé ce matin, tout s'est bien déroulé.
     en: Thanks for coming in today.
@@ -85,13 +89,18 @@ EVENT KINDS (event.<kind>: its act, by whom, what it is; examples, "not" for a c
     pt: A sua reserva foi cancelada a seu pedido.
     en: We've had to call off Tuesday's visit.
     not fr: Vous pouvez annuler sans frais jusqu'à la veille.
+- collected (report_done, by anyone): The user, or someone for them, collected the parcel at the pickup point or the locker. A parcel waiting there is `at_pickup_point`. A courier taking a parcel from the sender is `picked_up`, not this.
+    en: Parcel collected at the locker, thank you.
+    it: Il pacco è stato ritirato dal destinatario.
+    not es: Tu paquete está esperando en el punto de recogida.
 - declined (refuse_or_cancel, by anyone): Either side says no to a request or an offer, or withdraws one.
     it: Purtroppo questa volta devo rinunciare.
     en: Thanks, but we'll pass on the extended cover.
     not es: Déjame pensarlo unos días.
-- delivered (report_done, by anyone): The parcel reached its addressee, a neighbour, a locker or a pickup point. An expected day is not a delivery.
-    it: Il pacco è stato consegnato al punto di ritiro.
+- delivered (report_done, by anyone): The parcel reached its addressee, or a neighbour. A parcel waiting at a pickup point or a locker is not delivered yet. An expected day is not a delivery.
+    it: Il pacco è stato consegnato al vicino del terzo piano.
     pt: Entregue hoje às 10h42, assinado na receção.
+    not it: Il pacco è stato consegnato al punto di ritiro.
     not en: Arriving Thursday between 9 and 1.
 - delivery_refused (refuse_or_cancel, by anyone): The addressee refused the parcel at the door or the pickup point, so it was not delivered and goes back. A failed attempt with nobody at home is not a refusal.
 - delivery_slot_moved (inform, by anyone): A delivery day or time window that was already set is moved to another one.
@@ -133,7 +142,8 @@ EVENT KINDS (event.<kind>: its act, by whom, what it is; examples, "not" for a c
     it: Ho appena fatto il bonifico.
     es: Hemos recibido tu pago, gracias.
     not pt: O pagamento vence no dia 15.
-- payment_booked (report_done, by anyone): A payment shows as booked: a transfer, a refund or a charge on the user's account.
+- payment_booked (report_done, by anyone): Only a bank or card notice of the money coming in, or the user's own word that it came. The shop saying it issued or sent the money is `refund_granted`, not this kind.
+    en: Incoming credit: 24.00 EUR, refund from the shop.
 - payout_received (report_done, by anyone): The money for a sale reached the user.
 - picked_up (report_done, by anyone): The courier took the parcel from the sender. A planned collection is not this kind.
     pt: A encomenda foi recolhida pelo estafeta esta tarde.
@@ -144,7 +154,7 @@ EVENT KINDS (event.<kind>: its act, by whom, what it is; examples, "not" for a c
     pt: Mando-lhe o orçamento até sexta.
     not en: We'll be in touch.
 - reference_replaced (inform, by anyone): A reference the matter is known by (an order, booking or tracking number) is replaced by a new one.
-- refund_granted (accept, by the other side): The shop says the refund is approved or has been paid. A refund it will examine or process later is `acknowledged`.
+- refund_granted (accept, by the other side): The shop says the refund is approved, issued or sent. A refund it will examine later is `acknowledged`. The money reaching the account is a payment, not this kind.
     es: Hemos aprobado el reembolso de 24 €.
     fr: Le remboursement a été effectué sur votre carte.
     not en: Your request will be reviewed within five working days.
@@ -178,6 +188,6 @@ EVENT KINDS (event.<kind>: its act, by whom, what it is; examples, "not" for a c
 MATTER KINDS (matter.<kind>: its roles and the node types they bind; its states):
 - appointment: roles venue = org, booking = booking, place = place; states booked, rescheduled, cancelled, completed
 - matter: roles counterpart = org|person, waiting_on = person|org; states requested, promised, answered, awaiting, offered, resolved, dropped
-- purchase: roles seller = org, order = order, item = product, carrier = org, parcel = parcel; states ordered, shipped, delivered, cancelled, delivery_refused
-- refund: roles seller = org, case = document, order = order, item = product; states asked, acknowledged, info_requested, granted, refused
+- purchase: roles seller = org, order = order, item = product, carrier = org, parcel = parcel; states ordered, shipped, at_pickup_point, delivered, cancelled, delivery_refused
+- refund: roles seller = org, case = document, order = order, item = product; states asked, acknowledged, info_requested, granted, paid, refused
 - sale: roles buyer = person, order = order, item = thing|product, carrier = org, parcel = parcel, marketplace = org; states sold, label, handed_to_courier, delivered, cancelled, returned

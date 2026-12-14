@@ -89,7 +89,7 @@ def test_each_entered_state_arms_its_lines_and_the_next_step_meets_them() -> Non
     assert by_line(xs) == [
         ("expect.0", "shipped", "met"),
         ("expect.2", "delivery_slot_set", "cancelled"),
-        ("expect.1", "delivered", "open"),
+        ("expect.1", "delivered|at_pickup_point", "open"),
         ("expect.2", "delivery_slot_set", "open"),  # not met while ordered: awaited again once shipped
         ("expect.3", "delivery_refused", "open"),  # W7-1: gold's other next step once shipped
     ]
@@ -122,12 +122,12 @@ def test_a_step_held_for_its_grade_meets_and_arms_what_follows() -> None:
     assert replay.replay(PURCHASE, [order, held]).records[1].reasons[0] == "hypothesis"
     xs = derived(PURCHASE, [order, held])
     assert ("expect.0", "shipped", "met") in by_line(xs)
-    delivered = next(x for x in xs if x.event_type == "delivered")
+    delivered = next(x for x in xs if x.event_type == "delivered|at_pickup_point")
     assert delivered.opened_by == held.event_id and delivered.state == "open"
     # a terminal step held for confirmation meets the delivery; W7-1: held, it keeps what the shipped state
     # awaits otherwise open until the user answers (the slot, the refusal); applied, nothing stays open
     done = derived(PURCHASE, [order, held, event("delivered", 80)])
-    assert next(x for x in done if x.event_type == "delivered").state == "met"
+    assert next(x for x in done if x.event_type == "delivered|at_pickup_point").state == "met"
     assert {x.event_type for x in done if x.state == "open"} == {"delivery_slot_set", "delivery_refused"}
     applied = derived(PURCHASE, [order, held, event("delivered", 80, "confirmed")])
     assert all(x.state != "open" for x in applied)
@@ -155,14 +155,14 @@ def test_a_wait_armed_again_replaces_the_earlier_one() -> None:
         ("hypothesis", "ordered", "shipped"),
     ]
     xs = derived(PURCHASE, [order, first, second, event("delivered", 80)])
-    delivered = [x for x in xs if x.event_type == "delivered"]
+    delivered = [x for x in xs if x.event_type == "delivered|at_pickup_point"]
     assert [(x.opened_by, x.state, x.met_by, x.left_by) for x in delivered] == [
         (first.event_id, "cancelled", None, second.event_id),
         (second.event_id, "met", UUID(int=81), None),
     ]
     # with nothing after them, only the later wait is open
     xs = derived(PURCHASE, [order, first, second])
-    assert [(x.opened_by, x.state) for x in xs if x.event_type == "delivered"] == [
+    assert [(x.opened_by, x.state) for x in xs if x.event_type == "delivered|at_pickup_point"] == [
         (first.event_id, "cancelled"),
         (second.event_id, "open"),
     ]
@@ -173,7 +173,9 @@ def test_a_wait_armed_again_replaces_the_earlier_one() -> None:
     lured = expectation.derive(
         M, PURCHASE, done.records, kinds, None, frozenset(), frozenset({second.event_id})
     )
-    assert [(x.opened_by, x.state, x.met_by) for x in lured if x.event_type == "delivered"] == [
+    assert [
+        (x.opened_by, x.state, x.met_by) for x in lured if x.event_type == "delivered|at_pickup_point"
+    ] == [
         (first.event_id, "met", UUID(int=81)),
     ]
 
@@ -391,7 +393,7 @@ def test_the_replay_writes_the_expectations_and_a_rebuild_keeps_missed_until_met
     fp = record(conn, blobs, courier("1", "in_transit", "2026-11-14T10:00:00Z"))
     assert fp.joined == "purchase"
     got = rows(conn, matter)
-    assert ("expect.0", "shipped", "met") in got and ("expect.1", "delivered", "open") in got
+    assert ("expect.0", "shipped", "met") in got and ("expect.1", "delivered|at_pickup_point", "open") in got
 
 
 def test_the_priming_set_is_recorded_for_a_model_plan_only(

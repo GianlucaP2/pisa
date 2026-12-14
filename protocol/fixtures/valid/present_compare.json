@@ -36,7 +36,8 @@
               "value": "",
               "source": ""
             }
-          ]
+          ],
+          "provider": "google"
         },
         {
           "place_id": "00000000-0000-4000-8000-000000000502",
@@ -57,7 +58,8 @@
               "value": "sì",
               "source": "recensioni"
             }
-          ]
+          ],
+          "provider": "google"
         }
       ]
     }

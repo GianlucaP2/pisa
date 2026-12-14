@@ -5,7 +5,7 @@ Eight sections, each saying what it asks, why, what a yes or a no changes and wh
 categories of the app's Connections (Collegamenti), in its order and under its names (`guide.STEPS`, from
 `domain.connections.CATEGORIES`): AI models (a cloud key, then every feature's model from its catalog, or your
 own model server, probed), Voice (natural with Gemini Live when a Google key is set, else economy), Maps &
-places (the phone's maps, OpenStreetMap, Apple Maps, Google Maps), Web research (Tavily), Accounts (Google,
+places (the phone's maps, OpenStreetMap, Google Maps), Web research (Tavily), Accounts (Google,
 connected from the app) and Notifications (on the phone itself with no key by default, relay, direct or none,
 and what the server needs for each), each ending with what is set and what is next; and pairing (`pisa pair`).
 Every answer has a flag, so a script can run it with `--yes` and no prompt; what a flag does not give is then
@@ -440,15 +440,17 @@ TYPED_PLACE_KEYS = ("google", "tavily")
 
 
 async def _place_service(settings: Settings, pool: Any, http: Any) -> Any:
+    from pisa.connectors.osm import OsmConfig
     from pisa.infra import hard_limit
     from pisa.infra.keys import KeyStore
     from pisa.services.owner import provide
     from pisa.services.place_providers import PlaceProviderService
 
     return PlaceProviderService(
-        pool, KeyStore(settings.secrets_key), http, team_id=settings.apns_team_id,
+        pool, KeyStore(settings.secrets_key), http,
         owner=provide(settings, lambda: datetime.now(UTC)), hard_limits=hard_limit.limits(settings),
         disabled=settings.review_mode,
+        osm=OsmConfig.from_settings(settings) if settings.osm_enabled else None,  # as the runtime builds it
         google_server_key=(
             settings.google_maps_server_key.get_secret_value() if settings.google_maps_server_key else None
         ),
@@ -497,9 +499,9 @@ async def _paid_next(prompt: Prompt, service: Any, ready: dict[str, bool], provi
 async def step_maps(
     prompt: Prompt, args: argparse.Namespace, settings: Settings, pool: Any, lang: str
 ) -> None:
-    """Maps & places (`services.place_providers`): the phone's maps and OpenStreetMap (no key), Apple Maps and
-    Google Maps (what each is for, where its key comes from, how it is set); a Google Maps key can be stored
-    here. No provider call: the key is tested from a client."""
+    """Maps & places (`services.place_providers`): the phone's maps and OpenStreetMap (no key), and Google
+    Maps (what each is for, where its key comes from, how it is set); a Google Maps key can be stored here.
+    No provider call: the key is tested from a client."""
     import httpx
 
     async with httpx.AsyncClient() as http:  # never used: statuses and set_key call no provider
@@ -513,11 +515,9 @@ async def step_maps(
         ):  # the position OpenStreetMap is sent, said whenever it is on
             prompt.say(guide.doctor_text("osm_position_sent", lang))
         prompt.say(f"  {guide.text('places.google', lang)}")
-        given = args.places if args.places in ("google", "apple", "skip") else None
+        given = args.places if args.places in ("google", "skip") else None
         choice = prompt.ask(guide.text("maps.ask", lang), given, "skip").strip().lower()
-        if choice == "apple":
-            prompt.say(guide.doctor_text("apple_stopped_setup", lang))  # Apple Maps is stopped (0.1.18)
-        elif choice == "google":
+        if choice == "google":
             if await _store_place_key(prompt, args, settings, service, "google", lang):
                 ready["google"] = True
         else:
@@ -709,8 +709,8 @@ def add_setup_parser(sub: Any, func: Callable[[argparse.Namespace], int]) -> Non
         help="the phone's notification mode (phone: scheduled on the phone itself, no key; the default)",
     )  # fmt: skip
     setup.add_argument(
-        "--places", choices=("google", "tavily", "apple", "skip"),
-        help="a key to store: google (Maps & places) or tavily (Web research); apple is refused (stopped)",
+        "--places", choices=("google", "tavily", "skip"),
+        help="a key to store: google (Maps & places) or tavily (Web research)",
     )  # fmt: skip
     setup.add_argument("--places-key-stdin", action="store_true", help="places: read the key from stdin")
     setup.add_argument("--pair", metavar="NAME", help="pair a device with this name at the end")

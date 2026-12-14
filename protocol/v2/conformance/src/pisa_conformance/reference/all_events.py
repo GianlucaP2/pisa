@@ -76,8 +76,6 @@ PISA_EVENTS = [
     ("pisa.entitlement.required", {"feature": "push.relay", "level": "pisa.pro"}),
     ("pisa.app.open", {"actionId": "77777777-7777-4777-8777-777777777777", "target": "tab", "id": "oggi"}),
     ("pisa.app.changed", {"views": ["riepilogo", "plan"], "at": "2026-11-19T10:00:00Z"}),
-    ("pisa.maps.search", {"requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "query": "pharmacy", "near": "here", "kind": "pharmacy", "limit": 3}),
-    ("pisa.maps.eta", {"requestId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "from": "here", "to": {"lat": 45.1, "lon": 9.1}, "mode": "walk"}),
     ("pisa.notify.schedule", {"revision": 1, "items": [{"id": "rem-1", "fireAt": "2026-11-19T09:30:00Z", "title": "Reminder", "kind": "reminder",
                                                         "deepLink": "pisa://chat"}]}),
     ("pisa.notify.cancel", {"revision": 2, "ids": ["rem-1"]}),

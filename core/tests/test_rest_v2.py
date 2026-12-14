@@ -44,11 +44,25 @@ def test_get_server_is_contract_2_s_discovery_without_auth_and_the_same_install_
     doc = first.json()
     assert discovery_problems(doc) == [] and delta_body_errors("get", "/v1/server", "200", doc) == []
     assert doc["product"] == "pisa" and doc["contract"] == {
-        "versions": ["2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11"]
+        "versions": [
+            "2.0",
+            "2.1",
+            "2.2",
+            "2.3",
+            "2.4",
+            "2.5",
+            "2.6",
+            "2.7",
+            "2.8",
+            "2.9",
+            "2.10",
+            "2.11",
+            "2.12",
+        ]
     }
     ids = {f["id"] for f in doc["features"]}
     assert {"stop", "approvals.signed"} <= ids and "coder" not in ids
-    assert "maps.phone" in ids  # contract 2.3: the phone's own maps, on by default
+    assert "maps.phone" not in ids  # contract 2.12: the phone's own maps are gone
     assert doc["reach"] == {"scheme": "http", "network": "unknown"}  # the test client's host, "testserver"
     assert doc["serverId"] == again.json()["serverId"] and len(doc["serverId"]) >= 22
 
@@ -238,3 +252,17 @@ def test_a_run_longer_than_the_wait_is_202_and_goes_on(  # type: ignore[no-untyp
             break
         client.portal.call(asyncio.sleep, 0.1)
     assert db.execute(said).fetchone() == ("Paris is the capital of France.",)
+
+
+def test_the_contract_carries_no_apple_place_data() -> None:
+    """Contract 2.12: Apple Maps is gone from the server, and from the contract: no Apple place id on a place
+    or its sheet, no Apple key id, no `apple` provider or place order. `links.apple_maps` stays: a URL the
+    phone opens, not Apple data."""
+    schemas = OPENAPI["components"]["schemas"]
+    assert "apple_id" not in schemas["Place"]["properties"]
+    assert "apple_place_id" not in schemas["PlaceDetails"]["properties"]
+    assert set(schemas["PlaceKey"]["properties"]) == {"key"}
+    assert "apple" not in schemas["PlaceProvider"]["properties"]["id"]["enum"]
+    for order in ("routes", "search"):
+        assert "apple" not in json.dumps(schemas["PlacesSettings"]["properties"][order])
+    assert "apple_maps" in json.dumps(schemas)

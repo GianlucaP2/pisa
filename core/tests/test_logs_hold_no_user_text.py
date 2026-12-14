@@ -168,68 +168,40 @@ def test_turns_with_a_task_a_note_a_reminder_and_a_typed_question_log_none_of_th
     assert all("text" not in u for u in utterances)
 
 
-MAPS_WORD = "quokkapharmacist"  # the phone's maps path (contract 2.3): the query, the place, its street
+MAPS_WORD = "quokkapharmacist"  # an older app's maps answer: the place, its street
 # synthetic coordinates, built here (at most 3 decimals in a literal): none of their digits may reach a log
 MAPS_POINT = (45 + 0.123456, 9 + 0.654321)
 
 
-def test_a_turn_that_asks_the_phone_s_maps_logs_no_query_place_or_coordinate(  # type: ignore[no-untyped-def]
-    client, db, fake_models: FakeModels, secrets_key
-) -> None:
-    """The phone's own maps answer a place search in the turn's run (`pisa.maps.search`, `pisa.maps.result`):
-    its query, the place's name, address and phone and every coordinate stay out of every log line, the
-    request's and the answer's, at DEBUG too; the answer reaches the model as a data block."""
+def test_an_older_app_s_maps_answer_is_dropped_quietly_and_logged_by_kind_only(client, db) -> None:  # type: ignore[no-untyped-def]
+    """Contract 2.12 removed the phone's own maps (Apple Map Data never reaches the server). An older app may
+    still list the extension and send its answer: never granted, the answer dropped with no error to the app,
+    logged by its kind only, never a place's name, street, phone or coordinate."""
     from tests.conftest import pair_v2
-    from tests.test_app_context import scripted as calls
-    from tests.test_live_v2_socket import connect, hello, opened, run
+    from tests.test_live_v2_socket import connect, hello, opened
 
     device_id, token = pair_v2(db)
-    set_key(db, secrets_key)
-    db.execute(  # where the phone was: the search is biased to it, and never logs it
-        "INSERT INTO device_locations (device_id, lat, lon, accuracy_m, measured_at) "
-        "VALUES (%s, %s, %s, 10, now())",
-        (device_id, *MAPS_POINT),
-    )
-    seen: list[str] = []
-    fake_models.default = calls(
-        "map_search", {"query": f"ferramenta {MAPS_WORD}"}, seen, f"Ecco, {REPLY_WORD}."
-    )
     place = {
         "id": "I5E0A1B2C3D4F5061", "name": f"Ferramenta {MAPS_WORD.title()}",
-        "address": f"Via {MAPS_WORD} 1, Testville",
-        "lat": 45 + 0.120987, "lon": 9 + 0.650123, "phone": "+15550100123", "distanceMeters": 420,
+        "address": f"Via {MAPS_WORD} 1, Testville", "lat": MAPS_POINT[0], "lon": MAPS_POINT[1],
+        "phone": "+15550100123", "distanceMeters": 420,
     }  # fmt: skip
+    retired = "pisa.maps"  # the extension an older app still lists (the one name kept: `RETIRED_EVENTS`)
+    answer = {"requestId": str(uuid.uuid4()), "ok": True, "places": [place]}
     with debug_logs() as (raw, out), connect(client, token) as ws:
-        app = opened(ws, hello(device_id, contract={"versions": ["2.2", "2.3"]},
-                               extensions={"pisa.notice": 1, "pisa.maps": 1}))  # fmt: skip
-        assert app.got[0]["extensions"].get("pisa.maps") == 1  # granted
-        frame = run("trovami una ferramenta")
-        app.send(frame)
-        got = app.until(
-            lambda f: (
-                f.get("event", {}).get("name") == "pisa.maps.search"
-                or f.get("event", {}).get("type") in ("RUN_FINISHED", "RUN_ERROR")
-            )
-        )
-        asked = got[-1]
-        assert asked["event"].get("name") == "pisa.maps.search", got
-        value = asked["event"]["value"]
-        assert asked["runId"] == frame["input"]["runId"] and value["query"] == f"ferramenta {MAPS_WORD}"
-        assert value["near"] == {"lat": round(MAPS_POINT[0], 5), "lon": round(MAPS_POINT[1], 5)}
-        result = {"requestId": value["requestId"], "ok": True, "places": [place]}
-        app.send({"op": "custom", "name": "pisa.maps.result", "value": result})
-        app.run_ends(frame["input"]["runId"])
-        app.check()
-    # the phone's place answered, inside the map results' data block
-    assert place["name"] in seen[-1] and "the phone's map" in seen[-1]
-    assert db.execute("SELECT coords_source FROM places WHERE name = %s", (place["name"],)).fetchone() == (
-        "phone",
-    )
+        app = opened(ws, hello(device_id, contract={"versions": ["2.3", "2.12"]},
+                               extensions={"pisa.notice": 1, retired: 1}))  # fmt: skip
+        assert retired not in app.got[0]["extensions"]  # never granted
+        ws.send_text(json.dumps({"op": "custom", "name": f"{retired}.result", "value": answer}))
+        app.send({"op": "ping"})
+        assert app.receive()["control"] == "pong"  # nothing before it: no error for the dropped answer
+    lines = [json.loads(line) for line in out.getvalue().splitlines() if line.startswith("{")]
+    assert [(e["event"], e["kind"]) for e in lines if e["event"] == "live_event_retired"] == [
+        ("live_event_retired", f"{retired}.result")
+    ]
     everything = _without_stamps(raw, out.getvalue())
-    for private in (MAPS_WORD, "45.12", "9.65", "123456", "654321", "120987", "650123", "+1555"):
+    for private in (MAPS_WORD, "45.12", "9.65", "123456", "654321", "+1555"):
         assert private not in everything.lower(), private
-    events = {json.loads(line)["event"] for line in out.getvalue().splitlines() if line.startswith("{")}
-    assert "phone_maps_result" in events  # the answer was logged: by kind and count only
 
 
 NOTIFY_WORD = "capibaranotturno"  # the phone's own notifications (contract 2.3): a reminder's words

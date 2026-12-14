@@ -157,7 +157,7 @@ def test_the_detail_sheet(client, db, auth, world) -> None:  # type: ignore[no-u
     }
     assert [p["attribution"]["name"] for p in sheet["photos"]] == ["Autore 0", "Autore 1", "Autore 2"]
     assert sheet["menu"] is None and sheet["website"] == "https://www.osteriasulponte.example.it"
-    assert sheet["hours"]["open_now"] is True and sheet["apple_place_id"] is None
+    assert sheet["hours"]["open_now"] is True and "apple_place_id" not in sheet  # no Apple data (2.12)
     mask = world.last("google.details").headers["x-goog-fieldmask"]
     assert "photos" in mask and "reviewSummary" in mask and "generativeSummary" in mask
 

@@ -373,6 +373,26 @@ class GmailSource:
         wanted = [i for i in ids[:limit] if i not in skip]
         return await self._fetch(wanted if fetch is None else wanted[:fetch])
 
+    async def list_ids(self, *, days: int, older_than: int, limit: int) -> list[str]:
+        """The message ids of the last `days` days older than `older_than` days: the list call alone, no
+        message is fetched."""
+        ids: list[str] = []
+        page: str | None = None
+        while len(ids) < limit:
+            params: dict[str, Any] = {
+                "q": f"newer_than:{days}d older_than:{older_than}d -in:trash -in:drafts -in:chats",
+                "includeSpamTrash": "true",
+                "maxResults": min(500, limit - len(ids)),
+            }
+            if page:
+                params["pageToken"] = page
+            body = await self._api.json(f"{BASE}/messages", params)
+            ids += [str(m["id"]) for m in body.get("messages") or [] if isinstance(m, dict) and m.get("id")]
+            page = body.get("nextPageToken")
+            if not page:
+                break
+        return ids[:limit]
+
     async def attachment(self, message_id: str, part_id: str) -> bytes | None:
         """The bytes of one attachment, by its MIME part's id (Gmail's attachmentId changes between reads,
         so the message is read again first). None when it is gone or bigger than a bill's cap."""

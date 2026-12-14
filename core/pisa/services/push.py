@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 import psycopg
@@ -37,16 +37,11 @@ def not_configured() -> PisaError:
     )
 
 
-def apple_setting(
-    value: str | None,
-    env: str,
-    what: str,
-    code: Literal["push_not_configured", "place_provider_not_configured"] = "push_not_configured",
-) -> str:
+def apple_setting(value: str | None, env: str, what: str) -> str:
     """A setting an Apple key needs (the team id, the push topic): unset, Pisa says which variable to set."""
     if not value:
         raise PisaError(
-            code,
+            "push_not_configured",
             f"The server has an Apple key but no {what}: set {env} in the server's environment.",
             f"Set {env} and restart the server",
         )

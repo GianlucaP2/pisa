@@ -102,18 +102,18 @@ def _plain_turn(place: uuid.UUID, name: str) -> list[Any]:
 
 def _seed(db: psycopg.Connection) -> dict[str, uuid.UUID]:
     db.execute("INSERT INTO devices (id, name, platform) VALUES (%s, 'test phone', 'ios')", (DEVICE,))
-    for pid, google, apple, osm, name in (
-        (GUFO, "ChIJesempioGufo", None, None, None),  # 0048 cleared Google's name and address
-        (CIVETTA, "ChIJesempioCivetta", None, None, None),
-        (FORNO, None, "I-esempio-forno", None, "Forno Esempio di Mela"),
-        (CHIOSCO, None, None, "node/9001", "Chiosco Esempio della Mappa"),
+    for pid, google, osm, name in (
+        (GUFO, "ChIJesempioGufo", None, None),  # 0048 cleared Google's name and address
+        (CIVETTA, "ChIJesempioCivetta", None, None),
+        (FORNO, None, None, "Forno Esempio di Mela"),  # Apple's in 0.1.17 (0051 dropped its id)
+        (CHIOSCO, None, "node/9001", "Chiosco Esempio della Mappa"),
     ):
         db.execute(
-            "INSERT INTO places (id, name, google_place_id, apple_id, osm_id, lat, lon, created_at, "
-            "updated_at) VALUES (%s, %s, %s, %s, %s, 41.9, 12.5, %s, %s)",
-            (pid, name, google, apple, osm, THEN, THEN),
+            "INSERT INTO places (id, name, google_place_id, osm_id, lat, lon, created_at, "
+            "updated_at) VALUES (%s, %s, %s, %s, 41.9, 12.5, %s, %s)",
+            (pid, name, google, osm, THEN, THEN),
         )
-    conversations = {k: uuid.uuid4() for k in ("google", "apple", "osm", "none")}
+    conversations = {k: uuid.uuid4() for k in ("google", "plain", "osm", "none")}
     for c in conversations.values():
         db.execute(
             "INSERT INTO conversations (id, device_id, started_at, last_message_at) VALUES (%s, %s, %s, %s)",
@@ -121,7 +121,7 @@ def _seed(db: psycopg.Connection) -> dict[str, uuid.UUID]:
         )
     turns = {
         "google": ("Ti consiglio Trattoria del Gufo Inventato, con la terrazza.", _google_turn()),
-        "apple": ("Forno Esempio di Mela è a 6 minuti.", _plain_turn(FORNO, "Forno Esempio di Mela")),
+        "plain": ("Forno Esempio di Mela è a 6 minuti.", _plain_turn(FORNO, "Forno Esempio di Mela")),
         "osm": ("Chiosco Esempio della Mappa è vicino.", _plain_turn(CHIOSCO, "Chiosco Esempio della Mappa")),
         "none": (
             "Non ho trovato posti.",
@@ -164,7 +164,7 @@ def _seed(db: psycopg.Connection) -> dict[str, uuid.UUID]:
              "shown": [{"place_id": str(FORNO), "name": "Forno Esempio di Mela", "why": "vicino",
                         "cited_by": []}],
              "seen": [], "reviews": {str(FORNO): "Pane buono"}}  # fmt: skip
-    for c, data in ((conversations["google"], findings), (conversations["apple"], plain)):
+    for c, data in ((conversations["google"], findings), (conversations["plain"], plain)):
         db.execute(
             "INSERT INTO research_findings (id, conversation_id, created_at, data) VALUES (%s, %s, %s, %s)",
             (uuid.uuid4(), c, THEN, Jsonb(data)),

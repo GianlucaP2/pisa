@@ -4,7 +4,7 @@ Build 77 (contract 2.10) draws the places frame's `lat`/`lon` on Apple's MapKit 
 with no "Google Maps" credit. So Google's coordinates and the places frame go only to a client whose contract
 is 2.11 or later (`X-Pisa-Contract` on REST, the negotiated contract on `/v2/live`, a talk and an HTTP run).
 An older client, or one that names none, gets a plain list credited "Google Maps", with no map and no
-coordinates. Apple's and OpenStreetMap's places are unchanged for every client.
+coordinates. Other places (OpenStreetMap's, or one no provider named) are unchanged for every client.
 """
 
 import asyncio
@@ -61,11 +61,11 @@ class Phone:
 
 
 G1, G2 = "00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2"
-APPLE, OSM = "00000000-0000-4000-8000-0000000000b1", "00000000-0000-4000-8000-0000000000c1"
+PLAIN, OSM = "00000000-0000-4000-8000-0000000000b1", "00000000-0000-4000-8000-0000000000c1"
 FACTS: dict[str, dict[str, Any]] = {
     G1: {"name": "Osteria Uno", "lat": 45.461, "lon": 9.181, "attribution": GOOGLE},
     G2: {"name": "Osteria Due", "lat": 45.462, "lon": 9.182, "attribution": GOOGLE},
-    APPLE: {"name": "Bar Mela", "lat": 45.463, "lon": 9.183},
+    PLAIN: {"name": "Bar Mela", "lat": 45.463, "lon": 9.183},  # no provider's credit
     OSM: {"name": "Farmacia Libera", "lat": 45.464, "lon": 9.184, "attribution": OSM_ATTRIBUTION},
 }
 
@@ -119,15 +119,15 @@ def test_a_google_place_to_an_older_client_is_a_plain_list_credited_google_maps(
 
 def test_a_card_with_one_google_place_among_others_is_a_plain_list_for_an_older_client() -> None:
     phone = Phone("2.10")
-    show(phone, "places", places_data(APPLE, G1))
+    show(phone, "places", places_data(PLAIN, G1))
     [sent] = phone.presents
     assert sent["object"]["kind"] == "note" and sent["object"]["data"]["lines"][-1] == GOOGLE
     assert "45.460" not in phone.sent()
 
 
 @pytest.mark.parametrize("contract", ["2.10", None])
-@pytest.mark.parametrize("pid", [APPLE, OSM])
-def test_apple_and_osm_places_are_unchanged_for_an_older_client(contract: str | None, pid: str) -> None:
+@pytest.mark.parametrize("pid", [PLAIN, OSM])
+def test_other_places_are_unchanged_for_an_older_client(contract: str | None, pid: str) -> None:
     phone = Phone(contract)
     data = places_data(pid)
     show(phone, "places", data)
@@ -159,17 +159,17 @@ def sheet(*pids: str) -> dict[str, Any]:
 
 def test_the_research_sheet_with_a_google_row_is_the_credited_list_below_2_11() -> None:
     new = Phone("2.11")
-    show(new, "sheet", sheet(G1, APPLE))
+    show(new, "sheet", sheet(G1, PLAIN))
     assert "45.461" in new.sent() and new.presents[0]["object"]["kind"] == "sheet"  # as today
     for contract in ("2.10", None):
         old = Phone(contract)
-        show(old, "sheet", sheet(G1, APPLE))
+        show(old, "sheet", sheet(G1, PLAIN))
         obj = old.presents[0]["object"]
         assert obj["kind"] == "note" and obj["data"]["lines"][-1] == GOOGLE
         assert "Osteria Uno" in obj["data"]["lines"][0]
         assert "45.461" not in old.sent() and '"lat"' not in old.sent()
-    plain = Phone("2.10")  # no Google row: the sheet as today, Apple's coordinates included
-    show(plain, "sheet", sheet(APPLE))
+    plain = Phone("2.10")  # no Google row: the sheet as today, its coordinates included
+    show(plain, "sheet", sheet(PLAIN))
     assert plain.presents[0]["object"]["kind"] == "sheet" and "45.463" in plain.sent()
 
 
@@ -181,17 +181,17 @@ def compare(*pids: str) -> dict[str, Any]:
 
 def test_a_compare_with_a_google_place_is_the_credited_list_below_2_11() -> None:
     new = Phone("2.11", kinds=frozenset({"compare", "note"}))
-    show(new, "compare", compare(G1, APPLE))
+    show(new, "compare", compare(G1, PLAIN))
     assert new.presents[0]["object"]["kind"] == "compare"  # as today
     for contract in ("2.10", None):
         old = Phone(contract, kinds=frozenset({"compare", "note"}))
-        show(old, "compare", compare(G1, APPLE))
+        show(old, "compare", compare(G1, PLAIN))
         obj = old.presents[0]["object"]
         assert obj["kind"] == "note" and obj["data"]["lines"][-1] == GOOGLE
         assert "Osteria Uno" in obj["data"]["lines"][0] and "Bar Mela" in obj["data"]["lines"][1]
-    apple = Phone("2.10", kinds=frozenset({"compare", "note"}))
-    show(apple, "compare", compare(APPLE, OSM))
-    assert apple.presents[0]["object"]["kind"] == "compare"
+    other = Phone("2.10", kinds=frozenset({"compare", "note"}))
+    show(other, "compare", compare(PLAIN, OSM))
+    assert other.presents[0]["object"]["kind"] == "compare"
 
 
 # --- the same through a whole turn: show_places in the conversation -----------------------------------------
@@ -297,14 +297,7 @@ def get(client: Any, auth: dict[str, str], path: str, contract: str | None, **pa
     return response.json()
 
 
-def mario(client: Any, auth: dict[str, str], db: psycopg.Connection, provider: str) -> str:  # noqa: F811
-    set_settings(db, {"places": {"search": [provider, "apple" if provider == "google" else "google"]}})
-    found = get(client, auth, "/v1/places/search", "2.11", q="Trattoria da Mario")["results"][0]
-    return str(found["id"])
-
-
 def test_rest_google_to_2_11_has_coordinates_and_credit(client, auth, db, fake) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
-    set_settings(db, {"places": {"search": ["google", "apple"]}})
     [found] = get(client, auth, "/v1/places/search", "2.11", q="Trattoria da Mario", limit=1)["results"]
     assert found["lat"] is not None and found["lon"] is not None and found["attribution"] == GOOGLE
     card = get(client, auth, f"/v1/places/{found['id']}", "2.11")
@@ -313,7 +306,6 @@ def test_rest_google_to_2_11_has_coordinates_and_credit(client, auth, db, fake) 
 
 @pytest.mark.parametrize("contract", ["2.10", None])
 def test_rest_google_to_older_has_no_coordinates(client, auth, db, fake, contract) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
-    set_settings(db, {"places": {"search": ["google", "apple"]}})
     [found] = get(client, auth, "/v1/places/search", contract, q="Trattoria da Mario", limit=1)["results"]
     assert (found["lat"], found["lon"], found["attribution"]) == (None, None, GOOGLE)
     card = get(client, auth, f"/v1/places/{found['id']}", contract)
@@ -326,15 +318,14 @@ def add_place(
     name: str,
     lat: float,
     google_place_id: str | None = None,
-    apple_id: str | None = None,
     osm_id: str | None = None,
 ) -> str:
     place = uuid.uuid4()
-    source = "google" if google_place_id else "osm" if osm_id else "apple"
+    source = "google" if google_place_id else "osm" if osm_id else None
     db.execute(
-        "INSERT INTO places (id, name, lat, lon, coords_source, coords_at, google_place_id, apple_id, "
-        "osm_id, created_at, updated_at) VALUES (%s, %s, %s, 9.19, %s, %s, %s, %s, %s, %s, %s)",
-        (place, name, lat, source, NOW, google_place_id, apple_id, osm_id, NOW, NOW),
+        "INSERT INTO places (id, name, lat, lon, coords_source, coords_at, google_place_id, "
+        "osm_id, created_at, updated_at) VALUES (%s, %s, %s, 9.19, %s, %s, %s, %s, %s, %s)",
+        (place, name, lat, source, NOW, google_place_id, osm_id, NOW, NOW),
     )
     return str(place)
 
@@ -342,7 +333,7 @@ def add_place(
 @pytest.mark.parametrize("contract", ["2.10", None, "2.11"])
 def test_rest_nearby_gates_google_coordinates(client, auth, db, fake, contract) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
     google = add_place(db, "Posto Google", 45.461, google_place_id="ChIJnearby000001")
-    apple = add_place(db, "Posto Apple", 45.462, apple_id="I0000000000APPLE")
+    plain = add_place(db, "Posto Esempio", 45.462)  # no provider named it
     osm = add_place(db, "Posto OSM", 45.465, osm_id="node/12345")
     found = get(client, auth, "/v1/places/search", contract, near="45.46,9.19")["results"]
     results = {r["id"]: r for r in found}
@@ -351,17 +342,12 @@ def test_rest_nearby_gates_google_coordinates(client, auth, db, fake, contract) 
     else:
         assert (results[google]["lat"], results[google]["lon"]) == (None, None)
     assert results[google]["attribution"] == GOOGLE
-    assert results[apple]["lat"] == 45.462 and results[apple].get("attribution") is None
+    assert results[plain]["lat"] == 45.462 and results[plain].get("attribution") is None
     assert results[osm]["lat"] == 45.465  # as today
 
 
 @pytest.mark.parametrize("contract", ["2.10", None])
-def test_rest_apple_and_osm_are_unchanged(client, auth, db, fake, contract) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
-    apple = mario(client, auth, db, "apple")
-    [found] = get(client, auth, "/v1/places/search", contract, q="Trattoria da Mario", limit=1)["results"]
-    assert found["id"] == apple and found["lat"] is not None and found["attribution"] is None
-    card = get(client, auth, f"/v1/places/{apple}", contract)
-    assert card["lat"] is not None and card["attribution"] is None
+def test_rest_osm_is_unchanged(client, auth, db, fake, contract) -> None:  # type: ignore[no-untyped-def]  # noqa: F811
     osm = add_place(db, "Farmacia Libera", 45.465, osm_id="node/12346")
     card = get(client, auth, f"/v1/places/{osm}", contract, reviews="false")
     assert card["lat"] == 45.465 and card["attribution"] == OSM_ATTRIBUTION

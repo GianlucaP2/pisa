@@ -47,7 +47,6 @@ from pisa.domain import app_map as app_map_rules
 from pisa.domain import disclosure as disclosure_rules
 from pisa.domain import locale, sheet, turn, visual
 from pisa.domain import notice as notice_rules
-from pisa.domain import phone_maps as maps_rules
 from pisa.domain import phone_notify as notify_rules
 from pisa.domain import protocol_versions as versions
 from pisa.domain import self as self_rules
@@ -62,7 +61,6 @@ from pisa.services import devices as devices_service
 from pisa.services.agui import LiveSession, RunWriter, new_run_id
 from pisa.services.background import Background
 from pisa.services.devices import Device
-from pisa.services.phone_maps import PhoneMaps
 from pisa.services.runtime import Runtime
 from pisa.services.session_messages import (
     TEXT_MAX,
@@ -122,6 +120,9 @@ DEFER_S = 600.0  # … and it comes back at the next breakpoint, or after this l
 FRAGMENT_WAIT_S = turn.WAITS_MS["unfinished"] / 1000
 TALK_TEXT = "pisa.voice.talk.text"  # words typed into the device's open talk (contract 2.1)
 APP_RESULT = "pisa.app.result"  # the app's report on a `pisa.app.open` (contract 2.2)
+# events of extensions this server no longer speaks that an older app may still send (2.12 removed the phone's
+# own maps: Apple Map Data never reaches the server): dropped quietly, never an error to the app
+RETIRED_EVENTS = frozenset({"pisa.maps.result"})
 # one "ask Pisa about this" every this many seconds per session; a tap
 # sooner is answered with an error (visible on the phone), never dropped silently
 DRAWING_ASK_EVERY_S = 2.0
@@ -400,8 +401,6 @@ class DeviceSession:
         # data for app_help; None when no run sent one, or the last one was out of bounds
         self.app_map: app_map_rules.AppMap | None = None
         self._app_results: dict[str, asyncio.Future[str]] = {}  # `pisa.app.open`'s action id → its report
-        # the phone's own maps (contract 2.3, `pisa.maps`): its requests and their answers, this socket's only
-        self.phone_maps = PhoneMaps(str(device.id), self._maps_request)
         # the phone's own notifications (contract 2.3, `pisa.notify`): one sync at a time on this socket
         self._notify_lock = asyncio.Lock()
 
@@ -1268,28 +1267,7 @@ class DeviceSession:
         senders["app_map"] = self.app_map
         app = self.live.extensions is not None and "pisa.app" in self.live.extensions
         senders["app_action"] = self.app_action if app else None
-        # the phone's own maps first (contract 2.3): a socket that picked `pisa.maps`; none over HTTP
-        maps = self.live.extensions is not None and maps_rules.EXTENSION in self.live.extensions
-        senders["phone_maps"] = self.phone_maps if maps else None
         return senders
-
-    def _maps_request(self, name: str, value: dict[str, Any]) -> bool:
-        """`pisa.maps.search` or `pisa.maps.eta` in the turn's run; False when the app isn't connected."""
-        if self.closed or not self.live.attached or not self.live.grants(name):
-            return False
-        return self._in_turn(lambda w: w.custom(name, value))
-
-    def maps_result(self, value: dict[str, Any]) -> None:
-        """`pisa.maps.result` (contract 2.3): the phone's answer to one of this session's requests. Checked
-        whole against the contract (out of its bounds: `invalid_frame`); one for no request waiting is
-        dropped. Never logged by content."""
-        if self.negotiated.extensions is not None and maps_rules.EXTENSION not in self.negotiated.extensions:
-            raise FrameError("A maps result needs the pisa.maps extension.")
-        try:
-            result = maps_rules.parse_result(value)
-        except maps_rules.Refused as err:
-            raise FrameError(str(err)) from None
-        self.phone_maps.answer(result, str(self.device.id))
 
     def notify_granted(self) -> bool:
         """The welcome granted `pisa.notify` (contract 2.3, the feature `notify.local`)."""
@@ -1607,13 +1585,12 @@ class DeviceSession:
                 content = {"a2ui_operations": [op], "pisa": a2ui.surface_pisa(fallback or message.title)}
                 return "surface", surface_id, content
             case Directions():
-                value: dict[str, Any] = {
-                    "directionsId": message.directions_id.lower(),
-                    "name": message.name,
-                    "lat": message.lat,
-                    "lon": message.lon,
-                    "mode": message.mode,
-                }
+                value: dict[str, Any] = {"directionsId": message.directions_id.lower(), "name": message.name}
+                if message.url is not None:  # a Google place (contract 2.12): its link, no coordinates
+                    value["url"] = message.url
+                else:
+                    value |= {"lat": message.lat, "lon": message.lon}
+                value["mode"] = message.mode
                 if message.place_id:
                     value["placeId"] = message.place_id.lower()
                 return "custom", "pisa.directions", value
@@ -2157,8 +2134,8 @@ class DeviceSession:
             await self.talk_text(value)
         elif name == APP_RESULT:
             self.app_result(value)
-        elif name == maps_rules.RESULT:
-            self.maps_result(value)
+        elif name in RETIRED_EVENTS:  # an older app's: dropped quietly, by its kind only
+            _log.info("live_event_retired", device_id=str(self.device.id), kind=name)
         elif name == notify_rules.ACK:
             await self.notify_ack(value)
         else:

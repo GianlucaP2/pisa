@@ -105,7 +105,7 @@ def test_a_proposal_s_act_never_backs_a_claim() -> None:
 # The done openings of the later writes (anything else must open the way `_NOT_DONE` reads a refusal).
 _DONE_OPENING = re.compile(
     r"^(?:Kept|Saved|Noted|Accepted|Answered|Stopping|Stopped|Resumed|Renamed|Scheduled|Changed|Forgotten|"
-    r"Draft saved|Directions to|\{\}: |\{\} is now)\b"
+    r"Draft saved|Directions to|Opening it in|\{\}: |\{\} is now)\b"
 )
 # (file, function) whose returned literals are a receipted write's words: the brain tools and what they call
 _SOURCES: list[tuple[str, str]] = [

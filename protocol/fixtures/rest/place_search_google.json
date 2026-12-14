@@ -11,7 +11,8 @@
       "open_now": null,
       "rating": null,
       "rating_count": null,
-      "attribution": "Google Maps"
+      "attribution": "Google Maps",
+      "provider": "google"
     }
   ]
 }

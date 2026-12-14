@@ -58,6 +58,7 @@
       "type": "string", "enum": ["take", "offer", "quiet"]
     },
     "check_status": {"type": "string", "enum": ["verified", "likely", "unknown", "no"]},
+    "place_provider": {"type": "string", "enum": ["google", "osm", "user"], "description": "Contract 2.12: where the place is from, which decides the map it may be shown on: google (Google's map and link only), osm (OpenStreetMap), user (a place no provider found: the owner's own). Absent from an older server's frames"},
 
     "present": {
       "description": "Pisa -> device (only to a device whose hello.capabilities.present lists object.kind). Show one object. ref: what Pisa holds (plan, item, changes, setting, place): the device reads it through the REST it already uses, so the object is the truth, not a copy. data: only what the turn computed (places, compare, note, choice). Showing never changes anything. The device answers presented with the same present_id at once (Pisa waits at most 800 ms).",
@@ -94,7 +95,8 @@
                     "cells": {"type": "array", "minItems": 1, "maxItems": 6, "items": {
                       "type": "object", "additionalProperties": false, "required": ["status", "value", "source"],
                       "properties": {"status": {"$ref": "#/$defs/check_status"}, "value": {"type": "string", "maxLength": 80}, "source": {"type": "string", "maxLength": 120}}
-                    }}
+                    }},
+                    "provider": {"$ref": "#/$defs/place_provider"}
                   }
                 }}
               }}}, "required": ["data"], "not": {"required": ["ref"]}},
@@ -455,7 +457,8 @@
               "opens_at": {"type": ["string", "null"], "description": "RFC 3339, when closed now and known"},
               "menu_url": {"type": ["string", "null"], "maxLength": 2000, "description": "only a page Pisa read"},
               "fits": {"type": "array", "maxItems": 3, "items": {"type": "string", "maxLength": 40}, "description": "what in the user's taste it matches"},
-              "different": {"type": "boolean", "description": "something different: unlike the user's usual, shown with a label; at most one place per card, about 1 card in 5; `why` says how it differs"}
+              "different": {"type": "boolean", "description": "something different: unlike the user's usual, shown with a label; at most one place per card, about 1 card in 5; `why` says how it differs"},
+              "provider": {"$ref": "#/$defs/place_provider"}
             }
           }
         },
@@ -587,10 +590,15 @@
         "name": {"type": "string", "minLength": 1, "maxLength": 120},
         "lat": {"type": "number", "minimum": -90, "maximum": 90},
         "lon": {"type": "number", "minimum": -180, "maximum": 180},
+        "url": {"type": "string", "maxLength": 1000, "pattern": "^https://www\\.google\\.com/maps/[^\\s]+$", "not": {"pattern": "\\n"}, "description": "Contract 2.12: a Google place's Google Maps link (by its place_id), opened in Google Maps. Google's terms keep its coordinates off any other map: such a frame has url and no lat or lon; every other place has lat and lon and no url."},
         "mode": {"type": "string", "enum": ["walk", "transit", "drive", "bike"]},
         "place_id": {"$ref": "#/$defs/uuid"}
       },
-      "required": ["directions_id", "name", "lat", "lon", "mode"]
+      "required": ["directions_id", "name", "mode"],
+      "oneOf": [
+        {"required": ["lat", "lon"], "not": {"required": ["url"]}},
+        {"required": ["url"], "not": {"anyOf": [{"required": ["lat"]}, {"required": ["lon"]}]}}
+      ]
     },
 
     "approval_request": {

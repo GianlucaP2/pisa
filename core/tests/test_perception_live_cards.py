@@ -102,7 +102,8 @@ def release(conn: psycopg.Connection, now: datetime = NOW, config: questions.Con
 # (the matter labels, the questions, the day page and sources, the settings, the errors), as the catalog
 # files hold them: a change to any word fails here, so it is approved again
 # (0.1.16: the `applied` card's template and its `undo` reply, approved by the architect, are in the table)
-APPROVED = "837ab772b9e36cad2d5283a3da16cda83e36c42c25811170210040e045795c5a"
+# (0.1.19: the `collected` label and the past-days read's three refusals, approved by A1, are in the table)
+APPROVED = "af5f5b9fd089774ce25853bc2618168c3918ec6a5816c47bc65e736e705628c7"
 
 
 def table() -> dict[str, dict[str, str]]:
@@ -746,4 +747,7 @@ def test_the_quiet_lines_reach_no_briefing_no_push_and_no_task() -> None:
         if "perception.live.cards" in p.read_text(encoding="utf-8")
         or "live import cards" in p.read_text(encoding="utf-8")
     )
-    assert set(users) <= {"services/perception_live.py"}  # the loop's façade, which the routes call
+    # the loop's façade, which the routes call; and the open list (D-188), a pull the chat tool serves: it
+    # reads `cards._clean_opening` for the same bar (a matter a clean opening stands under), never
+    # `maybe_late`
+    assert set(users) <= {"services/perception_live.py", "perception/live/open_list.py"}

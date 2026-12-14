@@ -51,7 +51,6 @@ FEATURE_NAMES: tuple[str, ...] = (
     "talk_text",
     "app_actions",
     "briefing_view",
-    "phone_maps",
     "phone_notify",
     "presentation",
     "drawings",
@@ -105,9 +104,6 @@ V2_FEATURES: dict[str, tuple[str, int]] = {
     # `pisa.app.result`); the riepilogo is a view of the current plan, re-read on `pisa.app.changed`
     "app_actions": ("app.actions", 1),
     "briefing_view": ("briefing.view", 1),
-    # contract 2.3 (`pisa.maps`): place searches and travel times asked of the phone's own maps first; listed
-    # only while served (`phone_maps_on`)
-    "phone_maps": ("maps.phone", 1),
     # contract 2.3 (`pisa.notify`): the phone schedules Pisa's reminders, task, calendar and leave alerts and
     # watches its places itself; listed only while served (`phone_notify_on`)
     "phone_notify": ("notify.local", 1),
@@ -139,12 +135,6 @@ EXPERIMENTAL_PREFIX = "experimental."
 REVIEW_MODE: dict[str, Any] = {"id": "review_mode", "version": 1}
 
 
-def phone_maps_on(settings: Any) -> bool:
-    """The phone's own maps are asked (`maps.phone`, `pisa.maps`): PISA_PHONE_MAPS_ENABLED, never in review
-    mode (no places provider at all there)."""
-    return bool(getattr(settings, "phone_maps_enabled", True)) and not getattr(settings, "review_mode", False)
-
-
 def google_on(enabled: Any) -> bool:
     """Google is on (supported, so unless forced off): `google.prompts` is listed only then."""
     return experimental.on("google", enabled)
@@ -152,7 +142,6 @@ def google_on(enabled: Any) -> bool:
 
 def served(
     *,
-    phone_maps: bool = True,
     phone_notify: bool = True,
     google: bool = True,
     perception: bool = False,
@@ -161,8 +150,7 @@ def served(
     """`FEATURES` less the switched ones that are off: the `/v2/live` welcome's list, discovery's first.
     `perception` and `perception.cards` are listed only while served (off by default)."""
     off = (
-        (set() if phone_maps else {"maps.phone"})
-        | (set() if phone_notify else {"notify.local"})
+        (set() if phone_notify else {"notify.local"})
         | (set() if google else {"google.prompts"})
         | (set() if perception else {"perception"})
         | (set() if cards else {"perception.cards"})
@@ -171,18 +159,16 @@ def served(
 
 
 def features(
-    enabled: frozenset[str], *, review_mode: bool = False, phone_maps: bool = True, phone_notify: bool = True,
-    cards: bool = False,
+    enabled: frozenset[str], *, review_mode: bool = False, phone_notify: bool = True, cards: bool = False,
 ) -> list[dict[str, Any]]:  # fmt: skip
-    """Discovery's features: `FEATURES` (less `maps.phone` when the phone's maps are off, `notify.local` when
-    its notifications are, `google.prompts` when Google is off), then each
+    """Discovery's features: `FEATURES` (less `notify.local` when the phone's notifications are off,
+    `google.prompts` when Google is off), then each
     experimental feature PISA_EXPERIMENTAL turned on, as `experimental.<id>` version 1 (contract 2's Feature
     id pattern allows it; nothing else changes), and `review_mode` on a server in App Store review mode (where
     no experimental feature is on)."""
     listed = [{"id": EXPERIMENTAL_PREFIX + f, "version": 1} for f in experimental.listed(enabled)]
     return [
         *served(
-            phone_maps=phone_maps,
             phone_notify=phone_notify,
             google=google_on(enabled),
             perception=perception_on(enabled),
@@ -250,7 +236,6 @@ async def discovery(runtime: Any, scheme: str, host: str) -> dict[str, Any]:
         "features": features(
             runtime.enabled,
             review_mode=runtime.settings.review_mode,
-            phone_maps=phone_maps_on(runtime.settings),
             phone_notify=phone_notify_on(runtime.settings),
             cards=runtime.cards,
         ),

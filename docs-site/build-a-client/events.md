@@ -147,11 +147,6 @@ class Conversation:
             self.out(f"[open {v['target']} {v.get('id', '')}] -> pisa.app.result {{ok: true}}")
         elif name == "pisa.app.changed":
             self.out(f"[read again: {', '.join(v['views'])}]")  # GET /v1/briefings/latest for the riepilogo
-        elif name in ("pisa.maps.search", "pisa.maps.eta"):
-            # contract 2.3 (pisa.maps): ask the phone's own maps, then answer pisa.maps.result (maps.md);
-            # never log a coordinate
-            what = f"search {v['query']!r}" if name == "pisa.maps.search" else f"eta by {v['mode']}"
-            self.out(f"[maps {what}] -> pisa.maps.result {{requestId: {v['requestId'][:8]}…}}")
         elif name in ("pisa.notify.schedule", "pisa.notify.cancel", "pisa.notify.regions"):
             # contract 2.3 (pisa.notify): apply it on the phone, then answer pisa.notify.ack (notify.md)
             count = len(v.get("items") or v.get("ids") or v.get("regions") or [])
@@ -215,7 +210,7 @@ the schema.
 | `pisa.voice.turn_hint` | `{replyTo, pEnd, waitMs}` | nothing to draw: when to end the utterance ([Audio](audio.md#while-the-user-speaks-partials-and-turn-hints)) |
 | `pisa.voice.understood` | `{replyTo, meant, raw, corrections, ask}` | under the user's bubble, what Pisa understood when it differs from what was heard (spoken turns only; never a second bubble) |
 | `pisa.ask_to_open` | `{why, line, lang, noticeId?}` | Pisa asks to start a voice talk: "Talk" opens one with `trigger: proactive` |
-| `pisa.directions` | `{directionsId, name, lat, lon, mode, placeId?}` | open the maps app with directions (`walk`, `transit`...) |
+| `pisa.directions` | `{directionsId, name, lat?, lon?, url?, mode, placeId?}` | open the maps app with directions (`walk`, `transit`...). Contract 2.12: a Google place comes with `url`, its Google Maps link, and no `lat` or `lon`: open it in Google Maps, never on another map. Every frame has `lat` and `lon` or `url` |
 | `pisa.call` | `{callId, name, phone}` | a Call button: dial only after the user's tap |
 | `pisa.compose` | `{composeId, app, recipient: {name, phone?}, text}` | open a prepared message; the user sends it |
 | `pisa.action_done` | `{approvalId, kind, summary, result, undoUntil?}` | an approved action ran: a confirmation, with Undo until `undoUntil` |
@@ -226,8 +221,6 @@ the schema.
 | `pisa.entitlement.required` | `{feature, level}` | the feature needs an entitlement the client did not report |
 | `pisa.app.open` | `{actionId, target, id?}` | contract 2.2 (`pisa.app`, the feature `app.actions`): open one of the app's own screens, `target` `tab` (`id`: `pisa`, `oggi` or `impostazioni`), `riepilogo`, `task` (`id`: the task's), `ai_privacy` (Settings → AI e privacy) or `riepilogo_refresh` (read it again); answer at once with `pisa.app.result` ([below](#the-apps-own-screens-contract-22)) |
 | `pisa.app.changed` | `{views, at}` | contract 2.2 (`pisa.app`, the feature `briefing.view`): the tasks or the agenda changed; read the views named again (`riepilogo`: `GET /v1/briefings/latest`; `plan`: `GET /v1/plan`; `tasks`; `agenda`). Ids only |
-| `pisa.maps.search` | `{requestId, query, near?, kind?, limit?}` | contract 2.3 (`pisa.maps`, the feature `maps.phone`): look places up with the phone's own maps, answer `pisa.maps.result` ([Maps](maps.md)) |
-| `pisa.maps.eta` | `{requestId, from, to, mode}` | contract 2.3 (`pisa.maps`): a travel time with the phone's own maps, answer `pisa.maps.result` ([Maps](maps.md)) |
 | `pisa.notify.schedule` | `{revision, items}` | contract 2.3 (`pisa.notify`, the feature `notify.local`): schedule local notifications, answer `pisa.notify.ack` ([Local notifications](notify.md)) |
 | `pisa.notify.cancel` | `{revision, ids}` | contract 2.3 (`pisa.notify`): remove scheduled notifications or watched places, answer `pisa.notify.ack` |
 | `pisa.notify.regions` | `{revision, regions}` | contract 2.3 (`pisa.notify`): the whole set of places to watch (geofences), answer `pisa.notify.ack` |
@@ -246,7 +239,6 @@ the schema.
 | `pisa.surface.event` | `{surfaceId, event}` | `seen`, `expanded`, `kept`, `closed`: ids only |
 | `pisa.voice.partial` | `{text, lang, turnId}` | partial transcripts ([Audio](audio.md)) |
 | `pisa.app.result` | `{actionId, ok, reason?}` | contract 2.2: at once after each `pisa.app.open`: `ok` when the screen is open; else `reason` `unsupported`, `not_found`, `not_now` or `error`. Past about 3 s Pisa says it isn't confirmed |
-| `pisa.maps.result` | `{requestId, ok, places? \| eta?, reason?}` | contract 2.3: at once after each `pisa.maps.search` or `pisa.maps.eta` ([Maps](maps.md)) |
 | `pisa.notify.ack` | `{revision, scheduled, failed}` | contract 2.3: after each `pisa.notify.*` frame ([Local notifications](notify.md)) |
 | `pisa.voice.talk.text` | `{id, text}` | words typed into the open talk (`id`: its `session_id`), when the server lists the feature `talk.text` (contract 2.1; [Audio](audio.md#typing-into-the-talk)) |
 
@@ -299,8 +291,6 @@ You (…): Hello there
 [push.relay needs pisa.pro]
 [open tab oggi] -> pisa.app.result {ok: true}
 [read again: riepilogo, plan]
-[maps search 'pharmacy'] -> pisa.maps.result {requestId: aaaaaaaa…}
-[maps eta by walk] -> pisa.maps.result {requestId: bbbbbbbb…}
 [schedule 1, revision 1] -> pisa.notify.ack
 [cancel 1, revision 2] -> pisa.notify.ack
 [regions 1, revision 3] -> pisa.notify.ack

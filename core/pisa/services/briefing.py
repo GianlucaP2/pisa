@@ -39,6 +39,7 @@ from pisa.domain.surprise import Thought
 from pisa.domain.tasks import Task, local_day_bounds, task_place_id
 from pisa.infra import locks
 from pisa.logging import get_logger
+from pisa.ports.places import ProviderPlace
 from pisa.services import foreign, storyline_views
 from pisa.services.notifications import NOTIFY_MAX_CHARS, enqueue
 from pisa.services.people import PeopleService
@@ -76,6 +77,9 @@ class Briefing:
     text: str
     lang: str
     created_at: datetime
+    # the places its composing read, by pisa's place id: for the conversation's copy of the reply, which
+    # keeps none of Google's names or values (D-183); never stored with the briefing
+    read: dict[str, ProviderPlace] = dataclasses.field(default_factory=dict, compare=False, repr=False)
 
     def json(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -399,12 +403,13 @@ class BriefingService:
 
     async def _fresh(self, trigger: Trigger, settings: dict[str, Any]) -> Briefing:
         now = self._clock()
-        result = await self._compose(settings, now, trigger)
+        read: dict[str, ProviderPlace] = {}
+        result = await self._compose(settings, now, trigger, read)
         async with self._pool.connection() as conn:
             stored = await self._store(conn, trigger, result, settings, now)
         await self._said(result)
         _log.info("briefing_composed", briefing_id=str(stored.id), trigger=trigger)
-        return stored
+        return dataclasses.replace(stored, read=read)
 
     async def _said(self, text: str) -> None:
         """The two-country lines this briefing holds, marked said (never before)."""
@@ -448,13 +453,20 @@ class BriefingService:
 
     # --- composition ---------------------------------------------------------------------------------------
 
-    async def _compose(self, settings: dict[str, Any], now: datetime, trigger: Trigger) -> str:
+    async def _compose(
+        self,
+        settings: dict[str, Any],
+        now: datetime,
+        trigger: Trigger,
+        read: dict[str, ProviderPlace] | None = None,
+    ) -> str:
         """Never silence: an empty day is a fixed sentence (no model call); a model failure, the template.
         Pisa's two-country lines go after the composed text as written, outside the word
-        budget and never through the model (a count keeps its "non una consulenza")."""
+        budget and never through the model (a count keeps its "non una consulenza"). `read`: filled with the
+        places it read (see `gather`)."""
         if trigger in AUTOMATIC and self.rituals is not None and (await self.rituals())["one_thing"]["on"]:
             return await self.one_thing(settings, now)
-        data = await self.gather(settings, now)
+        data = await self.gather(settings, now, read)
         lines, data.two_countries = data.two_countries, []
         moved, data.moved = data.moved, []
         text = await self._body(data, trigger)
@@ -524,8 +536,10 @@ class BriefingService:
         )
         return said or brain.EMPTY_DAY[data.lang]  # an empty day: the briefing's own sentence
 
-    async def gather(self, settings: dict[str, Any], now: datetime) -> brain.BriefingData:
-        """Only the chosen sections."""
+    async def gather(
+        self, settings: dict[str, Any], now: datetime, read: dict[str, ProviderPlace] | None = None
+    ) -> brain.BriefingData:
+        """Only the chosen sections. `read`: filled with the places read for a closing time, by place id."""
         sections = settings["briefing"]["sections"]
         data = brain.BriefingData(
             lang=settings["language"],
@@ -570,7 +584,7 @@ class BriefingService:
             if self._places is not None:
                 try:
                     async with asyncio.timeout(PLACE_NOTES_S):
-                        data.closing = await self._closing_notes(open_tasks, today, now)
+                        data.closing = await self._closing_notes(open_tasks, today, now, read)
                 except TimeoutError:
                     _log.warning("briefing_place_note_skipped", note="closing", cause="timeout")
         if "tasks" in sections and self._planner is not None:
@@ -669,8 +683,11 @@ class BriefingService:
             outside=bool(event.get("foreign") or event.get("invited")),
         )  # fmt: skip
 
-    async def _closing_notes(self, tasks: list[Task], today: date, now: datetime) -> list[brain.ClosingNote]:
-        """Tasks due today at a place that is open now but closes before the task's time is up."""
+    async def _closing_notes(
+        self, tasks: list[Task], today: date, now: datetime, read: dict[str, ProviderPlace] | None = None
+    ) -> list[brain.ClosingNote]:
+        """Tasks due today at a place that is open now but closes before the task's time is up. `read`: each
+        place read, by place id."""
         assert self._places is not None
         end_today = local_day_bounds(today, self._owner.tz)[1]
         notes: list[brain.ClosingNote] = []
@@ -687,6 +704,8 @@ class BriefingService:
                 continue
             if info is None:
                 continue
+            if read is not None:
+                read[str(task.place_id)] = info
             until = task.due_at if task.due_kind == "datetime" else end_today
             closes = closes_between(
                 info.current + info.weekly, now, until, self._owner.tz, frozenset(info.closed_dates)

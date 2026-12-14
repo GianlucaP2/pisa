@@ -68,7 +68,7 @@ FIT_STOP = frozenset({
 CHECKS_MAX = 6
 SOURCES_MAX = 4
 # a map's name in the results' data block ("places found on {name}'s map"), where its id isn't one
-MAP_NAMES = {"phone": "the phone", "osm": "OpenStreetMap"}
+MAP_NAMES = {"osm": "OpenStreetMap"}
 REVIEWS_MAX = 5
 
 
@@ -212,7 +212,7 @@ def add_research_tools(
         near: str | None = None,
         radius_m: int | None = None,
         open_now: bool = False,
-        provider: Literal["apple", "google"] | None = None,
+        provider: Literal["google"] | None = None,
         saying: str | None = None,
     ) -> str:
         """Places on the map for a query, at most 6: name, address, distance (ratings, hours and the rest come
@@ -225,7 +225,7 @@ def add_research_tools(
                 anywhere (biased to where the user was last).
             radius_m: only places within this distance of `near`.
             open_now: only places open now (some providers can't filter: then their hours decide).
-            provider: "apple" or "google" for that map only; omit for the user's order.
+            provider: "google" for that map only; omit for the user's order.
             saying: optional: a few words pisa says if this takes long, in the user's language ("Leggo
                 le recensioni del secondo"); what you are doing, never a result.
         """
@@ -271,7 +271,7 @@ def add_research_tools(
                 rating=r.get("rating"), rating_count=r.get("rating_count"), lat=r.get("lat"),
                 lon=r.get("lon"), price_level=r.get("price_level"), photo_count=r.get("photo_count"),
                 category=r.get("category"), website=r.get("website"), attributes=r.get("attributes") or None,
-                attribution=r.get("attribution"),
+                attribution=r.get("attribution"), provider=r.get("provider"),
             )  # fmt: skip
             bits = [r["name"]]
             for key in ("category", "address"):
@@ -293,8 +293,8 @@ def add_research_tools(
             if r.get("attributes"):
                 bits.append(attributes_text(r["attributes"]))
             lines.append(f"{i}. " + ", ".join(bits) + f" (id {r['id']})")
-        provider = found[0].get("provider")
-        source = MAP_NAMES.get(provider or "", provider) or "the map"
+        answered = found.provider if isinstance(found, PlaceResults) else None  # the map that answered
+        source = MAP_NAMES.get(answered or "", answered) or "the map"
         what = f"places found on {source}'s map"
         if any(r.get("widened_km") for r in found):  # none within 5 km: the nearest, farther away
             what += "; none was within 5 km: say in one line how far the nearest is"
@@ -345,6 +345,7 @@ def add_research_tools(
             price_level=card.get("price_level"), photo_count=card.get("photo_count"),
             category=card.get("category"), website=card.get("website"),
             attributes=card.get("attributes") or None, attribution=card.get("attribution"),
+            provider=(card.get("sources") or {}).get("search"),
         )  # fmt: skip
         note(PlaceCard(card["id"], str(card["name"])[:120], card_lines(card, tz)))
         text = describe({**card, "reviews": (card.get("reviews") or [])[:REVIEWS_MAX]}, tz)
@@ -953,6 +954,7 @@ async def _show(
             "menu_url": menu_url,
             "fits": fits,
             "different": different,
+            **({"provider": facts["provider"]} if facts.get("provider") else {}),  # the map it may go on
         })  # fmt: skip
     if not shown:
         return "Nothing shown: " + " ".join(notes) + " Use ids from map_search."

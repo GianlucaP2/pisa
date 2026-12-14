@@ -38,16 +38,24 @@ SELECT
 """
 # the kind a table does not tell: a service says (the AIRE question Pisa asked)
 _ASKED = "aire_asked"
-if {*_KINDS, _ASKED} != set(ROWS):
+_PERCEPTION = "perception_on"
+if {*_KINDS, _ASKED, _PERCEPTION} != set(ROWS):
     raise RuntimeError("the kinds of row and their queries differ")
 
 
 class OfferFacts:
     """The kinds of row that hold at least one."""
 
-    def __init__(self, pool: AsyncConnectionPool, aire_asked: Callable[[], Awaitable[bool]]) -> None:
+    def __init__(
+        self,
+        pool: AsyncConnectionPool,
+        aire_asked: Callable[[], Awaitable[bool]],
+        *,
+        perception_on: Callable[[], Awaitable[bool]] | None = None,
+    ) -> None:
         self._pool = pool
         self._aire_asked = aire_asked
+        self._perception_on = perception_on
 
     async def rows(self) -> frozenset[str]:
         async with self._pool.connection() as conn:
@@ -56,4 +64,6 @@ class OfferFacts:
         present = {kind for kind, here in zip(_KINDS, row, strict=True) if here}
         if await self._aire_asked():
             present.add(_ASKED)
+        if self._perception_on is not None and await self._perception_on():
+            present.add(_PERCEPTION)
         return frozenset(present)

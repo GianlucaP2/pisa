@@ -131,7 +131,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "maps_key.title": "Optional: a Google Maps API key for places and travel times",
         "maps_key.body": (
             "Only if you want Google Maps for place search, place details and travel times (paid above "
-            "Google's free monthly allowance; Apple Maps and OpenStreetMap need no Google key). In the same "
+            "Google's free monthly allowance; OpenStreetMap needs no Google key). In the same "
             "project, turn on billing ({billing}), enable the Places API (New) ({places}) and the Routes API "
             "({routes}), then on the Credentials page create an API key and restrict it to those two APIs. "
             "It is an API key, not a permission of your Google sign-in: Pisa never asks your account for "
@@ -212,7 +212,7 @@ _TEXT: dict[str, dict[str, str]] = {
         "maps_key.title": "Facoltativo: una chiave API di Google Maps per luoghi e tempi di viaggio",
         "maps_key.body": (
             "Solo se vuoi Google Maps per la ricerca dei luoghi, i dettagli dei posti e i tempi di viaggio "
-            "(a pagamento oltre la quota mensile gratuita di Google; Apple Maps e OpenStreetMap non chiedono "
+            "(a pagamento oltre la quota mensile gratuita di Google; OpenStreetMap non chiede "
             "chiavi Google). Nello stesso progetto attiva la fatturazione ({billing}), abilita Places API "
             "(New) ({places}) e Routes API ({routes}), poi nella pagina Credenziali crea una chiave API e "
             "limitala a queste due API. È una chiave API, non un permesso del tuo accesso a Google: Pisa non "

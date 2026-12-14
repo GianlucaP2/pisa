@@ -1,9 +1,9 @@
-"""A fake of the place providers' HTTP APIs (Apple Maps Server API, Google Places (New) + Routes, Tavily),
+"""A fake of the place providers' HTTP APIs (Google Places (New) + Routes, Tavily, OpenStreetMap's Photon),
 served through httpx.MockTransport from the recorded responses in tests/data/places.
 
-Like the real services it honours the request: Google returns only the fields in the field mask, Apple and
-Google answer travel times for the coordinates asked (from a simple speed per mode), and Apple's token is
-checked on every call. `fail[route] = (status, body)` makes a route fail once (or `always`).
+Like the real services it honours the request: Google returns only the fields in the field mask and answers
+travel times for the coordinates asked (from a simple speed per mode). `fail[route] = (status, body)` makes a
+route fail once (or `always`).
 """
 
 import json
@@ -16,11 +16,25 @@ import httpx
 
 DATA = Path(__file__).parent / "data" / "places"
 SPEED_M_PER_MIN = {"drive": 500, "transit": 300, "walk": 80, "bike": 250}
-APPLE_MODE = {"Automobile": "drive", "Transit": "transit", "Walking": "walk", "Cycling": "bike"}
 GOOGLE_MODE = {"DRIVE": "drive", "TRANSIT": "transit", "WALK": "walk", "BICYCLE": "bike"}
 TRAFFIC_FACTOR = 1.25  # driving with traffic
 OSM_HOST = "photon.example.test"
 ROUTE_POLYLINE = "_p~iF~ps|U_ulLnnqC_mqNvxq`@"  # the line computeRoutes answers (Google's own example)
+
+
+def osm_features() -> list[dict[str, Any]]:
+    """OpenStreetMap's places near the tests' Milan (Photon features, synthetic)."""
+    return [
+        FakePlaces.photon(101, "Trattoria da Mario", 45.465, 9.094, osm_value="restaurant",
+                          street="Via Immaginaria", housenumber="1", postcode="20121", city="Milano",
+                          country="Italia"),
+        FakePlaces.photon(102, "Farmacia Centrale", 45.468, 9.094, osm_value="pharmacy",
+                          street="Piazza della Finzione", housenumber="21", postcode="20122", city="Milano",
+                          country="Italia"),
+        FakePlaces.photon(103, "", 45.462, 9.089, osm_value="house", street="Via Inventata",
+                          housenumber="40", postcode="20123", city="Milano", country="Italia"),
+        FakePlaces.photon(104, "Milano", 45.501, 9.051, osm_value="city", city="Milano", country="Italia"),
+    ]  # fmt: skip
 
 
 def load(name: str) -> Any:
@@ -52,13 +66,11 @@ class FakePlaces:
         self.requests: list[tuple[str, httpx.Request]] = []
         self.fail: dict[str, tuple[int, Any]] = {}
         self.always: set[str] = set()
-        self.apple_tokens = 0
-        self.apple_search = load("apple_search.json")
         self.google_search = load("google_text_search.json")
         self.tavily_search = load("tavily_search.json")
         self.tavily_extract = load("tavily_extract.json")
         self.no_route: set[tuple[float, float]] = set()
-        self.etas_snap = 0.0
+        self.osm_features = osm_features()
 
     def routes(self, name: str | None = None) -> list[str]:
         return [r for r, _ in self.requests if name is None or r == name]
@@ -77,9 +89,6 @@ class FakePlaces:
     @staticmethod
     def _route(request: httpx.Request) -> str:
         host, path = request.url.host, request.url.path
-        if host == "maps-api.apple.com":
-            return {"/v1/token": "apple.token", "/v1/etas": "apple.etas", "/v1/search": "apple.search",
-                    "/v1/reverseGeocode": "apple.reverse", "/v1/geocode": "apple.geocode"}[path]  # fmt: skip
         if host == "places.googleapis.com":
             if path.endswith(":searchText"):
                 return "google.search"
@@ -94,69 +103,6 @@ class FakePlaces:
             return {"/api": "osm.search", "/reverse": "osm.reverse"}[path]
         raise AssertionError(f"unexpected request to {request.url}")
 
-    # --- Apple ---------------------------------------------------------------------------------------------
-
-    def _apple_token(self, request: httpx.Request) -> httpx.Response:
-        assert request.headers["authorization"].startswith("Bearer ey")  # the signed Maps JWT
-        self.apple_tokens += 1
-        return httpx.Response(
-            200, json={"accessToken": f"apple-access-{self.apple_tokens}", "expiresInSeconds": 1800}
-        )
-
-    def _apple_auth(self, request: httpx.Request) -> httpx.Response | None:
-        if request.headers.get("authorization") != f"Bearer apple-access-{self.apple_tokens}":
-            return httpx.Response(401, json={"error": {"message": "Not Authorized", "details": []}})
-        return None
-
-    def _apple_etas(self, request: httpx.Request) -> httpx.Response:
-        if (denied := self._apple_auth(request)) is not None:
-            return denied
-        q = parse_qs(urlparse(str(request.url)).query)
-        origin = tuple(float(x) for x in q["origin"][0].split(","))
-        mode = APPLE_MODE[q.get("transportType", ["Automobile"])[0]]
-        etas = []
-        for dest_text in q["destinations"][0].split("|"):
-            dest = tuple(float(x) for x in dest_text.split(","))
-            if dest in self.no_route:
-                continue
-            metres = _metres(origin, dest)  # type: ignore[arg-type]
-            static = round(metres / SPEED_M_PER_MIN[mode] * 60)
-            expected = round(static * TRAFFIC_FACTOR) if mode == "drive" else static
-            etas.append({
-                # Apple may echo the destination snapped to the street: `etas_snap` moves it (degrees).
-                "destination": {"latitude": dest[0] + self.etas_snap, "longitude": dest[1]},
-                "transportType": q.get("transportType", ["Automobile"])[0].upper(),
-                "distanceMeters": round(metres),
-                "expectedTravelTimeSeconds": expected,
-                "staticTravelTimeSeconds": static,
-            })  # fmt: skip
-        return httpx.Response(200, json={"etas": etas})
-
-    def _apple_search(self, request: httpx.Request) -> httpx.Response:
-        if (denied := self._apple_auth(request)) is not None:
-            return denied
-        q = parse_qs(urlparse(str(request.url)).query)["q"][0]
-        results = [
-            r
-            for r in self.apple_search["results"]
-            if _matches(
-                q, r["name"], *r["formattedAddressLines"], r.get("poiCategory", "")
-            )  # as Apple: a category
-        ]
-        return httpx.Response(200, json={**self.apple_search, "results": results})
-
-    def _apple_reverse(self, request: httpx.Request) -> httpx.Response:
-        return self._apple_auth(request) or httpx.Response(200, json=load("apple_reverse_geocode.json"))
-
-    def _apple_geocode(self, request: httpx.Request) -> httpx.Response:
-        """The addresses for a query, keyed by its normalised text; none for anything else."""
-        from pisa.domain.places import text_key
-
-        if (denied := self._apple_auth(request)) is not None:
-            return denied
-        q = parse_qs(urlparse(str(request.url)).query)["q"][0]
-        return httpx.Response(200, json={"results": load("apple_geocode.json").get(text_key(q), [])})
-
     # --- OpenStreetMap (Photon) ---------------------------------------------------------------------------
 
     @staticmethod
@@ -170,10 +116,19 @@ class FakePlaces:
         }
 
     def _osm_search(self, request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"type": "FeatureCollection", "features": []})
+        """The features whose name or address has every word of the query."""
+        q = request.url.params["q"]
+        found = [
+            f for f in self.osm_features
+            if _matches(q, *(str(v) for k, v in f["properties"].items() if k not in ("osm_type", "osm_id")))
+        ]  # fmt: skip
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": found})
 
     def _osm_reverse(self, request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"type": "FeatureCollection", "features": []})
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": [
+            self.photon(901, "Piazza della Finzione", 45.465, 9.092, osm_value="square",
+                        street="Piazza della Finzione", postcode="20122", city="Milano", country="Italia")
+        ]})  # fmt: skip
 
     # --- Google --------------------------------------------------------------------------------------------
 

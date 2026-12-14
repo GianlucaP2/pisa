@@ -30,6 +30,7 @@ class Row:
     source_ref: str
     sent_at: datetime
     attempts: int
+    backfill: bool = False  # a row of the one read of the past days: it runs on that read's own cap
 
 
 @dataclass(frozen=True)
@@ -162,11 +163,123 @@ def admit(conn: psycopg.Connection, now: datetime) -> int:
     return inserted
 
 
+def _window(
+    conn: psycopg.Connection, now: datetime, days: int, *, off_ok: bool = False
+) -> list[tuple[Mail, str | None]] | None:
+    """The mail of the past `days` days that the opt-in did not take (sent before it, within the window, with
+    no queue row yet), oldest first, each with the code that keeps it from every model (`_skipped_code`: a
+    label, pisa's own sent mail, the user's "never from this sender"; the user's own sent mail has none: it is
+    his act). None while perception was never turned on. A mail an erase that is queued or running reaches is
+    left out."""
+    row = conn.execute("SELECT started_at FROM perception.live WHERE one AND enabled").fetchone()
+    if row is None or row[0] is None:
+        if not off_ok:
+            return None
+        started = now
+    else:
+        started = row[0]
+    rows = conn.execute(
+        "SELECT id, sent_at, from_name, from_address, to_addresses, subject, body, labels, fetched_at, "
+        "EXISTS (SELECT 1 FROM pisa_sent_mail p WHERE p.gmail_message_id = email_messages.id), "
+        'rfc_message_id, in_reply_to, "references" '
+        "FROM email_messages WHERE sent_at >= %s AND sent_at < %s AND intake_status <> 'pending' "
+        "AND NOT EXISTS (SELECT 1 FROM perception.intake i WHERE i.sense = 'mail' "
+        "AND i.source_ref = email_messages.id) ORDER BY sent_at, id",
+        (now - timedelta(days=days), started),
+    ).fetchall()
+    never = [
+        str(r[0]).removeprefix(SENDER).casefold()
+        for r in conn.execute(
+            "SELECT subject_key FROM profile_claims WHERE state <> 'retired' AND kind = 'source' "
+            "AND subject_key LIKE 'email_sender:%%'"
+        ).fetchall()
+    ]
+    jobs = erasing(conn)
+    out: list[tuple[Mail, str | None]] = []
+    for r in rows:
+        m = _mail(r, 10)
+        if not reached(jobs, "mail", m.sent_at):
+            out.append((m, _skipped_code(m, never, bool(r[9]))))
+    return out
+
+
+def window_count(conn: psycopg.Connection, now: datetime, days: int, *, off_ok: bool = False) -> int:
+    """How many mails of the past `days` days the read would send to a model: what is stated before it runs.
+    Writes nothing. With `off_ok` (the preview the app shows before the user signs the opt-in) perception
+    need not be on: the window is then the mail sent before `now`."""
+    found = _window(conn, now, days, off_ok=off_ok)
+    return 0 if found is None else sum(1 for _, code in found if code is None)
+
+
+def admit_window(conn: psycopg.Connection, now: datetime, days: int) -> int:
+    """Queue the mail of the past `days` days (`_window`), each row marked `backfill`: the ones that may
+    reach a model `pending`, the others `skipped` with their code. Returns how many are `pending`. The
+    caller's transaction holds the PERCEPTION lock and keeps the read to once for each opt-in."""
+    found = _window(conn, now, days) or []
+    pending_ = 0
+    for m, code in found:
+        conn.execute(
+            "INSERT INTO perception.intake (sense, source_ref, sent_at, enqueued_at, state, code, done_at, "
+            "backfill) VALUES ('mail', %s, %s, %s, %s, %s, %s, true) ON CONFLICT DO NOTHING",
+            (m.id, m.sent_at, now, "skipped" if code else "pending", code, now if code else None),
+        )
+        pending_ += code is None
+    return pending_
+
+
+STOPPED_FETCH = "fetch_failed"  # `backfill_stopped` when the worker could not fetch the window (a code only)
+STOPPED_CAP = "cap"  # `backfill_stopped` when its own cap ended it
+STOPPED_OWNER = "stopped"  # `backfill_stopped` when the user stopped it (`POST /v1/perception/backfill/stop`)
+_SKIPPED_AS = {STOPPED_CAP: "backfill_cap", STOPPED_OWNER: "backfill_stopped"}  # its pending rows' code
+
+
+def stop_backfill(conn: psycopg.Connection, now: datetime, code: str = STOPPED_CAP) -> int:
+    """The past-days read stops: at its cap (`STOPPED_CAP`) or by the user (`STOPPED_OWNER`). Its `pending`
+    rows are `skipped` (`backfill_cap`, `backfill_stopped`), and the read says why it stopped. New mail is
+    untouched. Returns how many rows it skipped."""
+    done = conn.execute(
+        "UPDATE perception.intake SET state = 'skipped', code = %s, next_try = NULL, "
+        "done_at = %s WHERE backfill AND state = 'pending'",
+        (_SKIPPED_AS[code], now),
+    )
+    conn.execute("UPDATE perception.live SET backfill_stopped = %s WHERE one", (code,))
+    return done.rowcount
+
+
+def purge_fetched(conn: psycopg.Connection, cutoff: datetime, refs: Sequence[str] | None = None) -> int:
+    """Delete the mail the past-days read fetched beyond what the store keeps (sent before `cutoff`, fetched
+    since the read was asked, stored as context) once its queue row is no longer pending: read, skipped or
+    failed. With `refs`, only those. Returns how many rows went; the matters they produced stay (they hold
+    the mail's reference, never its text). Data minimisation and storage limitation (GDPR Art. 5(1)(c),
+    (e))."""
+    done = conn.execute(
+        "DELETE FROM email_messages m USING perception.live l, perception.intake i "
+        "WHERE l.one AND l.backfill_at IS NOT NULL AND i.sense = 'mail' AND i.source_ref = m.id "
+        "AND i.backfill AND i.state <> 'pending' AND m.sent_at < %s AND m.fetched_at >= l.backfill_at "
+        "AND m.intake_status = 'skipped' AND (%s::text[] IS NULL OR m.id = ANY(%s))",
+        (cutoff, None if refs is None else list(refs), None if refs is None else list(refs)),
+    )
+    return done.rowcount
+
+
+def purge_unqueued(conn: psycopg.Connection, cutoff: datetime, refs: Sequence[str]) -> int:
+    """Delete fetched mail (`refs`, older than `cutoff`) that no queue row names: the preview's fetch, or a
+    mail the window left out. A mail with a queue row is `purge_fetched`'s."""
+    done = conn.execute(
+        "DELETE FROM email_messages m WHERE m.id = ANY(%s) AND m.sent_at < %s "
+        "AND m.intake_status = 'skipped' "
+        "AND NOT EXISTS (SELECT 1 FROM perception.intake i WHERE i.sense = 'mail' AND i.source_ref = m.id)",
+        (list(refs), cutoff),
+    )
+    return done.rowcount
+
+
 def pending(conn: psycopg.Connection, now: datetime, limit: int) -> list[Row]:
     return [
-        Row(r[0], r[1], r[2], int(r[3]))
+        Row(r[0], r[1], r[2], int(r[3]), bool(r[4]))
         for r in conn.execute(
-            "SELECT sense, source_ref, sent_at, attempts FROM perception.intake WHERE state = 'pending' "
+            "SELECT sense, source_ref, sent_at, attempts, backfill FROM perception.intake "
+            "WHERE state = 'pending' "
             "AND (next_try IS NULL OR next_try <= %s) ORDER BY sent_at, source_ref LIMIT %s",
             (now, limit),
         ).fetchall()

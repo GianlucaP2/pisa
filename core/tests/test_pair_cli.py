@@ -316,12 +316,12 @@ def test_setup_asks_on_a_terminal_and_skips_what_it_is_told(
 @pytest.mark.parametrize("lang", ["en", "it"])
 def test_setup_explains_the_places_providers(app_settings: Any, db: psycopg.Connection, lang: str) -> None:
     """Gate 6: real use logged place_provider_not_configured. The places step says what the providers are for,
-    which there are, where each key comes from and how it is set; Apple Maps' .p8 goes by its own command."""
+    which there are, where each key comes from and how it is set."""
     from pisa.cli_setup import Prompt
     from pisa.cli_setup import run as run_setup
 
     out = io.StringIO()
-    args = setup_args(lang=lang, skip=["place,ai,talk,accounts,push,pair"], places="apple")
+    args = setup_args(lang=lang, skip=["place,ai,talk,accounts,push,pair"], places="skip")
     settings = app_settings.model_copy(update={"database_url": dsn(db)})
     assert asyncio.run(run_setup(args, settings, Prompt(False, out=out))) == 0
     text = out.getvalue()
@@ -329,15 +329,42 @@ def test_setup_explains_the_places_providers(app_settings: Any, db: psycopg.Conn
         for line in guide.explain(step, lang):
             assert line in text
     on, off = guide.text("push.on", lang), guide.text("push.off", lang)
-    phone = on if app_settings.phone_maps_enabled else off
     osm = on if app_settings.osm_enabled else off
-    assert guide.text("maps.state", lang, phone=phone, osm=osm, apple=off, google=off) in text
+    assert guide.text("maps.state", lang, osm=osm, google=off) in text
     assert guide.text("web.state", lang, tavily=off) in text
     assert guide.text("maps.next", lang) in text and guide.text("web.next", lang) in text
     for provider in ("google", "tavily"):
         assert guide.text(f"places.{provider}", lang) in text
     assert "https://console.cloud.google.com/apis/credentials" in text and "https://app.tavily.com" in text
     assert db.execute("SELECT count(*) FROM place_providers").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("osm", [True, False])
+def test_setup_says_openstreetmap_is_on_while_it_is(
+    app_settings: Any, db: psycopg.Connection, osm: bool
+) -> None:
+    """The maps step's state line says OpenStreetMap as the server runs it (PISA_OSM_ENABLED)."""
+    import argparse
+
+    from pisa import cli_setup
+    from pisa.db.pool import open_pool
+
+    settings = app_settings.model_copy(update={"database_url": dsn(db), "osm_enabled": osm})
+
+    async def go() -> str:
+        pool = await open_pool(dsn(db), max_size=2)
+        await pool.wait()
+        out = io.StringIO()
+        try:
+            await cli_setup.step_maps(
+                cli_setup.Prompt(False, out=out), argparse.Namespace(places="skip"), settings, pool, "en"
+            )
+        finally:
+            await pool.close()
+        return out.getvalue()
+
+    state = guide.text("push.on" if osm else "push.off", "en")
+    assert guide.text("maps.state", "en", osm=state, google=guide.text("push.off", "en")) in asyncio.run(go())
 
 
 def test_setup_stores_a_places_key_encrypted(app_settings: Any, db: psycopg.Connection) -> None:

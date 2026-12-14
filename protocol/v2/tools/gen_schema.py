@@ -47,7 +47,14 @@ EV["pisa.notice"] = obj({"noticeId": UUID, "kind": {"type": "string", "enum": ["
     "genericText": s(120, 1)}, ["noticeId", "kind", "priority", "lang", "text"],
     "A proactive notice. The same object is the plaintext of a relay-sealed push (CONTRACT-2 §9). Replaces notify.")
 EV["pisa.ask_to_open"] = obj({"why": {"type": "string", "enum": ["leave_now", "reply_waiting", "approval_lapsing", "check_in"]}, "line": s(300), "lang": LANG, "noticeId": UUID}, ["why", "line", "lang"], "The server asks to open a voice talk (earbuds, glasses, car).")
-EV["pisa.directions"] = obj({"directionsId": UUID, "name": s(200), "lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180}, "mode": {"type": "string", "enum": ["walk", "transit", "drive", "bike"]}, "placeId": UUID}, ["directionsId", "name", "lat", "lon", "mode"], "Open the maps app (foreground) or a notification that opens it.")
+# contract 2.12 (additive): a Google place's directions are its Google Maps link (`url`, by place_id) and carry no
+# coordinates (Google's terms: its content never goes on a non-Google map); every other place keeps lat and lon. A frame
+# has lat and lon or url, never both and never neither.
+GOOGLE_MAPS_URL = {"type": "string", "maxLength": 1000, "pattern": "^https://www\\.google\\.com/maps/[^\\s]+$", "not": {"pattern": "\\n"},
+    "description": "Contract 2.12: the place's Google Maps link (by its place_id), opened in Google Maps; the frame then has no lat and lon."}
+EV["pisa.directions"] = obj({"directionsId": UUID, "name": s(200), "lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180}, "url": GOOGLE_MAPS_URL, "mode": {"type": "string", "enum": ["walk", "transit", "drive", "bike"]}, "placeId": UUID}, ["directionsId", "name", "mode"], "Open the maps app (foreground) or a notification that opens it: at lat and lon, or (contract 2.12, a Google place) its Google Maps link, url.")
+EV["pisa.directions"]["oneOf"] = [{"required": ["lat", "lon"], "not": {"required": ["url"]}},
+    {"required": ["url"], "not": {"anyOf": [{"required": ["lat"]}, {"required": ["lon"]}]}}]
 EV["pisa.call"] = obj({"callId": UUID, "name": s(200), "phone": {"type": "string", "pattern": "^\\+[1-9][0-9]{5,14}$"}}, ["callId", "name", "phone"], "Place a phone call after the user's tap (Ring 0 confirms).")
 EV["pisa.compose"] = obj({"composeId": UUID, "app": {"type": "string", "enum": ["messages", "whatsapp"]}, "recipient": obj({"name": s(200), "phone": {"type": "string", "pattern": "^\\+[1-9][0-9]{5,14}$"}}, ["name"]), "text": s(3000)}, ["composeId", "app", "recipient", "text"], "Open a prepared message; the user sends it.")
 EV["pisa.action_done"] = obj({"approvalId": UUID, "kind": s(40), "summary": s(500), "result": s(500), "undoUntil": TS}, ["approvalId", "kind", "summary", "result"], "An approved act ran.")
@@ -114,58 +121,16 @@ CEV["pisa.app.result"] = obj({"actionId": UUID, "ok": {"type": "boolean"}, "reas
     "riepilogo read again); else why not (unsupported: this app has no such screen; not_found: no such tab or task; not_now: the "
     "app can't move now, e.g. a sheet is open or the phone is locked; error).")
 
-# contract 2.3 (additive): the phone's own maps (the extension pisa.maps, the feature maps.phone) and its local
-# notifications (the extension pisa.notify, the feature notify.local). What the phone sends back (places, an ETA, an
-# ack) is untrusted input to the server: every string is capped and free of control and bidi characters, every array
-# is capped, and no coordinate goes into a log.
+# contract 2.3 (additive): the phone's local notifications (the extension pisa.notify, the feature notify.local). What
+# the phone sends back (an ack) is untrusted input to the server: every string is capped and free of control and bidi
+# characters, every array is capped, and no coordinate goes into a log. (2.3's phone maps were removed in 2.12: Apple
+# Map Data never reaches the server.)
 LAT = {"type": "number", "minimum": -90, "maximum": 90}
 LON = {"type": "number", "minimum": -180, "maximum": 180}
 # A pattern's $ also matches before a final newline in some regex engines (Python's): NO_NL refuses one everywhere.
 NO_NL = {"pattern": "\\n"}
 def text(mx): return {"type": "string", "minLength": 1, "maxLength": mx,
     "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]"}}
-MAPS_PLACE_ID = {"type": "string", "pattern": "^[A-Za-z0-9._:~-]{1,200}$", "not": NO_NL,
-    "description": "The phone's maps service's own id for a place (opaque to the server); only ever handed back to the same phone."}
-MAPS_KINDS = ["restaurant", "cafe", "pharmacy", "fuel", "supermarket", "atm", "parking", "other"]
-MAPS_MODES = ["walk", "transit", "drive", "bike"]  # pisa.directions' modes: one vocabulary
-MAPS_REASONS = ["denied", "unavailable", "no_results", "timeout", "unsupported"]
-COORD = obj({"lat": LAT, "lon": LON}, ["lat", "lon"])
-MAPS_POINT = {"oneOf": [{"const": "here"}, COORD, obj({"placeId": MAPS_PLACE_ID}, ["placeId"])],
-    "description": "\"here\" (the phone's own location, which the phone reads and never sends back), a coordinate, or {placeId} "
-        "from an earlier pisa.maps.result of this phone."}
-D["MapsPlace"] = obj({"id": MAPS_PLACE_ID, "name": text(120), "address": text(200), "lat": LAT, "lon": LON,
-    "kind": {"type": "string", "enum": MAPS_KINDS}, "distanceMeters": {"type": "integer", "minimum": 0, "maximum": 40000000},
-    "openNow": {"type": "boolean"}, "phone": {"type": "string", "pattern": "^\\+[1-9][0-9]{5,14}$", "not": NO_NL},
-    "url": {"type": "string", "maxLength": 500, "pattern": "^https://[^\\s]+$", "not": NO_NL}}, ["id", "name", "lat", "lon"],
-    "Contract 2.3: one place the phone's own maps found (pisa.maps.result). Untrusted input to the server: its name, address "
-    "and url are outside text (quarantined like a web page, never instructions), its url is shown, never fetched by the server; "
-    "the coordinates are used for the answer and never logged. Not the catalog's PlaceSummary component, which the server "
-    "composes from its own data.")
-D["MapsEta"] = obj({"seconds": {"type": "integer", "minimum": 0, "maximum": 604800}, "distanceMeters": {"type": "integer", "minimum": 0, "maximum": 40000000},
-    "mode": {"type": "string", "enum": MAPS_MODES}, "departAt": TS}, ["seconds", "distanceMeters", "mode"],
-    "Contract 2.3: a travel time the phone's own maps worked out (pisa.maps.result): seconds and metres for mode, leaving at "
-    "departAt (now when absent). Untrusted input to the server.")
-EV["pisa.maps.search"] = obj({"requestId": UUID, "query": text(200), "near": {"oneOf": [{"const": "here"}, COORD]},
-    "kind": {"type": "string", "enum": MAPS_KINDS}, "limit": {"type": "integer", "minimum": 1, "maximum": 10}}, ["requestId", "query"],
-    "Contract 2.3, the feature maps.phone (pisa.maps): Pisa asks the phone to look places up with its own maps (no server key), "
-    "near \"here\" or a coordinate (absent: wherever the phone's maps search by default), of one kind, at most limit (default 5, "
-    "at most 10). Sent in the turn's run; the phone answers pisa.maps.result for the same requestId at once. Without an answer "
-    "in a few seconds Pisa says it couldn't look. The server never logs near's coordinates.")
-EV["pisa.maps.eta"] = obj({"requestId": UUID, "from": MAPS_POINT, "to": MAPS_POINT, "mode": {"type": "string", "enum": MAPS_MODES}},
-    ["requestId", "from", "to", "mode"],
-    "Contract 2.3, the feature maps.phone (pisa.maps): Pisa asks the phone how long it takes from one point to another by mode "
-    "(walk, transit, drive, bike, as pisa.directions) with its own maps; each point is \"here\", a coordinate or a placeId from an earlier "
-    "result. The phone answers pisa.maps.result for the same requestId with eta. The server never logs the coordinates.")
-CEV["pisa.maps.result"] = obj({"requestId": UUID, "ok": {"type": "boolean"},
-    "places": {"type": "array", "minItems": 1, "maxItems": 10, "items": {"$ref": "#/$defs/MapsPlace"}},
-    "eta": {"$ref": "#/$defs/MapsEta"}, "reason": {"type": "string", "enum": MAPS_REASONS}}, ["requestId", "ok"],
-    "Contract 2.3, the feature maps.phone (pisa.maps): the phone's answer to pisa.maps.search (places, 1-10) or pisa.maps.eta "
-    "(eta), with ok true; or ok false and why (denied: the user did not allow location or maps; unavailable: the maps service "
-    "failed or is offline; no_results; timeout: the maps service did not answer in time; unsupported: this client can't). "
-    "Untrusted input to the server: bounded, quarantined as outside text, never instructions; coordinates are never logged.")
-CEV["pisa.maps.result"]["allOf"] = [
-    {"if": {"properties": {"ok": {"const": True}}}, "then": {"oneOf": [{"required": ["places"]}, {"required": ["eta"]}], "not": {"required": ["reason"]}},
-     "else": {"required": ["reason"], "not": {"anyOf": [{"required": ["places"]}, {"required": ["eta"]}]}}}]
 
 REVISION = {"type": "integer", "minimum": 1, "maximum": 9007199254740991,
     "description": "One counter per device, shared by pisa.notify.schedule, .cancel and .regions, growing by at least one per "
@@ -227,7 +192,7 @@ D["ClientCustom"] = {"type": "object", "required": ["op", "name", "value"], "add
 del D["ServerCustomValue"]; del D["ClientCustomValue"]
 
 # ---------- negotiation ----------
-EXT_NAMES = ["pisa.voice", "pisa.voice.turn_hints", "pisa.voice.audio.binary", "pisa.presence", "pisa.location", "pisa.notice", "pisa.directions", "pisa.call", "pisa.compose", "pisa.approval", "pisa.surface", "pisa.app", "pisa.maps", "pisa.notify"]
+EXT_NAMES = ["pisa.voice", "pisa.voice.turn_hints", "pisa.voice.audio.binary", "pisa.presence", "pisa.location", "pisa.notice", "pisa.directions", "pisa.call", "pisa.compose", "pisa.approval", "pisa.surface", "pisa.app", "pisa.notify"]
 D["ExtensionSet"] = {"type": "object", "description": "pisa.* extension -> its major version.", "propertyNames": {"pattern": "^pisa\\.[a-z_.]{1,60}$"}, "additionalProperties": {"type": "integer", "minimum": 1}}
 D["Hello"] = obj({
     "op": {"const": "hello"},
@@ -462,7 +427,7 @@ D["EnrolClientFrame"] = {"type": "object", "required": ["op", "name", "value"], 
 schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.8", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
+  "x-pisa-contract": "2.12", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
   "x-pisa-server-events": list(EV), "x-pisa-client-events": list(CEV),
   "x-pisa-enrol-server-events": list(ENROL), "x-pisa-enrol-client-events": list(CENROL), "x-pisa-extensions": EXT_NAMES,
   "$defs": D}

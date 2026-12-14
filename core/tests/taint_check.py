@@ -25,7 +25,6 @@ from pisa.domain import taint
 DOOR_MODULES = frozenset(
     {
         "pisa.brain.research_tools",
-        "pisa.connectors.apple_maps",
         "pisa.connectors.google_maps",
         "pisa.connectors.tavily",
         "pisa.connectors.web_reader",

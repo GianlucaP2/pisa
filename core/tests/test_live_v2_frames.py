@@ -340,6 +340,7 @@ EVENT_FIXTURES = {
     "say_audio.json": ("pisa.voice.audio", "pisa.voice"),
     "focus.json": ("pisa.surface.focus", "pisa.surface"),
     "directions.json": ("pisa.directions", "pisa.directions"),
+    "directions_google.json": ("pisa.directions", "pisa.directions"),  # contract 2.12: its link, no lat/lon
     "call.json": ("pisa.call", "pisa.call"),
     "compose.json": ("pisa.compose", "pisa.compose"),
     "notify_check_in.json": ("pisa.notice", "pisa.notice"),
@@ -353,6 +354,20 @@ def _event_message(fixture: str) -> Any:
     if raw["type"] == "say_audio":
         raw |= {"notification_id": str(uuid.uuid4()), "final": True}
     return message_of(raw)
+
+
+def test_a_google_place_s_directions_frame_is_its_link_and_no_coordinates() -> None:
+    """Contract 2.12: `pisa.directions` with `url` carries no lat or lon; a frame has one or the other, never
+    both and never neither (the v1 fixtures `invalid/directions_*` are refused as `/v2/live` refuses them)."""
+    s = session()
+    assert s._write_message(_event_message("directions_google.json"))
+    [value] = [f["event"]["value"] for f in checked(s.live.kept(), 1) if f["event"]["type"] == "CUSTOM"]
+    assert (
+        value["url"].startswith("https://www.google.com/maps/") and "lat" not in value and "lon" not in value
+    )
+    for bad in ("directions_url_and_coordinates.json", "directions_without_a_place.json"):
+        with pytest.raises(ValueError):
+            message_of((FIXTURES / "invalid" / bad).read_text())
 
 
 def test_the_extension_map_covers_every_pisa_event_the_server_sends() -> None:

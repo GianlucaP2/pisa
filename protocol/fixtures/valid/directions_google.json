@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "00000000-0000-4000-8000-000000009032",
+  "ts": "2026-10-21T14:14:00+02:00",
+  "type": "directions",
+  "directions_id": "00000000-0000-4000-8000-000000000542",
+  "name": "Bar Esempio",
+  "mode": "walk",
+  "url": "https://www.google.com/maps/search/?api=1&query=Bar%20Esempio&query_place_id=ChIJbarEsempio0001"
+}

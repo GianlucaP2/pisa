@@ -58,7 +58,7 @@ async def answer(
         for sentence in splitter.feed(briefing.text):
             await emit(sentence, False, briefing.lang)
         await runtime.conversations.remember(  # emails' words, retold
-            device_id, text, lang, briefing.text, briefing.lang, outside=["briefing"]
+            device_id, text, lang, briefing.text, briefing.lang, outside=["briefing"], read=briefing.read
         )
         # The briefing is newer than any question Pisa asked before it (newest wins).
         runtime.conversations.asked_nothing(device_id)

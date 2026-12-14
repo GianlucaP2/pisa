@@ -54,7 +54,13 @@ from pisa.services.errands import ErrandsService
 from pisa.services.explore import ExploreService
 from pisa.services.follow import FollowService
 from pisa.services.google import GoogleService
-from pisa.services.google_sync import reconcile_gmail, sync_calendar, sync_gmail
+from pisa.services.google_sync import (
+    fetch_window,
+    list_window_ids,
+    reconcile_gmail,
+    sync_calendar,
+    sync_gmail,
+)
 from pisa.services.guardian_tick import GuardianService
 from pisa.services.handoffs import HandoffService
 from pisa.services.held_turns import HeldTurns
@@ -137,6 +143,21 @@ def erase_kit(settings: Settings) -> Perception | None:
     then refuses: `PerceptionNotWired`)."""
     d = deps_for(settings)
     return Perception(d.types, d.rule, d.blobs) if d is not None else None
+
+
+def _perception_on(this: Later["Runtime"], enabled: Any) -> Callable[[], Awaitable[bool]]:
+    """Whether their opt-in to the second reading is on, for the offers (the open list's tool needs it): no,
+    while the feature is off on this server or the store is not there."""
+
+    async def on() -> bool:
+        if not experimental.on("perception", enabled):
+            return False
+        try:
+            return (await this().perception.state()).enabled
+        except Exception:  # the store is not migrated here, or the loop is not wired: nothing is open
+            return False
+
+    return on
 
 
 @dataclass
@@ -334,7 +355,6 @@ class Runtime:
             pool,
             keys,
             http,
-            team_id=settings.apns_team_id,
             owner=owner,
             clock=clock,
             hard_limits=hard,
@@ -517,6 +537,8 @@ class Runtime:
         )
         # the honesty rail: "te lo ricordo alle …" only when the reminder reaches them (`phone_notify.Reach`)
         assistant_data.reach = Reach(pool, owner, settings, push, clock)
+        # the open list (D-188): the chat tool reads the loop's façade, built below, once a turn calls it
+        assistant_data.open_matters_source = lambda lang: this().perception.open_matters(lang)
         # Pisa's own views (recipes of read-only reads and sheet blocks); the user loop: "mostrami il report"
         # opens the week's talk report (Pisa's built-in view)
         view_reads = ViewReads(assistant_data, place_data, owner=owner, clock=clock, public=public)
@@ -654,7 +676,7 @@ class Runtime:
                 connectors=sources,
                 enabled=enabled,
                 places_unset=place_providers.unset,
-                rows=OfferFacts(pool, autopilot.aire_asked).rows,
+                rows=OfferFacts(pool, autopilot.aire_asked, perception_on=_perception_on(this, enabled)).rows,
             ),
         )
         # the night's engines: their calls through the gateway on the night's budget, their searches through
@@ -717,6 +739,8 @@ class Runtime:
                 deps=lambda: deps_for(settings),
                 reader=extract_reader(gateway, lambda: deps_for(settings)),
                 ready=readiness(pool, ai_service, settings.ollama_base_url),
+                fetch=lambda days: fetch_window(pool, google, days),
+                list_ids=lambda days: list_window_ids(pool, google, days),
             ),
             learn=learn,
             learn_ask=learn_ask,

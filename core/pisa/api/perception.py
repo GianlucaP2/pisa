@@ -36,7 +36,8 @@ from pisa.api.rest import ERROR_RESPONSES
 from pisa.domain import disclosure as disclosure_rules
 from pisa.domain import erase as erase_rules
 from pisa.domain.errors import PisaError
-from pisa.perception.live import reply
+from pisa.logging import get_logger
+from pisa.perception.live import open_list, reply
 from pisa.perception.store import export as export_store
 from pisa.perception.store import policy as promotion
 from pisa.perception.store import questions
@@ -45,8 +46,10 @@ from pisa.services.perception_live import NotReady
 from pisa.services.runtime import Runtime
 from pisa.settings import get_perception_settings
 
+_log = get_logger("pisa.api.perception")
 FEATURE = "perception"  # the experimental feature (`PISA_EXPERIMENTAL`) that makes the routes exist
 UNDO = "undo"
+BACKFILL_OP = "perception_backfill"  # the signed past-days read (contract 2.12), target `days:<n>`
 CONTENT_FROM = "2.10"  # the contract minor from which the two reads carry real content (`X-Pisa-Contract`)
 
 
@@ -67,6 +70,7 @@ class StateLike(Protocol):
     started_at: datetime | None
     paused_code: str | None
     paused_since: datetime | None
+    backfill: Any
 
 
 class Perception(Protocol):
@@ -77,9 +81,13 @@ class Perception(Protocol):
 
     async def state(self) -> StateLike: ...
     async def turn_on(self) -> StateLike: ...
+    async def start_backfill(self, days: int) -> StateLike: ...
+    async def stop_backfill(self) -> StateLike: ...
+    async def backfill_preview(self, days: int) -> dict[str, Any]: ...
     async def turn_off(self) -> StateLike: ...
     async def questions(self, lang: str) -> dict[str, Any]: ...
     async def maybe_late(self, lang: str) -> list[dict[str, Any]]: ...
+    async def open_matters(self, lang: str) -> dict[str, Any]: ...
     async def answer(
         self, question: str, reply: str, choice: str | None, answer_id: str, device: str, op_id: str,
         lang: str,
@@ -162,7 +170,13 @@ async def _ready(runtime: Runtime, device: Device, lang: str) -> dict[str, bool]
 
 async def _view(runtime: Runtime, device: Device, lang: str, state: StateLike) -> dict[str, Any]:
     """`PerceptionState` from the façade's state: codes, instants and counts only."""
+    shown = getattr(state, "backfill", None)
     return {
+        **(
+            {"backfill": {"state": shown.state, "read": shown.read, "total": shown.total}}
+            if shown is not None
+            else {}
+        ),
         "enabled": state.enabled,
         "key_promotion": await runtime.settings_service.key_promotion(),
         "since": state.started_at if state.enabled else None,
@@ -195,8 +209,9 @@ async def set_state(
     a key it can stand behind (signed: op `perception_key_promotion`, target `on` or `off`; the answer is the
     state, with `key_promotion`). It is off on a fresh install, and only this signed call changes it.
     Turn the second reading on (signed: op `perception_on`, target `on`, class `egress`) or off (op
-    `perception_off`, target `off`). Only the mail that arrives after it is turned on is read. What pisa
-    already worked out stays under its retention. With `delete`, off and everything pisa worked out from their
+    `perception_off`, target `off`). Only the mail that arrives after it is turned on is read; the past
+    days are their own signed act (contract 2.12, `POST /v1/perception/backfill`). What pisa already worked
+    out stays under its retention. With `delete`, off and everything pisa worked out from their
     mail is deleted now (a job, in `erase`; op `erase`, target `perception:<YYYY-MM-DD>` of tomorrow). 403
     `biometric_required` or `signature_kind_required`; 409 `model_not_configured`, `ai_consent_required` or
     `perception_blob_root_missing` when it cannot start; 404 `not_found` while the feature is off."""
@@ -229,6 +244,61 @@ async def set_state(
         device_id=signed.device_id,
     )  # fmt: skip
     return await _view(runtime, device, str(lang), await service.turn_off())
+
+
+@router.post(
+    "/perception/backfill", response_model=schemas.PerceptionState, response_model_exclude_unset=True
+)
+async def start_backfill(
+    body: schemas.BackfillIn, device: DeviceDep, runtime: RuntimeDep, lang: LangDep, signed: SignedDep,
+    service: Service,
+) -> dict[str, Any]:  # fmt: skip
+    """Contract 2.12 (D-188): read the mail of the past `days` days too, once for each time reading is
+    turned on: its own signed act (op `perception_backfill`, target `days:<n>`, class `egress`), so the
+    signature names the days. The answer comes at once, with `backfill` `running`: pisa fetches the days past
+    its 7-day store and reads them afterwards, on the read's own cost cap, with the same rules as new mail.
+    403 `biometric_required` or `signature_kind_required`; 404 `not_found` while reading is off (or the
+    feature is); 400 `validation_failed` a second time in the same opt-in; 409 `model_not_configured`,
+    `ai_consent_required` or `perception_blob_root_missing` when it cannot start."""
+    await runtime.autopilot.keys.guard(
+        BACKFILL_OP, f"days:{body.days}", signed.nonce, signed.signature, signed.key_id, always=True,
+        device_id=signed.device_id,
+    )  # fmt: skip
+    try:
+        started = await service.start_backfill(body.days)
+    except NotReady as not_ready:
+        raise not_ready.error(str(lang)) from None
+    return await _view(runtime, device, str(lang), started)
+
+
+@router.post(
+    "/perception/backfill/stop", response_model=schemas.PerceptionState, response_model_exclude_unset=True
+)
+async def stop_backfill(
+    device: DeviceDep, runtime: RuntimeDep, lang: LangDep, service: Service
+) -> dict[str, Any]:
+    """Contract 2.12: stop the past-days read only. No further mail of it is read, its `backfill.state`
+    becomes `stopped`, the fetched mail it will never read is deleted, and reading itself stays on. Not
+    signed: it only does less. With no read running, the state as it is (no error)."""
+    return await _view(runtime, device, str(lang), await service.stop_backfill())
+
+
+@router.get("/perception/backfill-preview", response_model=schemas.BackfillPreview)
+async def backfill_preview(
+    _: DeviceDep,
+    service: Service,
+    days: Annotated[int, Query(ge=1, le=30, description="the past days to read, 1 to 30")],
+) -> dict[str, Any]:
+    """Contract 2.12: what the read of the past `days` days would do, before the user signs it: the
+    mails that would reach the model and the read's own cost cap. A pure read of counts (no mail text, no
+    sender), allowed while the second reading is off; 400 `validation_failed` for `days` outside 1 to 30; 409
+    when it cannot start (`model_not_configured`, `ai_consent_required`, `perception_blob_root_missing`); 404
+    `not_found` while the feature is off."""
+    try:
+        stated = await service.backfill_preview(days)
+    except NotReady as not_ready:
+        raise not_ready.error() from None
+    return {"mails": stated["mails"], "cap_eur": stated["cap_eur"]}
 
 
 @router.get(
@@ -265,6 +335,32 @@ async def maybe_late(
     served = cards_on(runtime) and client_at_least(contract, CONTENT_FROM)
     items = await service.maybe_late(str(lang)) if served else []
     return {"items": items, "day": _today(runtime).isoformat()}
+
+
+@router.get("/perception/matters", response_model=schemas.OpenMatters)
+async def open_matters(_: DeviceDep, lang: LangDep, service: Service) -> dict[str, Any]:
+    """Contract 2.12: what is still open from their mail, the same matters as the chat's open list: the open
+    ones and those closed in the last 7 days, the user's own only. Structured fields only: ids, kinds, states,
+    the party's name as the mail wrote it, a wait's event, side and day, the mails' ids; no sentence and no
+    mail text. A pure read; empty while the user's opt-in is off (no cards' gate: it is a pull, as the
+    chat's); 404 `not_found` while the feature is off."""
+    found = await service.open_matters(str(lang))
+    items = [
+        {
+            "matter_id": it["matter_id"],
+            "kind": it["kind"],
+            "party": it["party"],
+            "state": it["state"],
+            "waits_for": None
+            if it["waits_for"] is None
+            else {k: it["waits_for"][s] for k, s in (("event", "event"), ("by", "by"), ("due", "due_on"))},
+            "closed_at": it["closed_at"],
+            "mails": [ref.removeprefix("email:") for ref in it["sources"]],
+        }
+        for it in found["items"]
+    ]
+    _log.info("perception_matters_read", items=len(items), open=sum(it["closed_at"] is None for it in items))
+    return {"items": items, "closed_days": open_list.CLOSED_DAYS}
 
 
 @router.get("/questions", response_model=schemas.QuestionList)

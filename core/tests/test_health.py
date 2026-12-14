@@ -126,7 +126,19 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 # 0.1.18 (contract 2.11, all additive): GET /v1/conversations and /v1/conversations/{id}/turns
 # (ConversationList, ConversationTurns, ShownObject), the turn error codes (ErrorBody's code enum),
 # the discovery's 2.11 line.
-PUBLISHED_CONTRACT_SHA256 = "bd095d721e04657a27f6f6a39935d7a073a2bea0a76cbf81b001ddff13bbaec0"
+# 0.1.19 (contract 2.12, additive): POST /v1/perception takes the optional `backfill_days` (PerceptionIn; the
+# signed target `on:<days>` is said in ChallengeIn.target and the route's description); GET
+# /v1/perception/backfill-preview (BackfillPreview); PerceptionState gains the optional `backfill`
+# (PerceptionBackfill: state running, done, stopped_at_cap, stopped or failed; read, total).
+# 0.1.19 (contract 2.12): GET /v1/perception/matters (OpenMatters, OpenMatter, MatterWait); the discovery's
+# 2.12 line (DiscoveryContract, ServerDiscovery's example); and, not additive, ConnectionEntry.kind loses
+# `phone_maps` (the phone's own maps are removed). The past-days read becomes its own signed act: POST
+# /v1/perception/backfill (BackfillIn; op `perception_backfill`, target `days:<n>`, in ChallengeIn) and POST
+# /v1/perception/backfill/stop; PerceptionIn loses `backfill_days` and forbids unknown fields. No Apple data:
+# Place loses `apple_id`, PlaceDetails `apple_place_id`, PlaceKey `key_id` (and forbids unknown fields),
+# PlaceProvider.id and PlacesSettings' orders lose `apple`. Each place names its provider (google, osm or
+# user): PlaceSources.search becomes that enum (never null), PlaceSummary gains `provider`.
+PUBLISHED_CONTRACT_SHA256 = "c43dc01ed2bbf2d1260c78863625ad5026f18587fcf146df44a57ebc8b2b5f3a"
 
 
 def _contract(doc: dict[str, object]) -> str:

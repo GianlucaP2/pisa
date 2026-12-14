@@ -6,15 +6,18 @@ import asyncio
 import math
 import uuid
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
+from pisa.services import conversation_history, turns
 from pisa.services.briefing import BriefingService
+from pisa.services.conversation import ConversationService
 from pisa.services.tasks import TasksService
 from tests.assistant_env import add_event, add_task, rome, set_settings
-from tests.conftest import Clock, FakeModels, dsn
+from tests.conftest import Clock, FakeModels, dsn, pair
 from tests.owner import owner_at
 from tests.places_env import at_location, place_env
 from tests.places_fake import SPEED_M_PER_MIN, FakePlaces, _metres
@@ -105,7 +108,6 @@ def test_no_fresh_location_no_travel(db, secrets_key) -> None:  # type: ignore[n
 
 
 def test_a_place_that_closes_before_the_task_is_due(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
-    set_settings(db, {"places": {"search": ["google", "apple"]}})
     poste = place_for(db, secrets_key, "Poste Italiane")
     task = add_task(db, "Spedire il pacco", rome(2026, 10, 20).date())  # due today (by 23:59)
     other = add_task(db, "Ritirare la raccomandata", rome(2026, 10, 20, 11))  # due before closing: fine
@@ -136,3 +138,57 @@ def test_the_word_limit_holds(db, secrets_key) -> None:  # type: ignore[no-untyp
     assert len(text.split()) <= 20
     request = next(m for m in models.seen_messages[0] if isinstance(m, ModelRequest))  # type: ignore[attr-defined]
     assert "at most 20 words" in (request.instructions or "")
+
+
+# --- the briefing phrase's reply, kept in the conversation (D-183) ---------------------------------------
+
+
+def phrase_reply(db: psycopg.Connection, secrets_key: str, models: FakeModels) -> str:
+    """The briefing phrase through the turn's one path (`turns.answer`); the reply the conversation keeps."""
+    device = uuid.UUID(pair(db)[0])
+
+    async def emit(delta: str, final: bool, lang: str = "it-IT") -> None:
+        return None
+
+    async def go() -> None:
+        async with place_env(dsn(db), secrets_key, FakePlaces(), Clock(NOW), models) as env:
+            tasks = TasksService(env.pool, owner=owner_at(), clock=env.clock)
+            runtime = SimpleNamespace(
+                briefings=BriefingService(
+                    env.pool, env.places._gateway, tasks, owner=owner_at(), clock=env.clock, places=env.places
+                ),
+                conversations=ConversationService(
+                    env.pool, env.places._gateway, owner=owner_at(), clock=env.clock
+                ),
+            )
+            await turns.answer(
+                runtime,  # type: ignore[arg-type]
+                device, "Buongiorno Pisa", "it-IT", emit, trace_id="t", speaker=None, senders={},
+            )  # fmt: skip
+
+    asyncio.run(go())
+    [content] = [r[0] for r in db.execute("SELECT content FROM messages WHERE role = 'assistant'").fetchall()]
+    return content
+
+
+POSTE_SAID = "Poste Italiane (3,1 stelle, 512 recensioni) chiude alle 13:35: spedisci il pacco prima."
+
+
+def test_the_kept_briefing_reply_holds_no_google_name_or_value(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    poste = place_for(db, secrets_key, "Poste Italiane")
+    task = add_task(db, "Spedire il pacco", rome(2026, 10, 20).date())
+    db.execute("UPDATE tasks SET place_id = %s WHERE id = %s", (poste, uuid.UUID(task)))
+    models = FakeModels()
+    models.default = POSTE_SAID
+    content = phrase_reply(db, secrets_key, models)
+    for value in ("Poste Italiane", "3,1", "512", "13:35"):
+        assert value not in content, value
+    assert f"⟦place:{poste}⟧" in content
+    assert conversation_history.FACT_MARK in content
+
+
+def test_the_same_numbers_with_no_google_place_read_are_kept_as_written(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    add_task(db, "Spedire il pacco", rome(2026, 10, 20).date())
+    models = FakeModels()
+    models.default = POSTE_SAID
+    assert phrase_reply(db, secrets_key, models) == POSTE_SAID

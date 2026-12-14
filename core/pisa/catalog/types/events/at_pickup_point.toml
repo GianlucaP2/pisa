@@ -1,0 +1,17 @@
+# The event kind `at_pickup_point`: what the reader looks for, and who must have written it (`author`).
+act = "report_done"
+author = "any"
+guideline = "The parcel is waiting for the user at a pickup point, a locker or a post office, to be collected. A parcel handed to the addressee or a neighbour is delivered; one collected is `collected`."
+
+[[examples]]
+lang = "it"
+text = "Il pacco è stato consegnato al punto di ritiro."
+
+[[examples]]
+lang = "en"
+text = "Your parcel is ready for collection at the locker, until the 20th."
+
+[[examples]]
+lang = "fr"
+text = "Votre colis a été retiré par le client."
+not = true

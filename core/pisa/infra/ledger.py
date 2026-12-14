@@ -201,12 +201,16 @@ async def get_eval_month_cap(
     return max(Decimal(0), min(wanted, room))
 
 
-async def spent_since(conn: AsyncConnection, since: datetime, which: Budget = "owner") -> Decimal:
-    """What `which` budget spent since then (the user's: never an eval's)."""
+async def spent_since(
+    conn: AsyncConnection, since: datetime, which: Budget = "owner", *, outside_jobs: tuple[str, ...] = ()
+) -> Decimal:
+    """What `which` budget spent since then (the user's: never an eval's), less its calls of the jobs
+    `outside_jobs`."""
     row = await (
         await conn.execute(
-            f"SELECT {spend.SPEND} FROM llm_calls WHERE created_at >= %s AND budget = %s",  # noqa: S608
-            (since, which),
+            f"SELECT {spend.SPEND} FROM llm_calls WHERE created_at >= %s AND budget = %s "  # noqa: S608
+            "AND NOT (coalesce(job, '') = ANY(%s::text[]))",
+            (since, which, list(outside_jobs)),
         )
     ).fetchone()
     return Decimal(row[0]) if row else Decimal(0)
@@ -247,6 +251,9 @@ class BudgetCap:
     # the budgets whose rows it counts; empty: its own budget's only
     counts: tuple[Budget, ...] = ()
     log_amounts: bool = True  # False: the warning carries the event only, no amount
+    # the jobs whose calls this cap leaves out: a read with a cap of its own (the past-days read of
+    # perception, D-188) never spends the day's; the user's caps and the hard limit still count it
+    outside_jobs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -411,6 +418,7 @@ BUDGETS: dict[Budget, BudgetRules] = {
                 _perception_refused,
                 "perception_cap_hit",
                 log_amounts=False,
+                outside_jobs=("perception_backfill",),
             ),
             BudgetCap(
                 "perception owner day",
@@ -486,7 +494,7 @@ async def _refusal(
         elif cap.slot_prefix:
             spent = await _slots_spent(conn, since, which, cap.slot_prefix)
         else:
-            spent = await spent_since(conn, since, which)
+            spent = await spent_since(conn, since, which, outside_jobs=cap.outside_jobs)
         amount = await cap.cap(conn, now, tz, hard)
         if spent + extra > amount:
             if cap.log_event is not None:

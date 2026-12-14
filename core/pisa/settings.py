@@ -83,8 +83,8 @@ class Settings(CatalogSettings):
     api_tls_key: str = ""
 
     # APNs: the Apple team and the app's bundle id (the push topic). Not secret. The .p8 key itself is
-    # stored encrypted on the server with `pisa secrets set-apns`. Unset: pushes (and the Apple Maps key,
-    # which signs with the same team id) fail with a message naming PISA_APNS_TEAM_ID / PISA_APNS_TOPIC.
+    # stored encrypted on the server with `pisa secrets set-apns`. Unset: pushes fail with a message naming
+    # PISA_APNS_TEAM_ID / PISA_APNS_TOPIC.
     apns_team_id: str | None = None
     apns_topic: str | None = None
     # App Attest (contract 2.8): the App ID is `<apns_team_id>.<apns_topic>`; the environment the app's keys
@@ -165,10 +165,6 @@ class Settings(CatalogSettings):
     # and per calendar month (`pisa/infra/hard_limit.py`). The caps the app sets can only be lower.
     hard_daily_eur: Decimal = Decimal("3")
     hard_monthly_eur: Decimal = Decimal("30")
-    # The phone's own maps first (contract 2.3, `pisa.maps`, the feature `maps.phone`): in a turn on an app
-    # that granted it, a place search or a travel time is asked of the phone before any server provider. Off:
-    # the extension is never granted and the feature never listed. Off in review mode too.
-    phone_maps_enabled: bool = True
     # The phone's own notifications (contract 2.3, `pisa.notify`, the feature `notify.local`): an app that
     # granted it is sent the next 7 days of reminders, task, calendar and leave alerts (at most 50) and the
     # places to watch (at most 20) to schedule itself, so they fire with Pisa closed and no key on the server.

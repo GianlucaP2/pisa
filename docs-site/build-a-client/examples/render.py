@@ -151,11 +151,6 @@ class Conversation:
             self.out(f"[open {v['target']} {v.get('id', '')}] -> pisa.app.result {{ok: true}}")
         elif name == "pisa.app.changed":
             self.out(f"[read again: {', '.join(v['views'])}]")  # GET /v1/briefings/latest for the riepilogo
-        elif name in ("pisa.maps.search", "pisa.maps.eta"):
-            # contract 2.3 (pisa.maps): ask the phone's own maps, then answer pisa.maps.result (maps.md);
-            # never log a coordinate
-            what = f"search {v['query']!r}" if name == "pisa.maps.search" else f"eta by {v['mode']}"
-            self.out(f"[maps {what}] -> pisa.maps.result {{requestId: {v['requestId'][:8]}…}}")
         elif name in ("pisa.notify.schedule", "pisa.notify.cancel", "pisa.notify.regions"):
             # contract 2.3 (pisa.notify): apply it on the phone, then answer pisa.notify.ack (notify.md)
             count = len(v.get("items") or v.get("ids") or v.get("regions") or [])

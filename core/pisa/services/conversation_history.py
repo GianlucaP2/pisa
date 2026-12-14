@@ -14,7 +14,7 @@ import copy
 import json
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from psycopg import AsyncConnection
@@ -22,10 +22,11 @@ from psycopg import AsyncConnection
 from pisa.brain.findings import facts_cells
 from pisa.brain.present_tools import compare_cell, compare_criterion
 from pisa.domain.errors import PisaError
-from pisa.domain.places import MARKED_PLACE, mark_place, unread_label
+from pisa.domain.places import FACT_MARK, MARKED_PLACE, ON_THE_CARD, mark_place, unread_label
 from pisa.domain.visual import FINDINGS_COLUMNS
 
 if TYPE_CHECKING:
+    from pisa.ports.places import ProviderPlace
     from pisa.services.places import PlacesService
 
 FIRST_LINE = 80
@@ -47,12 +48,6 @@ _PLACE_FACTS = ("rating", "rating_count", "open_now", "price_level", "closes_at"
 _GOOGLE_CRITERIA = ("open", "price", "rating")  # a comparison's cells that are Google's facts
 _TABLE_FACTS = {2: "rating", 3: "open", 4: "price"}  # the findings table's Google columns
 _SOURCES_MAX = 4  # a places card's sources (the protocol's)
-
-# Where a Google value (address, phone, rating, review count, opening or closing time) the turn's Google
-# results carried was written in a reply (D-183): a mark that says only that a fact stood there. Read back
-# (`turns`) it is the card's words, since pisa keeps the value no longer.
-FACT_MARK = "\u27e6fact\u27e7"
-ON_THE_CARD = {"en-US": "(on the card)", "it-IT": "(nella scheda)"}  # A1's wording
 
 
 def _walk(value: Any, change: Callable[[str], str]) -> Any:
@@ -256,6 +251,25 @@ async def turn_values(conn: AsyncConnection, messages: list[Any] | None, names: 
         elif tool == "open_at":
             for until in _UNTIL.findall(text):
                 _times(found, hours, until)
+    return Values(frozenset(v for v in found if v), frozenset(hours))
+
+
+def read_values(places: "Iterable[ProviderPlace]") -> Values:
+    """The values of the Google places a turn read without a tool (the briefing's): the address, phone,
+    rating, review count and opening and closing times, in the formats a reply writes them."""
+    found: set[str] = set()
+    hours: set[str] = set()
+    for place in places:
+        if place.provider != "google":
+            continue
+        found |= {v.strip() for v in (place.address, place.phone) if v}
+        if place.rating is not None:
+            found |= {str(place.rating), str(place.rating).replace(".", ",")}
+        if place.rating_count is not None:
+            n = place.rating_count
+            found |= {str(n), f"{n:,}", f"{n:,}".replace(",", ".")}
+        times = [t for p in place.weekly + place.current for t in (p.open, p.close) if t]
+        _times(found, hours, " ".join(times))
     return Values(frozenset(v for v in found if v), frozenset(hours))
 
 

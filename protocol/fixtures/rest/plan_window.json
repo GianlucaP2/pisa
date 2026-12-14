@@ -14,7 +14,7 @@
       "title": "4 min on foot",
       "mode": "walk",
       "minutes": 4,
-      "provider": "apple",
+      "provider": "google",
       "to_place_id": "5f8fd6c8-7107-4001-aad7-797190c1a9e1",
       "leave_at": "2026-10-24T11:30:00+02:00"
     },
@@ -36,7 +36,7 @@
       "title": "29 min by public transport",
       "mode": "transit",
       "minutes": 29,
-      "provider": "apple",
+      "provider": "google",
       "to_place_id": "0de99273-1cbd-4bab-bf6c-78131e1c5f50",
       "leave_at": "2026-10-24T12:24:00+02:00"
     },
@@ -59,7 +59,7 @@
   ],
   "unplanned": [],
   "sources": {
-    "routes": "apple",
+    "routes": "google",
     "skipped": []
   }
 }

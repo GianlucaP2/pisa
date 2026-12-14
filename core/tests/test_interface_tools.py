@@ -807,6 +807,18 @@ def test_compare_cells_come_only_from_this_turn_s_results() -> None:
         assert missing.startswith("Not shown") and len(phone.sent) == 1  # a place this turn didn't find
 
 
+def test_each_compare_row_names_its_place_s_provider() -> None:
+    """Contract 2.12: the app picks the map a place may be shown on from its provider (Google's terms)."""
+    with decisions.collecting():
+        facts = {pid: {"name": f"Posto {pid}", "provider": token}
+                 for pid, token in (("p1", "google"), ("p2", "osm"), ("p3", "user"))}  # fmt: skip
+        phone = _Phone()
+        tools = _tools(_turn_with("confrontali", phone, facts))
+        asyncio.run(tools["compare_places"](place_ids=["p1", "p2", "p3"], criteria=["distanza"]))
+        rows = phone.sent[0]["object"]["data"]["rows"]
+        assert [r["provider"] for r in rows] == ["google", "osm", "user"]
+
+
 # --- The unprompted voice rate, a RAIL in the dispatcher -------------------------------------------
 
 

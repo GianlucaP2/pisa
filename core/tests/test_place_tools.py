@@ -21,6 +21,7 @@ from tests.live_app import live
 from tests.owner import owner_at
 from tests.places_env import HERE_MILAN, place_env
 from tests.places_fake import FakePlaces
+from tests.support.fake_secrets import google_api_key
 from tests.test_places import research_model
 
 NOW = datetime(2026, 10, 20, 11, 0, tzinfo=UTC)  # Tuesday 13:00 in Rome
@@ -55,9 +56,11 @@ def ask(
     fake: FakePlaces | None = None,
     location: tuple[float, float] | None = HERE_MILAN,
     weathers: list[dict[str, Any]] | None = None,
+    osm_on: bool = False,
 ) -> tuple[str, list[PlaceCard]]:
     """One utterance whose model calls the tool; returns (the tool's result, the cards sent). `weathers`, when
-    given, collects get_weather's WeatherSummary cards (an app that picked core:2)."""
+    given, collects get_weather's WeatherSummary cards (an app that picked core:2); `osm_on`: OpenStreetMap
+    on."""
     device_id = uuid.UUID(pair(db)[0])
     if location is not None:
         db.execute(
@@ -82,7 +85,9 @@ def ask(
     cards: list[PlaceCard] = []
 
     async def go() -> str:
-        async with place_env(dsn(db), secrets_key, fake or FakePlaces(), _clock(), models) as env:
+        async with place_env(
+            dsn(db), secrets_key, fake or FakePlaces(), _clock(), models, osm_on=osm_on
+        ) as env:
             service = conversation(
                 env.pool, env.places._gateway, owner=owner_at(), clock=env.clock, places=env.assistant
             )
@@ -126,17 +131,11 @@ def data_of(text: str) -> str:
     return body
 
 
-@pytest.fixture(autouse=True)
-def apple_first(db: psycopg.Connection) -> None:
-    """Apple code stays until it is removed, not in the default order: these tests ask for it."""
-    set_settings(db, {"places": {"search": ["apple", "google"], "routes": ["apple", "google"]}})
-
-
 def test_where_am_i(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     add_event(db, "Pranzo con Nino", NOW + timedelta(hours=1), location="Trattoria da Mario")
-    text, cards = ask(db, secrets_key, "where_am_i", {})
+    text, cards = ask(db, secrets_key, "where_am_i", {}, osm_on=True)  # OpenStreetMap names the address
     assert data_of(text) == (
-        "Address: Piazza della Finzione, 20122 Milano MI, Italia\nCoordinates: 45.46500, 9.09200\n"
+        "Address: Piazza della Finzione, 20122 Milano, Italia\nCoordinates: 45.46500, 9.09200\n"
         "Location age: 3 min (accuracy 12.0 m)\nNext: Pranzo con Nino at Tue 14:00, place: Trattoria da Mario"
     )
     assert cards == []
@@ -151,19 +150,20 @@ def test_map_search(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     text, cards = ask(db, secrets_key, "map_search", {"query": "Milano", "near": "here"})
     lines = data_of(text).split("\n")
     assert lines[0].startswith(
-        "1. Trattoria da Mario, restaurant, Via Immaginaria 1, 20121 Milano MI, Italia, 156 m away"
+        "1. Trattoria da Mario, italian_restaurant, Via Immaginaria, 1, 20121 Milano MI, Italia, 156 m away"
     )
-    assert lines[1].startswith("2. Farmacia Centrale, pharmacy") and len(lines) == 2
+    assert lines[1].startswith("2. Poste Italiane, post_office") and len(lines) == 2
     assert cards == []  # a search sends no card: show_places or place_details do
 
 
-def test_a_search_apple_cant_answer_goes_to_google(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+def test_a_search_google_cant_answer_goes_to_openstreetmap(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     """Once: "a bakery for a coffee and a pastry" found nothing and Pisa said there was none. When
     the first provider finds nothing, the next one is asked."""
     fake = FakePlaces()
-    text, _ = ask(db, secrets_key, "map_search", {"query": "Poste", "near": "here"}, fake=fake)
-    assert data_of(text).startswith("1. Poste Italiane")
-    assert "apple.search" in fake.routes() and "google.search" in fake.routes()
+    args = {"query": "Farmacia Centrale", "near": "here"}
+    text, _ = ask(db, secrets_key, "map_search", args, fake=fake, osm_on=True)
+    assert data_of(text).startswith("1. Farmacia Centrale")
+    assert "google.search" in fake.routes() and "osm.search" in fake.routes()
 
 
 def test_an_empty_search_says_so(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
@@ -188,13 +188,13 @@ def test_place_details_sends_the_card(db, secrets_key) -> None:  # type: ignore[
     assert "Phone: +39 02 0000 4567" in facts and "Rating: 4.5 from 1240 reviews" in facts
     assert "Hours: open now, changes Tue 15:00." in facts and "Price level: 2 of 4" in facts
     assert "Review (5): Cotoletta perfetta" in facts
-    assert "From here" not in facts and "apple.etas" not in fake.routes()  # no route call: travel_time's
+    assert "From here" not in facts and "google.matrix" not in fake.routes()  # no route call: travel_time's
     [card] = cards
     assert card.title == "Trattoria da Mario"
     assert card.lines == [
         "Open until 15:00",
         "4.5 (1,240 reviews)",
-        "Via Immaginaria 1, 20121 Milano MI, Italia",
+        "Via Immaginaria, 1, 20121 Milano MI, Italia",
     ]
     uuid.UUID(card.place_id)
 
@@ -211,17 +211,17 @@ def test_place_details_unknown(db, secrets_key) -> None:  # type: ignore[no-unty
     [
         (
             {"destination": "Trattoria da Mario", "mode": "walk"},
-            "To Trattoria da Mario: 2 min on foot, 0.2 km (from apple).",
+            "To Trattoria da Mario: 2 min on foot, 0.2 km (from google).",
             True,
         ),
         (
             {"destination": "Trattoria da Mario", "mode": "drive"},
-            "To Trattoria da Mario: 1 min by car, 1 min with traffic, 0.2 km (from apple).",
+            "To Trattoria da Mario: 1 min by car, 1 min with traffic, 0.2 km (from google).",
             True,
         ),
         (
             {"destination": "45.479, 9.102", "mode": "bike"},
-            "To 45.479, 9.102: 7 min by bike, 1.7 km (from apple).",
+            "To 45.479, 9.102: 7 min by bike, 1.7 km (from google).",
             False,
         ),
     ],
@@ -269,24 +269,13 @@ def test_web_search_switched_off(db, secrets_key) -> None:  # type: ignore[no-un
 def test_the_gateway_sends_a_place_card_after_the_answer(
     client, db, secrets_key, fake_models, http_handler
 ) -> None:  # type: ignore[no-untyped-def]
-    from pydantic import SecretStr
-
-    from pisa.infra.keys import KeyStore
-    from pisa.services.place_providers import set_maps_key
-    from tests.places_env import MAPS_KEY_ID
-    from tests.test_push import p8
-
     http_handler["handler"] = FakePlaces()
     set_key(db, secrets_key)
-
-    async def install() -> None:
-        async with await psycopg.AsyncConnection.connect(dsn(db), autocommit=True) as conn:
-            await set_maps_key(conn, KeyStore(SecretStr(secrets_key)), MAPS_KEY_ID, p8()[0])
-
-    asyncio.run(install())
-    set_settings(db, {"places": {"details": []}})
     fake_models.default = calls_tool("place_details", {"place": "Trattoria da Mario"})
     device_id, token = pair(db)
+    google = {"key": google_api_key("-test-0000")}  # fake: the app sets the Google Maps key
+    auth = {"Authorization": f"Bearer {token}"}
+    assert client.put("/v1/places/providers/google/key", headers=auth, json=google).status_code == 204
     with live(client, token, device_id) as app:
         app.say("Dov'è da Mario?", lang="it-IT", source="glasses_mic")
         chunks = list(app.reply())

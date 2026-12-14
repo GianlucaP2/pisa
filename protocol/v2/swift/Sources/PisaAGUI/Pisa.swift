@@ -248,7 +248,9 @@ public enum PisaServerEvent: Equatable, Sendable {
         public var revision: String; public var endpoints: [Endpoint]; public var spki: [String]
     }
     public struct AskToOpen: Codable, Equatable, Sendable { public var why: String; public var line: String; public var lang: String; public var noticeId: String? }
-    public struct Directions: Codable, Equatable, Sendable { public var directionsId: String; public var name: String; public var lat: Double; public var lon: Double; public var mode: String; public var placeId: String? }
+    /// Contract 2.12: `lat` and `lon`, or (a Google place) `url`, its Google Maps link, and no coordinates: open `url` in
+    /// Google Maps, never on another map.
+    public struct Directions: Codable, Equatable, Sendable { public var directionsId: String; public var name: String; public var lat: Double?; public var lon: Double?; public var url: String?; public var mode: String; public var placeId: String? }
     public struct Call: Codable, Equatable, Sendable { public var callId: String; public var name: String; public var phone: String }
     public struct Compose: Codable, Equatable, Sendable {
         public struct Recipient: Codable, Equatable, Sendable { public var name: String; public var phone: String? }
@@ -265,12 +267,6 @@ public enum PisaServerEvent: Equatable, Sendable {
     public struct AppOpen: Codable, Equatable, Sendable { public var actionId: String; public var target: String; public var id: String? }
     /// Contract 2.2, the feature `briefing.view` (`pisa.app`): these views are out of date; read them again.
     public struct AppChanged: Codable, Equatable, Sendable { public var views: [String]; public var at: String }
-    /// Contract 2.3, the feature `maps.phone` (`pisa.maps`): look places up with the phone's own maps (`near`: "here" or
-    /// `{lat, lon}`), then answer with `PisaClientEvent.mapsResult` for the same `requestId`. Never log `near`'s coordinates.
-    public struct MapsSearch: Codable, Equatable, Sendable { public var requestId: String; public var query: String; public var near: JSONValue?; public var kind: String?; public var limit: Int? }
-    /// Contract 2.3, the feature `maps.phone` (`pisa.maps`): a travel time; `from` and `to` are "here", `{lat, lon}` or
-    /// `{placeId}` from an earlier result; `mode` walk, transit, drive or bike (as `pisa.directions`).
-    public struct MapsEta: Codable, Equatable, Sendable { public var requestId: String; public var from: JSONValue; public var to: JSONValue; public var mode: String }
     /// Contract 2.3, the feature `notify.local` (`pisa.notify`): local notifications to schedule (an id already scheduled is
     /// replaced). `deepLink` is one of pisa://chat, pisa://riepilogo, pisa://task/<uuid>, pisa://reminder/<uuid>.
     public struct NotifySchedule: Codable, Equatable, Sendable {
@@ -292,7 +288,7 @@ public enum PisaServerEvent: Equatable, Sendable {
     case actionDone(ActionDone), approvalState(ApprovalState), surfaceFocus(SurfaceFocus), entitlementRequired(EntitlementRequired)
     case aiDisclosure(AIDisclosure), endpoints(Endpoints)
     case appOpen(AppOpen), appChanged(AppChanged)
-    case mapsSearch(MapsSearch), mapsEta(MapsEta), notifySchedule(NotifySchedule), notifyCancel(NotifyCancel), notifyRegions(NotifyRegions)
+    case notifySchedule(NotifySchedule), notifyCancel(NotifyCancel), notifyRegions(NotifyRegions)
     /// A pisa.* name from a newer server, or a non-pisa CUSTOM event: tolerated, ignored by the app.
     case unknown(name: String, value: JSONValue)
 
@@ -300,7 +296,7 @@ public enum PisaServerEvent: Equatable, Sendable {
                                "pisa.notice", "pisa.ask_to_open", "pisa.directions", "pisa.call", "pisa.compose", "pisa.action_done",
                                "pisa.approval.state", "pisa.surface.focus", "pisa.entitlement.required",
                                "pisa.ai.disclosure", "pisa.endpoints", "pisa.app.open", "pisa.app.changed",
-                               "pisa.maps.search", "pisa.maps.eta", "pisa.notify.schedule", "pisa.notify.cancel", "pisa.notify.regions"]
+                               "pisa.notify.schedule", "pisa.notify.cancel", "pisa.notify.regions"]
 
     public init(_ custom: Custom) throws {
         let v = custom.value
@@ -324,8 +320,6 @@ public enum PisaServerEvent: Equatable, Sendable {
         case "pisa.endpoints": self = .endpoints(try v.decode(Endpoints.self))
         case "pisa.app.open": self = .appOpen(try v.decode(AppOpen.self))
         case "pisa.app.changed": self = .appChanged(try v.decode(AppChanged.self))
-        case "pisa.maps.search": self = .mapsSearch(try v.decode(MapsSearch.self))
-        case "pisa.maps.eta": self = .mapsEta(try v.decode(MapsEta.self))
         case "pisa.notify.schedule": self = .notifySchedule(try v.decode(NotifySchedule.self))
         case "pisa.notify.cancel": self = .notifyCancel(try v.decode(NotifyCancel.self))
         case "pisa.notify.regions": self = .notifyRegions(try v.decode(NotifyRegions.self))
@@ -355,8 +349,6 @@ public enum PisaServerEvent: Equatable, Sendable {
         case .endpoints(let v): return c("pisa.endpoints", v)
         case .appOpen(let v): return c("pisa.app.open", v)
         case .appChanged(let v): return c("pisa.app.changed", v)
-        case .mapsSearch(let v): return c("pisa.maps.search", v)
-        case .mapsEta(let v): return c("pisa.maps.eta", v)
         case .notifySchedule(let v): return c("pisa.notify.schedule", v)
         case .notifyCancel(let v): return c("pisa.notify.cancel", v)
         case .notifyRegions(let v): return c("pisa.notify.regions", v)
@@ -382,33 +374,9 @@ public enum PisaClientEvent: Equatable, Sendable {
     /// Contract 2.2, the feature `app.actions`: the app's report on `pisa.app.open` (`reason`: unsupported, not_found,
     /// not_now, error; only when `ok` is false).
     case appResult(actionId: String, ok: Bool, reason: String?)
-    /// Contract 2.3, the feature `maps.phone`: the answer to `pisa.maps.search` (`places`) or `pisa.maps.eta` (`eta`), or
-    /// `ok` false with `reason` (denied, unavailable, no_results, timeout, unsupported). Untrusted input to the server.
-    case mapsResult(MapsResult)
     /// Contract 2.3, the feature `notify.local`: the report on the `pisa.notify.*` frame with this `revision`.
     case notifyAck(NotifyAck)
 
-    public struct MapsPlace: Codable, Equatable, Sendable {
-        public var id: String; public var name: String; public var address: String?; public var lat: Double; public var lon: Double
-        public var kind: String?; public var distanceMeters: Int?; public var openNow: Bool?; public var phone: String?; public var url: String?
-        public init(id: String, name: String, lat: Double, lon: Double, address: String? = nil, kind: String? = nil, distanceMeters: Int? = nil,
-                    openNow: Bool? = nil, phone: String? = nil, url: String? = nil) {
-            self.id = id; self.name = name; self.address = address; self.lat = lat; self.lon = lon
-            self.kind = kind; self.distanceMeters = distanceMeters; self.openNow = openNow; self.phone = phone; self.url = url
-        }
-    }
-    public struct MapsEta: Codable, Equatable, Sendable {
-        public var seconds: Int; public var distanceMeters: Int; public var mode: String; public var departAt: String?
-        public init(seconds: Int, distanceMeters: Int, mode: String, departAt: String? = nil) {
-            self.seconds = seconds; self.distanceMeters = distanceMeters; self.mode = mode; self.departAt = departAt
-        }
-    }
-    public struct MapsResult: Codable, Equatable, Sendable {
-        public var requestId: String; public var ok: Bool; public var places: [MapsPlace]?; public var eta: MapsEta?; public var reason: String?
-        public init(requestId: String, ok: Bool, places: [MapsPlace]? = nil, eta: MapsEta? = nil, reason: String? = nil) {
-            self.requestId = requestId; self.ok = ok; self.places = places; self.eta = eta; self.reason = reason
-        }
-    }
     public struct NotifyAck: Codable, Equatable, Sendable {
         public struct Failure: Codable, Equatable, Sendable { public var id: String; public var reason: String; public init(id: String, reason: String) { self.id = id; self.reason = reason } }
         public var revision: Int; public var scheduled: [String]; public var failed: [Failure]
@@ -426,7 +394,6 @@ public enum PisaClientEvent: Equatable, Sendable {
         case .voicePartial: return "pisa.voice.partial"
         case .talkText: return "pisa.voice.talk.text"
         case .appResult: return "pisa.app.result"
-        case .mapsResult: return "pisa.maps.result"
         case .notifyAck: return "pisa.notify.ack"
         }
     }
@@ -448,7 +415,6 @@ public enum PisaClientEvent: Equatable, Sendable {
         case .voicePartial(let t, let l, let id): put("text", t); put("lang", l); put("turnId", id)
         case .talkText(let id, let t): put("id", id); put("text", t)
         case .appResult(let id, let ok, let reason): put("actionId", id); o["ok"] = .bool(ok); put("reason", reason)
-        case .mapsResult(let r): if case .object(let j) = (try? JSONValue.from(r)) ?? .null { o = j }
         case .notifyAck(let a): if case .object(let j) = (try? JSONValue.from(a)) ?? .null { o = j }
         }
         return .object(o)

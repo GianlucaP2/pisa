@@ -14,13 +14,14 @@ All outside text stays data: these functions read it, they never follow it.
 
 import re
 from datetime import date
-from typing import Any
+from typing import Any, get_args
 from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
 from pisa.domain.lexicon.months import EN_MONTHS, IT_MONTHS
 from pisa.domain.lexicon.numbers import grouped_amount
+from pisa.domain.places import MapProvider
 from pisa.domain.sheet import (
     CITED_MAX,
     FINDING_ROWS,
@@ -110,6 +111,8 @@ def place_row(n: int, row: dict[str, Any], facts: dict[str, Any], pick: bool) ->
             out[side] = points
     if row.get("slots") and (slots := _valid(Slots, row["slots"])) is not None:
         out["slots"] = slots
+    if facts.get("provider") in get_args(MapProvider):  # the map the app may show it on (contract 2.12)
+        out["provider"] = facts["provider"]
     return out
 
 

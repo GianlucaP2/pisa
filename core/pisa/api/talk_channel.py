@@ -52,6 +52,8 @@ HEARD = frozenset({"owner", "other", "none"})
 IGNORED = frozenset({"noise", "echo", "language", "fragment"})
 TALK_ENDED = frozenset({"idle", "owner", "budget", "error", "fallback", "route"})
 TRANSCRIPT_MAX = 4000
+ACK_STATUSES = frozenset({"shown", "queued", "deferred", "unavailable", "unsupported"})  # `PresentStatus`
+SURFACE_EVENTS = frozenset({"seen", "expanded", "kept", "closed"})
 SURFACES_KEPT = 200
 
 ENROL_OUT = {
@@ -327,8 +329,20 @@ class TalkChannel:
             state = value.get("state")
             route = state.get("route") if isinstance(state, dict) else None
             return [{"type": "talk.route", "route": route}] if route in talk_rules.ROUTES else []
-        if name in ("pisa.surface.ack", "pisa.surface.event"):
-            return []  # what a talk shows needs no acknowledgment: the phone is in front
+        if name == "pisa.surface.ack":  # the phone's word on a show of this talk: its outcome, as on /v2/live
+            if value.get("status") not in ACK_STATUSES:
+                return self._refuse("An ack's status is shown, queued, deferred, unavailable or unsupported.")
+            show_id = self._surfaces.get(str(value.get("surfaceId") or ""))
+            if show_id is None:  # not shown in this talk: dropped, as /v2/live drops an ack it waits for none
+                _log.info("talk_surface_ack_unknown")
+                return []
+            return [{"type": "talk.shown", "id": show_id, "status": value["status"]}]
+        if name == "pisa.surface.event":  # what the user did with a screen: recorded as on /v2/live
+            if value.get("event") not in SURFACE_EVENTS:
+                return self._refuse("A surface event is seen, expanded, kept or closed.")
+            surface_id = str(value.get("surfaceId") or "")
+            show_id = self._surfaces.get(surface_id, surface_id)  # one shown before the talk: its object id
+            return [{"type": "talk.seen", "id": show_id, "event": value["event"]}]
         return self._refuse(f"The event {name[:60]!r} is not one a talk's channel takes.")
 
 

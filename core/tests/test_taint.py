@@ -181,37 +181,6 @@ def _sent_nothing(fake: Any, *routes: str) -> None:
     assert not [r for r in fake.routes() if r in routes], fake.routes()
 
 
-def test_door_apple_map_search_refuses_a_personal_query() -> None:
-    from tests.places_fake import FakePlaces
-    from tests.test_place_adapters import apple
-
-    fake = FakePlaces()
-    maps, _, _ = apple(fake)
-
-    async def go() -> None:
-        await maps.search("forni a legna", near=None, open_now=False, limit=3, lang="it")
-        with pytest.raises(PisaError) as err:
-            await maps.search(taint.Personal(ADDRESS), near=None, open_now=False, limit=3, lang="it")
-        assert _refused(err.value)
-
-    asyncio.run(go())
-    assert fake.routes("apple.search") == ["apple.search"]  # only the clean one went out
-
-
-def test_door_apple_geocode_refuses_a_personal_text_and_keeps_its_docstring() -> None:
-    from pisa.connectors.apple_maps import AppleMaps
-    from tests.places_fake import FakePlaces
-    from tests.test_place_adapters import apple
-
-    fake = FakePlaces()
-    maps, _, _ = apple(fake)
-    with pytest.raises(PisaError) as err:
-        asyncio.run(maps.geocode("un sito per " + taint.Personal(ADDRESS), near=None, lang="it"))
-    assert _refused(err.value)
-    _sent_nothing(fake, "apple.token", "apple.geocode")
-    assert (AppleMaps.geocode.__doc__ or "").startswith("Street addresses for a text")  # Item 4
-
-
 def test_door_google_map_search_refuses_a_personal_query() -> None:
     from tests.places_fake import FakePlaces
     from tests.test_place_adapters import google

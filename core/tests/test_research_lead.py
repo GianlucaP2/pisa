@@ -290,7 +290,7 @@ def test_3_e2e_a_map_only_pick_reads_the_guides_before_it_is_shown(db, secrets_k
     # the model never asked the walk times: Pisa fetched them, in ONE call, for the table and the why
     table = next(b for b in sheet["blocks"] if b["type"] == "table" and b["columns"][0] == "Posto")
     assert all(re.fullmatch(r"\d+ min", r[1]) for r in table["rows"]), table["rows"]
-    assert len([r for r in talked.world.routes() if r in ("google.matrix", "apple.etas")]) == 1
+    assert len([r for r in talked.world.routes() if r == "google.matrix"]) == 1
 
 
 def test_3_e2e_a_model_that_never_shows_again_still_gets_the_map_s_answer_up(db, secrets_key) -> None:  # type: ignore[no-untyped-def]

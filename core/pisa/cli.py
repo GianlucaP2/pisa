@@ -25,7 +25,6 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     from pisa.cli_doctor import (
         app_id_findings,
         app_id_note,
-        apple_maps_findings,
         gmail_catchup_note,
         gmail_stalled_findings,
     )
@@ -41,7 +40,6 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     elif not _pairing_possible(settings):  # nothing can pair, so a new server can't be used
         findings.append("pairing_off")
     findings.extend(app_id_findings(settings))
-    findings.extend(apple_maps_findings(settings))  # a stored key or order, ignored since 0.1.18
     for key in findings:
         print(f"warning: {guide.doctor_text(key, settings.language)}", file=sys.stderr)
     if stalled := gmail_stalled_findings(settings):  # read live from the database, when it answers
@@ -613,39 +611,6 @@ def _cmd_secrets_set_apns(args: argparse.Namespace) -> int:
     return _with_db(go)
 
 
-def _cmd_secrets_set_maps(args: argparse.Namespace) -> int:
-    from pisa.domain import places
-    from pisa.infra.keys import KeyStore
-    from pisa.services.place_providers import apple_refusal, set_maps_key
-
-    if places.APPLE_MAPS_STOPPED:  # 0.1.18: Apple Maps is never turned on (the Apple code goes in 0.1.19)
-        print(f"error: {apple_refusal().message}", file=sys.stderr)
-        return 2
-    settings = get_settings()
-    store = KeyStore(settings.secrets_key)
-    if not store.can_store:
-        print(
-            "error: PISA_SECRETS_KEY is not set on the server, so the Apple Maps key can't be stored "
-            "encrypted. Set PISA_SECRETS_KEY (see .env.example) and try again.",
-            file=sys.stderr,
-        )
-        return 2
-    if sys.stdin.isatty():
-        print(
-            "error: pipe the .p8 file into this command (it is never read from an argument).", file=sys.stderr
-        )
-        return 2
-    pem = sys.stdin.read()
-
-    async def go(conn: Any, settings: Settings) -> int:
-        await set_maps_key(conn, store, args.key_id, pem)
-        key_id = args.key_id.strip()
-        print(f"Apple Maps key {key_id} stored (encrypted). Delete the .p8 file from this server now.")
-        return 0
-
-    return _with_db(go)
-
-
 def _cmd_catalog_refresh(_: argparse.Namespace) -> int:
     import httpx
 
@@ -957,9 +922,6 @@ def main(argv: list[str] | None = None) -> int:
     set_apns = secrets.add_parser("set-apns", help="store the APNs .p8 key, read from stdin")
     set_apns.add_argument("--key-id", required=True, help="the APNs key id, e.g. ABCDE12345 (not secret)")
     set_apns.set_defaults(func=_cmd_secrets_set_apns)
-    set_maps = secrets.add_parser("set-maps", help="store the Apple Maps .p8 key, read from stdin")
-    set_maps.add_argument("--key-id", required=True, help="the Maps key id (not secret)")
-    set_maps.set_defaults(func=_cmd_secrets_set_maps)
 
     catalog = sub.add_parser("catalog", help="model catalog").add_subparsers(
         dest="catalog_command", required=True

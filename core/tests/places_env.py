@@ -26,36 +26,21 @@ from pisa.services.weather import WeatherService
 from tests.conftest import FAKE_KEY, Clock, FakeModels, dsn, pair
 from tests.owner import owner_at
 from tests.places_fake import OSM_HOST, FakePlaces
-from tests.support.fake_secrets import google_api_key
-from tests.test_push import p8
+from tests.support.fake_secrets import google_api_key, openrouteservice_key
 from tests.weather_fake import fake_meteo
 
 TZ = "Europe/Rome"
 HERE_MILAN = (45.465, 9.0920)
-MAPS_KEY_ID = "MAPSKEY123"
 OSM_CONFIG = OsmConfig(
     "photon", f"https://{OSM_HOST}", "https://nominatim.example.test", "https://overpass.example.test"
 )
 GOOGLE_KEY = google_api_key("-test-google-key-0000")  # fake
 TAVILY_KEY = "tvly-test-key-0000"  # fake
+ORS_KEY = openrouteservice_key("0123456789abcdef0123456789ab0000")  # fake
 
 
 async def _no_wait(_: float) -> None:
     return None
-
-
-async def seed_apple_key(conn: psycopg.AsyncConnection[Any], store: KeyStore) -> None:
-    """An Apple Maps key as an older server stored it, whatever setup now says (`set_maps_key` refuses)."""
-    from psycopg.types.json import Jsonb
-
-    await conn.execute(
-        "INSERT INTO server_secrets (name, ciphertext, meta, set_at) VALUES ('maps', %s, %s, now()) "
-        "ON CONFLICT (name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, meta = EXCLUDED.meta",
-        (store.seal(p8()[0]), Jsonb({"key_id": MAPS_KEY_ID})),
-    )
-    await conn.execute(
-        "INSERT INTO place_providers (provider, set_at) VALUES ('apple', now()) ON CONFLICT DO NOTHING"
-    )
 
 
 @dataclass
@@ -77,7 +62,7 @@ async def place_env(
     clock: Clock,
     models: FakeModels | None = None,
     *,
-    keys: tuple[str, ...] = ("apple", "google", "tavily"),
+    keys: tuple[str, ...] = ("google", "tavily"),
     hard: HardLimits = DEFAULT,
     osm_on: bool = False,
 ) -> AsyncIterator[PlaceEnv]:
@@ -102,7 +87,6 @@ async def place_env(
             pool,
             store,
             http,
-            team_id="EXAMPLETEAM",
             owner=owner_at(TZ),
             clock=clock,
             hard_limits=hard,
@@ -110,12 +94,12 @@ async def place_env(
         )
         async with pool.connection() as conn:
             await store.set(conn, "openai", FAKE_KEY)
-            if "apple" in keys:
-                await seed_apple_key(conn, store)
         if "google" in keys:
             await providers.set_key("google", GOOGLE_KEY)
         if "tavily" in keys:
             await providers.set_key("tavily", TAVILY_KEY)
+        if "openrouteservice" in keys:
+            await providers.set_key("openrouteservice", ORS_KEY)
         places = PlacesService(pool, providers, gateway, owner=owner_at(TZ), clock=clock)
         meteo = fake_meteo(clock().astimezone(ZoneInfo(TZ)).date())
         weather = WeatherService(pool, meteo, places, owner=owner_at(TZ), clock=clock)

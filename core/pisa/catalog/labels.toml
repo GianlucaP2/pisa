@@ -8,6 +8,7 @@ format = "labels-1"
 [purchase.state]
 ordered = { en = "Ordered", it = "Ordine effettuato" }
 shipped = { en = "Shipped", it = "Spedizione partita" }
+at_pickup_point = { en = "At a pickup point", it = "Pronto al ritiro" }
 delivered = { en = "Delivered", it = "Consegna avvenuta" }
 cancelled = { en = "Cancelled", it = "Annullamento" }
 delivery_refused = { en = "Delivery refused", it = "Consegna rifiutata" }
@@ -15,6 +16,8 @@ delivery_refused = { en = "Delivery refused", it = "Consegna rifiutata" }
 [purchase.event]
 order_placed = { en = "Order placed", it = "Ordine effettuato" }
 shipped = { en = "Shipment", it = "Spedizione partita" }
+at_pickup_point = { en = "Ready at a pickup point", it = "Pronto al ritiro" }
+collected = { en = "Collected", it = "Ritirato" }
 delivered = { en = "Delivery", it = "Consegna avvenuta" }
 cancelled = { en = "Cancellation", it = "Annullamento" }
 delivery_slot_set = { en = "Delivery slot set", it = "Fascia di consegna fissata" }
@@ -55,6 +58,7 @@ asked = { en = "Refund requested", it = "Rimborso richiesto" }
 acknowledged = { en = "Request acknowledged", it = "Richiesta presa in carico" }
 info_requested = { en = "Information requested", it = "Informazioni richieste" }
 granted = { en = "Refund granted", it = "Rimborso concesso" }
+paid = { en = "Refund paid", it = "Rimborso accreditato" }
 refused = { en = "Refund refused", it = "Rimborso negato" }
 
 [refund.event]
@@ -224,6 +228,15 @@ it = "Le cose in sospeso dalla posta sono disattivate. · Attivale nelle Imposta
 [text."perception_blob_root_missing"]
 en = "The server has no folder for pisa's copies of attachments. · Set PISA_PERCEPTION_BLOBS on the server"
 it = "Il server non ha una cartella per le copie degli allegati di pisa. · Imposta PISA_PERCEPTION_BLOBS sul server"
+[text."backfill_days_out"]
+en = "You can read back 1 to {max} days. · Pick 1 to {max} days"
+it = "Puoi rileggere da 1 a {max} giorni. · Scegli da 1 a {max} giorni"
+[text."backfill_not_on"]
+en = "Reading your mail is off. · Turn it on first"
+it = "La lettura della posta è spenta. · Prima accendila"
+[text."backfill_once"]
+en = "The past days were already read since you turned reading on. · Turn reading off and on to read them again"
+it = "I giorni passati sono già stati letti da quando hai acceso la lettura. · Spegni e riaccendi la lettura per rileggerli"
 [text."try_again"]
 en = "Busy right now. · Try again in a moment"
 it = "Occupato in questo momento. · Riprova tra un momento"

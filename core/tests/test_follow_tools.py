@@ -22,6 +22,7 @@ from tests.conftest import Clock, FakeModels, dsn, pair
 from tests.owner import owner_at
 from tests.places_env import at_location, place_env
 from tests.places_fake import FakePlaces
+from tests.test_google_frames_contract import Phone
 from tests.test_place_tools import calls_tool, data_of
 from tests.test_planner import place, with_place
 
@@ -55,6 +56,7 @@ def ask(
     cards: list[dict[str, Any]] | None = None,
     keys: tuple[str, ...] = (),
     said: str = "Pisa?",
+    contract: str | None = None,
 ) -> str:
     device_id = uuid.UUID(pair(db)[0])
     models = FakeModels()
@@ -102,8 +104,9 @@ def ask(
                 return True
 
             return await service.respond(
-                device_id, said, "it-IT", emit, trace_id="t", directions=send, sources_card=send_card
-            )
+                device_id, said, "it-IT", emit, trace_id="t", directions=send, sources_card=send_card,
+                device=None if contract is None else Phone(contract),
+            )  # fmt: skip
 
     return asyncio.run(go())
 
@@ -213,11 +216,13 @@ def test_start_navigation(db, secrets_key, day) -> None:  # type: ignore[no-unty
 GOOGLE_BAR = (52.360, 4.890)
 
 
+@pytest.mark.parametrize("contract", [None, "2.11"])
 def test_directions_to_a_google_place_send_no_frame_but_its_google_maps_card(  # type: ignore[no-untyped-def]
-    db, secrets_key, day
+    db, secrets_key, day, contract
 ) -> None:
-    """Google terms 3.2.3(e): Google content is never put on a non-Google map. No `pisa.directions` frame, no
-    Google lat/lon sent: the place's card, its Google Maps link by place_id, credited "Google Maps"."""
+    """Google terms 3.2.3(e): Google content is never put on a non-Google map. Below contract 2.12 no
+    `pisa.directions` frame, no Google lat/lon sent: the place's card, its Google Maps link by place_id,
+    credited "Google Maps"."""
     from pisa.domain.places import GOOGLE_ATTRIBUTION, google_maps_link
 
     bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
@@ -226,7 +231,7 @@ def test_directions_to_a_google_place_send_no_frame_but_its_google_maps_card(  #
     cards: list[dict[str, Any]] = []
     said = data_of(
         ask(db, secrets_key, "start_navigation", {"place": "Bar Esempio"}, directions=sent, cards=cards,
-            said="portami al Bar Esempio")
+            said="portami al Bar Esempio", contract=contract)
     )  # fmt: skip
     assert sent == []  # no directions frame, so none of Google's coordinates went to a non-Google map
     assert "Aprilo in Google Maps dalla scheda." in said
@@ -235,6 +240,28 @@ def test_directions_to_a_google_place_send_no_frame_but_its_google_maps_card(  #
     (link,) = card["sources"]
     assert link["url"] == google_maps_link("Bar Esempio", "ChIJbarEsempio0001")
     assert link["title"] == GOOGLE_ATTRIBUTION == "Google Maps"
+
+
+def test_directions_to_a_google_place_at_2_12_are_its_google_maps_link_without_coordinates(  # type: ignore[no-untyped-def]
+    db, secrets_key, day
+) -> None:
+    """Contract 2.12: a Google place's `pisa.directions` carries its Google Maps link by place_id as `url` and
+    no lat/lon (Google terms 3.2.3(e)); no card, and the result says nothing of one."""
+    from pisa.domain.places import google_maps_link
+
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
+    sent: list[dict[str, Any]] = []
+    cards: list[dict[str, Any]] = []
+    said = data_of(
+        ask(db, secrets_key, "start_navigation", {"place": "Bar Esempio"}, directions=sent, cards=cards,
+            said="portami al Bar Esempio", contract="2.12")
+    )  # fmt: skip
+    assert said == "Opening it in Google Maps." and cards == []
+    (target,) = sent
+    assert target["url"] == google_maps_link("Bar Esempio", "ChIJbarEsempio0001")
+    assert "lat" not in target and "lon" not in target and target["mode"] == "walk"
+    assert str(GOOGLE_BAR[0]) not in str(target) and str(GOOGLE_BAR[1]) not in str(target)
 
 
 @pytest.mark.parametrize("contract", ["2.10", "2.11"])
@@ -254,7 +281,8 @@ def test_the_google_maps_card_is_shown_the_same_at_both_contracts(contract: str)
     assert shown is not None and shown[0] == "surface" and url in str(shown[2])
 
 
-def test_directions_to_an_osm_place_keep_their_frame(db, secrets_key, day) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize("contract", [None, "2.11", "2.12"])
+def test_directions_to_an_osm_place_keep_their_frame(db, secrets_key, day, contract) -> None:  # type: ignore[no-untyped-def]
     pid = uuid.uuid4()
     db.execute(
         "INSERT INTO places (id, name, lat, lon, coords_source, coords_at, osm_id, created_at, updated_at) "
@@ -266,11 +294,11 @@ def test_directions_to_an_osm_place_keep_their_frame(db, secrets_key, day) -> No
     cards: list[dict[str, Any]] = []
     said = data_of(
         ask(db, secrets_key, "start_navigation", {"place": "Bar Aperto"}, directions=sent, cards=cards,
-            said="portami al Bar Aperto")
+            said="portami al Bar Aperto", contract=contract)
     )  # fmt: skip
     assert said == "Directions to Bar Aperto are on the phone (walk)."
     (target,) = sent
-    assert (target["lat"], target["lon"]) == (52.361, 4.891) and cards == []
+    assert (target["lat"], target["lon"]) == (52.361, 4.891) and "url" not in target and cards == []
 
 
 def test_travel_from_anywhere_and_a_detour(db, secrets_key, day) -> None:  # type: ignore[no-untyped-def]

@@ -17,8 +17,6 @@
 {"name": "pisa.entitlement.required", "timestamp": 1763460000016, "type": "CUSTOM", "value": {"feature": "push.relay", "level": "pisa.pro"}}
 {"name": "pisa.app.open", "timestamp": 1763460000017, "type": "CUSTOM", "value": {"actionId": "77777777-7777-4777-8777-777777777777", "id": "oggi", "target": "tab"}}
 {"name": "pisa.app.changed", "timestamp": 1763460000018, "type": "CUSTOM", "value": {"at": "2026-11-19T10:00:00Z", "views": ["riepilogo", "plan"]}}
-{"name": "pisa.maps.search", "timestamp": 1763460000019, "type": "CUSTOM", "value": {"kind": "pharmacy", "limit": 3, "near": "here", "query": "pharmacy", "requestId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}}
-{"name": "pisa.maps.eta", "timestamp": 1763460000020, "type": "CUSTOM", "value": {"from": "here", "mode": "walk", "requestId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "to": {"lat": 45.1, "lon": 9.1}}}
-{"name": "pisa.notify.schedule", "timestamp": 1763460000021, "type": "CUSTOM", "value": {"items": [{"deepLink": "pisa://chat", "fireAt": "2026-11-19T09:30:00Z", "id": "rem-1", "kind": "reminder", "title": "Reminder"}], "revision": 1}}
-{"name": "pisa.notify.cancel", "timestamp": 1763460000022, "type": "CUSTOM", "value": {"ids": ["rem-1"], "revision": 2}}
-{"name": "pisa.notify.regions", "timestamp": 1763460000023, "type": "CUSTOM", "value": {"regions": [{"id": "reg-1", "lat": 45.1, "lon": 9.1, "on": "enter", "radiusMeters": 200, "title": "Buy bread"}], "revision": 3}}
+{"name": "pisa.notify.schedule", "timestamp": 1763460000019, "type": "CUSTOM", "value": {"items": [{"deepLink": "pisa://chat", "fireAt": "2026-11-19T09:30:00Z", "id": "rem-1", "kind": "reminder", "title": "Reminder"}], "revision": 1}}
+{"name": "pisa.notify.cancel", "timestamp": 1763460000020, "type": "CUSTOM", "value": {"ids": ["rem-1"], "revision": 2}}
+{"name": "pisa.notify.regions", "timestamp": 1763460000021, "type": "CUSTOM", "value": {"regions": [{"id": "reg-1", "lat": 45.1, "lon": 9.1, "on": "enter", "radiusMeters": 200, "title": "Buy bread"}], "revision": 3}}

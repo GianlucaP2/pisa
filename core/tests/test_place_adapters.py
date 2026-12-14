@@ -1,27 +1,21 @@
-"""Place provider adapters against recorded responses (httpx.MockTransport): Apple's token exchange and
-refresh, 429 and back-off, travel modes; Google's field mask per call kind, hours, reviews, errors; Tavily's
-requests and credits. No network."""
+"""Place provider adapters against recorded responses (httpx.MockTransport): Google's field mask per call
+kind, hours, reviews, errors; Tavily's requests and credits. No network."""
 
 import asyncio
 import json
 from datetime import UTC, date, datetime
 from typing import Any
-from urllib.parse import parse_qs, urlparse
 
 import httpx
-import jwt
 import pytest
 
 from pisa.connectors import google_maps
-from pisa.connectors.apple_maps import AppleMaps, MapsKey
 from pisa.connectors.google_maps import ATTRIBUTES, GoogleMaps
 from pisa.connectors.tavily import Tavily
 from pisa.domain.places import Period
 from pisa.ports.places import PlaceProviderError, Usage
-from tests.conftest import Clock
 from tests.places_env import HERE_MILAN
 from tests.places_fake import FakePlaces
-from tests.test_push import p8
 
 MARIO = (45.465, 9.094)
 
@@ -34,136 +28,10 @@ class Meter:
         self.calls.append((usage.sku, usage.units, ok))
 
 
-def apple(fake: FakePlaces, clock: Clock | None = None) -> tuple[AppleMaps, Meter, Any]:
-    pem, public = p8()
-    meter = Meter()
-    http = httpx.AsyncClient(transport=httpx.MockTransport(fake))
-    return (
-        AppleMaps(
-            http, MapsKey("MAPSKEY123", "EXAMPLETEAM", pem), meter, clock=clock or Clock(1_800_000_000.0)
-        ),
-        meter,
-        public,
-    )
-
-
 def google(fake: FakePlaces) -> tuple[GoogleMaps, Meter]:
     meter = Meter()
     http = httpx.AsyncClient(transport=httpx.MockTransport(fake))
     return GoogleMaps(http, "AIza-test", meter, clock=lambda: datetime(2026, 10, 21, 8, tzinfo=UTC)), meter
-
-
-# --- Apple ------------------------------------------------------------------------------------------------
-
-
-def test_apple_token_exchange_and_its_jwt() -> None:
-    fake = FakePlaces()
-    client, meter, public = apple(fake)
-    asyncio.run(client.access_token())
-    request = fake.last("apple.token")
-    token = request.headers["authorization"].removeprefix("Bearer ")
-    assert jwt.get_unverified_header(token) == {"alg": "ES256", "kid": "MAPSKEY123", "typ": "JWT"}
-    claims = jwt.decode(
-        token, public, algorithms=["ES256"], options={"verify_iat": False, "verify_exp": False}
-    )
-    assert claims == {"iss": "EXAMPLETEAM", "iat": 1_800_000_000, "exp": 1_800_001_800, "scope": "server_api"}
-    assert meter.calls == [("apple.token", 1, True)]
-    assert "private_key_pem" not in repr(client._key)
-
-
-def test_apple_access_token_is_cached_and_renewed() -> None:
-    fake = FakePlaces()
-    clock = Clock(1_800_000_000.0)
-    client, _, _ = apple(fake, clock)
-
-    async def three_searches() -> None:
-        await client.search("trattoria", near=HERE_MILAN, open_now=False, limit=5, lang="it-IT")
-        clock.now += 1800 - 61  # still valid (renewed a minute early)
-        await client.search("trattoria", near=HERE_MILAN, open_now=False, limit=5, lang="it-IT")
-        clock.now += 2
-        await client.search("trattoria", near=HERE_MILAN, open_now=False, limit=5, lang="it-IT")
-
-    asyncio.run(three_searches())
-    assert fake.routes() == ["apple.token", "apple.search", "apple.search", "apple.token", "apple.search"]
-
-
-def test_apple_401_renews_the_token_once() -> None:
-    fake = FakePlaces()
-    client, _, _ = apple(fake)
-
-    async def go() -> None:
-        await client.access_token()
-        fake.apple_tokens += 1  # Apple revoked the cached token: the next call is a 401
-        await client.search("trattoria", near=None, open_now=False, limit=1, lang="it-IT")
-
-    asyncio.run(go())
-    assert fake.routes() == ["apple.token", "apple.search", "apple.token", "apple.search"]
-
-
-def test_apple_429_backs_off() -> None:
-    fake = FakePlaces()
-    clock = Clock(1_800_000_000.0)
-    client, _, _ = apple(fake, clock)
-    fake.fail["apple.search"] = (429, {"error": {"message": "Too Many Requests", "details": []}})
-
-    async def go() -> list[str]:
-        out = []
-        for _ in range(2):
-            try:
-                await client.search("x", near=None, open_now=False, limit=1, lang="it-IT")
-            except PlaceProviderError as err:
-                out.append(err.message)
-        clock.now += 61
-        await client.search("x", near=None, open_now=False, limit=1, lang="it-IT")
-        return out
-
-    errors = asyncio.run(go())
-    assert errors[0] == "Apple Maps refused the call: the daily quota of 25,000 calls is used up (HTTP 429)."
-    assert errors[1].startswith("Apple Maps is backing off")
-    assert fake.routes() == ["apple.token", "apple.search", "apple.search"]  # no call while backing off
-
-
-@pytest.mark.parametrize(("mode", "transport"), [("drive", "Automobile"), ("transit", "Transit"),
-                                                  ("walk", "Walking"), ("bike", "Cycling")])  # fmt: skip
-def test_apple_travel_modes_and_dates(mode: str, transport: str) -> None:
-    fake = FakePlaces()
-    client, _, _ = apple(fake)
-    depart = datetime(2026, 10, 21, 10, 30, tzinfo=UTC)
-    [estimate] = asyncio.run(client.travel(HERE_MILAN, [MARIO], mode, depart_at=depart))  # type: ignore[arg-type]
-    q = parse_qs(urlparse(str(fake.last("apple.etas").url)).query)
-    assert q["transportType"] == [transport] and q["departureDate"] == ["2026-10-21T10:30:00Z"]
-    assert estimate is not None and estimate.distance_m and estimate.minutes >= 1
-    assert (estimate.traffic_minutes is not None) == (mode == "drive")  # traffic: driving only
-    assert client.can_travel(mode, arrive_by=True)  # type: ignore[arg-type]
-
-
-def test_apple_travel_in_chunks_of_10_with_missing_routes() -> None:
-    fake = FakePlaces()
-    client, _, _ = apple(fake)
-    destinations = [(45.46 + i / 1000, 9.19) for i in range(12)]
-    fake.no_route.add(destinations[3])
-    estimates = asyncio.run(client.travel(HERE_MILAN, destinations, "walk"))
-    assert len(estimates) == 12 and estimates[3] is None and all(e for i, e in enumerate(estimates) if i != 3)
-    assert fake.routes("apple.etas") == ["apple.etas", "apple.etas"]
-    assert client.usage_for_travel("walk", 12) == Usage("apple.etas", 2)
-
-
-def test_apple_search_maps_the_results() -> None:
-    fake = FakePlaces()
-    client, _, _ = apple(fake)
-    results = asyncio.run(client.search("trattoria", near=HERE_MILAN, open_now=False, limit=1, lang="it-IT"))
-    [mario] = results
-    assert (mario.provider, mario.provider_id, mario.name, mario.category) == (
-        "apple", "I7C6F6E2B1A0F9D3E", "Trattoria da Mario", "restaurant"
-    )  # fmt: skip
-    assert mario.address == "Via Immaginaria 1, 20121 Milano MI, Italia" and (mario.lat, mario.lon) == (
-        45.465,
-        9.094,
-    )
-    q = parse_qs(urlparse(str(fake.last("apple.search").url)).query)
-    assert q["searchLocation"] == ["45.465000,9.092000"] and q["lang"] == ["it-IT"]
-    assert not client.can_filter_open_now  # Apple places have no hours
-    assert not client.can_search_rich  # nor a richer search: the caller asks neither of Apple
 
 
 # --- Google -----------------------------------------------------------------------------------------------

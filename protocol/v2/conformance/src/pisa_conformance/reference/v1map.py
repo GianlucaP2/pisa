@@ -41,7 +41,8 @@ def map_server(msg: dict[str, Any], session: LiveSession | None = None) -> list[
     if t == "error":
         if msg["code"] in ("approval_expired", "approval_decided", "biometric_required", "model_not_configured",
                            "provider_key_missing", "provider_error", "budget_exceeded", "rate_limited", "internal",
-                           "google_ai_tier_not_paid"):
+                           "google_ai_tier_not_paid", "ai_consent_required", "model_unavailable", "model_timeout",
+                           "model_bad_answer", "model_refused"):
             # A turn's failure: RUN_ERROR in the run it belongs to.
             start = len(s.frames)
             with s.run(convo) as w:
@@ -95,7 +96,7 @@ def map_server(msg: dict[str, Any], session: LiveSession | None = None) -> list[
     if t == "talk.ask_to_open":
         return run_with(notices, lambda w: w.custom("pisa.ask_to_open", {k2: msg[k1] for k1, k2 in (("why", "why"), ("line", "line"), ("lang", "lang"), ("notification_id", "noticeId")) if k1 in msg}))
     if t == "directions":
-        return run_with(convo, lambda w: w.custom("pisa.directions", {k2: msg[k1] for k1, k2 in (("directions_id", "directionsId"), ("name", "name"), ("lat", "lat"), ("lon", "lon"), ("mode", "mode"), ("place_id", "placeId")) if k1 in msg}))
+        return run_with(convo, lambda w: w.custom("pisa.directions", {k2: msg[k1] for k1, k2 in (("directions_id", "directionsId"), ("name", "name"), ("lat", "lat"), ("lon", "lon"), ("url", "url"), ("mode", "mode"), ("place_id", "placeId")) if k1 in msg}))
     if t == "call":
         return run_with(convo, lambda w: w.custom("pisa.call", {"callId": msg["call_id"], "name": msg["name"], "phone": msg["phone"]}))
     if t == "compose":

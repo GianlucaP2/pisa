@@ -76,7 +76,7 @@ act = "accept"
 author = "counterpart"
 refers_to = "required"
 category = "notification"
-guideline = "The shop says the refund is approved or has been paid. A refund it will examine or process later is `acknowledged`."
+guideline = "The shop says the refund is approved, issued or sent. A refund it will examine later is `acknowledged`. The money reaching the account is a payment, not this kind."
 [[kinds.refund_granted.examples]]
 lang = "es"
 text = "Hemos aprobado el reembolso de 24 €."

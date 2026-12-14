@@ -25,15 +25,17 @@ from pisa.brain.research_turn import failed_block
 from pisa.brain.untrusted import current, data_block
 from pisa.domain import decisions
 from pisa.domain import follow as follow_rules
+from pisa.domain import protocol_versions as versions
 from pisa.domain.actions import names_item
 from pisa.domain.decisions import Provenance
 from pisa.domain.errors import PisaError
-from pisa.domain.places import GOOGLE_ATTRIBUTION
+from pisa.domain.places import GOOGLE_ATTRIBUTION, GOOGLE_DIRECTIONS_FROM
 from pisa.domain.reminders import fire_time
 from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.assistant import AssistantData, PlaceData
 
-# said for a Google place, whose directions are not sent: its card has the Google Maps link (A1, 11 Dec)
+# said for a Google place to a client before GOOGLE_DIRECTIONS_FROM, whose directions are not sent: its card
+# has the Google Maps link (A1, 11 Dec)
 OPEN_IN_GOOGLE = {
     "en-US": "Open it in Google Maps from the card.",
     "it-IT": "Aprilo in Google Maps dalla scheda.",
@@ -264,7 +266,9 @@ def add_follow_tools(
     words: Callable[[], str] = lambda: "",
     held: ProfileTurn | None = None,
     card: SendDirections | None = None,
+    contract: Callable[[], str | None] = lambda: None,
 ) -> None:
+    """`contract`: the contract minor of the client the turn talks to (None: it named none, or no client)."""
     tz = ZoneInfo(data.timezone)
 
     def ask() -> owner_scope.Ask:
@@ -635,6 +639,20 @@ def add_follow_tools(
         google = await places.google_link(place_id, lang()) if place_id else None
         if google is not None:  # Google terms 3.2.3(e): its content never goes on a non-Google map
             label, link = google
+            client = contract()
+            if directions is not None and client is not None:
+                if versions.negotiated_at_least(client, GOOGLE_DIRECTIONS_FROM):  # its link, no coordinates
+                    target = {
+                        "directions_id": str(uuid.uuid4()),
+                        "name": name[:120],
+                        "url": link,
+                        "mode": chosen,
+                    }
+                    if place_id:
+                        target["place_id"] = place_id
+                    if not await directions(target):
+                        return "Not sent: the phone isn't connected now, so the directions couldn't go."
+                    return _block("Opening it in Google Maps.", "where the directions go")
             shown = {
                 "title": label[:120],
                 "lines": [f"{label} · {GOOGLE_ATTRIBUTION}"[:200]],

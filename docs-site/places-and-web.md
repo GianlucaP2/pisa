@@ -2,25 +2,19 @@
 
 Pisa finds places and works out travel times in this order, and uses the first that answers:
 
-1. **Your phone's own maps.** No key and nothing to set up: an app that speaks contract 2.3 and lists the
-   `pisa.maps` extension in its hello (the PISA app does) looks the place or the travel time up with the
-   phone's maps service, inside the turn, and sends the answer back. If the phone says no (location or maps
-   not allowed, offline, nothing found, not supported) or doesn't answer within 4 seconds, Pisa moves on.
-2. **Google Maps, with your key** (and Apple Maps, with yours: both in the order you choose). The richest
-   answers: ratings, opening hours, reviews, photos, live traffic.
-3. **OpenStreetMap, free.** Place search with no key at all; travel times on foot, by bike or by car with
+1. **Google Maps, with your key.** The richest answers: ratings, opening hours, reviews, photos, live
+   traffic.
+2. **OpenStreetMap, free.** Place search with no key at all; travel times on foot, by bike or by car with
    your own free OpenRouteService key. Its data comes with a credit you see next to it (below).
-4. **Nothing set up**: the assistant says plainly that places aren't set up, instead of guessing.
+3. **Nothing set up**: the assistant says plainly that places aren't set up, instead of guessing.
 
-Public transport times come only from the phone or Google: OpenRouteService has none. Web research has its own
+Public transport times come only from Google: OpenRouteService has none. Web research has its own
 provider, Tavily, with your key. Weather needs no key: it comes from Open-Meteo, which is free.
 
 ## Which provider does what
 
 | Provider | Travel times | Place search | Place details (hours, phone, website, reviews, photos) | Web research | Key |
 |---|---|---|---|---|---|
-| Your phone's maps | yes, leaving now (walk, transit, car, bike) | yes | no | no | none |
-| Apple Maps | yes | yes | no | no | yours |
 | Google Maps | yes | yes | yes | no | yours |
 | OpenStreetMap | with OpenRouteService (walk, bike, car) | yes | no | no | none; OpenRouteService: yours, free |
 | Tavily | no | no | no | yes | yours |
@@ -36,25 +30,13 @@ provider, Tavily, with your key. Weather needs no key: it comes from Open-Meteo,
   Pisa makes on its own at night. When it reads a page, Pisa first tries to fetch it itself, and uses Tavily
   only if that fails.
 
-### Your phone first
-
-The phone is asked only during a conversation turn on the live connection (`/v2/live`) of an app that was
-granted `pisa.maps` in the server's welcome; a turn over plain HTTP (`POST /v2/runs`) or Pisa's own background
-work never asks it. Each request carries a fresh id, and only that phone's answer for that id, within 4
-seconds, counts: anything else is dropped. What the phone sends back is untrusted: checked against the
-contract's bounds (at most 10 places, names and addresses without control characters, `https` links only),
-handed to the assistant as data and never as instructions, and never written to a log (neither the search nor
-a place nor a coordinate). The phone's own place ids stay on the phone. How a client answers:
-[The phone's own maps](build-a-client/maps.md). `PISA_PHONE_MAPS_ENABLED=0` turns this step off (it is off in
-review mode too); discovery then no longer lists the feature `maps.phone`.
-
 ### Your order, and the free fallback
 
 For each job Pisa tries the providers in your order and uses the first one that has a key, can do the request
-and is under the cap. The default order is Apple, then Google, for travel times and search; Google for details;
-Tavily for the web. The order is the `places` section of the settings (`routes`, `search`, `details`, `web`),
-changed with `PATCH /v1/settings`. The phone always comes before it, and OpenStreetMap (search) or
-OpenRouteService (travel times) after it; a fallback that isn't set up is skipped silently.
+and is under the cap. The default order is Google for travel times, search and details; Tavily for the web.
+The order is the `places` section of the settings (`routes`, `search`, `details`, `web`), changed with
+`PATCH /v1/settings`. OpenStreetMap (search) or OpenRouteService (travel times) after it; a fallback that isn't
+set up is skipped silently.
 
 ## Keys: where each one goes
 
@@ -63,22 +45,6 @@ encrypted with `PISA_SECRETS_KEY`, so that setting must be set first. Your own c
 offer a settings screen for this. Without a client, `pisa client call` can make the request (see below).
 `GET /v1/places/providers` shows each provider's state, and `POST /v1/places/providers/{provider}/test` makes
 one real call to check the key.
-
-### Apple Maps
-
-- **What you need:** a paid Apple Developer Program membership, and a Maps private key (a `.p8` file) with
-  its 10-character key id, made in your Apple developer account. Pisa uses the Apple Maps Server API.
-- **Where it goes:** your Apple team id in `PISA_APNS_TEAM_ID` (the same setting as direct push; the Maps key
-  is signed with the same team), and the key itself with:
-
-  ```bash
-  pisa secrets set-maps --key-id <the key id> < AuthKey_XXXXXXXXXX.p8
-  ```
-
-  or `PUT /v1/places/providers/apple/key` with `{"key": "<the .p8 text>", "key_id": "<the key id>"}`. Delete
-  the `.p8` file from the server afterwards.
-- **What it costs:** nothing beyond the membership. Apple allows 25,000 calls a day, shared with MapKit JS; Pisa
-  counts them and never pays for them.
 
 ### Google Maps
 
@@ -125,7 +91,7 @@ where every process on the machine could see it. Storing a key is a signed opera
 
 ## OpenStreetMap
 
-OpenStreetMap is the free fallback for places, after your phone and Google: no account and no key for search,
+OpenStreetMap is the free fallback for places, after Google: no account and no key for search,
 and your own free key for travel times. Map data © OpenStreetMap contributors, under the
 [ODbL](https://www.openstreetmap.org/copyright). Every place it names carries that credit for your client to
 show next to it: `attribution` on a search result (`GET /v1/places/search`) and on the place

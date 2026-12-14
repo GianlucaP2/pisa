@@ -1,5 +1,5 @@
-"""Queued fixes: Google-only places and review-based insights under Google's terms
-, Apple ETAs by index, an obsolete Google place id, the fallback briefing's word limit
+"""Queued fixes: Google-only places and review-based insights under Google's terms, an obsolete Google
+place id, the fallback briefing's word limit
 and "leave now", place data in blocks, memo expiry, and the second injection hop."""
 
 import asyncio
@@ -8,31 +8,20 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-import httpx
 import psycopg
-import pytest
 
 from pisa.brain import briefing as brain
 from pisa.brain.place_research import PlaceFacts, Source, prompt
-from pisa.connectors.apple_maps import AppleMaps, MapsKey
 from pisa.services.places import prune
-from tests.assistant_env import add_event, rome, set_settings
-from tests.conftest import Clock, dsn
-from tests.places_env import HERE_MILAN, PlaceEnv, run_places
+from tests.assistant_env import add_event, rome
+from tests.conftest import dsn
+from tests.places_env import PlaceEnv, run_places
 from tests.places_fake import FakePlaces
-from tests.test_place_adapters import Meter
 from tests.test_place_tools import ask, data_of
 from tests.test_places import INJECTION, research_model
-from tests.test_push import p8
 
 NOW = datetime(2026, 10, 20, 11, 0, tzinfo=UTC)
 MARIO = (45.465, 9.094)
-
-
-@pytest.fixture
-def apple_first(db: psycopg.Connection) -> None:
-    """Apple code stays until it is removed, not in the default order: a test that asks for its place."""
-    set_settings(db, {"places": {"search": ["apple", "google"], "routes": ["apple", "google"]}})
 
 
 async def _sweep(db: psycopg.Connection, now: datetime) -> dict[str, int]:
@@ -46,25 +35,24 @@ async def _sweep(db: psycopg.Connection, now: datetime) -> dict[str, int]:
 def test_google_only_places_go_after_30_days_unless_referenced(db) -> None:  # type: ignore[no-untyped-def]
     old = NOW - timedelta(days=31)
 
-    def place(name: str, apple: str | None, google: str | None, updated: datetime) -> uuid.UUID:
+    def place(name: str, google: str | None, updated: datetime) -> uuid.UUID:
         pid = uuid.uuid4()
         db.execute(
-            "INSERT INTO places (id, name, apple_id, google_place_id, created_at, updated_at) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
-            (pid, name, apple, google, updated, updated),
+            "INSERT INTO places (id, name, google_place_id, created_at, updated_at) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (pid, name, google, updated, updated),
         )
         return pid
 
-    google_old = place("Bar Google", None, "ChIJold", old)
-    google_recent = place("Bar Recente", None, "ChIJnew", NOW - timedelta(days=29))
-    google_used = place("Posta", None, "ChIJused", old)
-    apple_old = place("Farmacia", "I123", "ChIJboth", old)
+    google_old = place("Bar Google", "ChIJold", old)
+    google_recent = place("Bar Recente", "ChIJnew", NOW - timedelta(days=29))
+    google_used = place("Posta", "ChIJused", old)
     event = add_event(db, "Spedire", NOW + timedelta(hours=2))
     db.execute("UPDATE calendar_events SET place_id = %s WHERE id = %s", (google_used, event))
     counts = asyncio.run(_sweep(db, NOW))
     assert counts["google_places"] == 1
     left = {r[0] for r in db.execute("SELECT id FROM places").fetchall()}
-    assert left == {google_recent, google_used, apple_old} and google_old not in left
+    assert left == {google_recent, google_used} and google_old not in left
 
 
 MARIO_NAME, MARIO_ADDRESS = "Trattoria da Mario", "Via Immaginaria, 1, 20121 Milano MI, Italia"  # Google's
@@ -112,38 +100,20 @@ def test_insights_of_a_google_place_keep_its_mark_and_live_30_days(db, secrets_k
     assert card["insights"]["text"].startswith(f"{MARIO_NAME}, in {MARIO_NAME}: ")  # named again
 
 
-def test_insights_from_web_pages_alone_live_30_days(db, secrets_key, apple_first) -> None:  # type: ignore[no-untyped-def]
+def test_insights_from_web_pages_alone_live_30_days(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
+    place_id = uuid.uuid4()  # OpenStreetMap's place: its name may be kept
+    db.execute(
+        "INSERT INTO places (id, name, osm_id, lat, lon, coords_source, coords_at, created_at, updated_at) "
+        "VALUES (%s, 'Trattoria da Mario', 'node/7', 45.465, 9.094, 'osm', %s, %s, %s)",
+        (place_id, NOW, NOW, NOW),
+    )
+
     async def go(env: PlaceEnv) -> Any:
-        [found] = await env.places.search("Trattoria da Mario", near=None, limit=1)
-        await env.places.research(uuid.UUID(found["id"]), None)
+        await env.places.research(place_id, None)
 
     run_places(db, secrets_key, FakePlaces(), NOW, go, research_model({}))
     created, expires = db.execute("SELECT created_at, expires_at FROM place_insights").fetchone()  # type: ignore[misc]
     assert expires - created == timedelta(days=30)
-
-
-# --- Apple ETAs ---------------------------------------------------------------------------------------------
-
-
-def apple(fake: FakePlaces) -> AppleMaps:
-    http = httpx.AsyncClient(transport=httpx.MockTransport(fake))
-    return AppleMaps(
-        http, MapsKey("MAPSKEY123", "EXAMPLETEAM", p8()[0]), Meter(), clock=Clock(1_800_000_000.0)
-    )
-
-
-def test_apple_etas_are_matched_by_index() -> None:
-    fake = FakePlaces()
-    fake.etas_snap = 0.0006  # Apple echoes each destination ~65 m away (snapped to the street)
-    estimates = asyncio.run(apple(fake).travel(HERE_MILAN, [MARIO, (45.469, 9.102)], "walk"))
-    assert all(e is not None for e in estimates)
-
-
-def test_apple_missing_routes_fall_back_to_the_coordinates() -> None:
-    fake = FakePlaces()
-    fake.no_route.add(MARIO)
-    estimates = asyncio.run(apple(fake).travel(HERE_MILAN, [MARIO, (45.469, 9.102)], "walk"))
-    assert estimates[0] is None and estimates[1] is not None
 
 
 # --- place ids ----------------------------------------------------------------------------------------------
@@ -217,7 +187,7 @@ def test_the_place_name_is_data_in_the_research_prompt() -> None:
     assert head.startswith("The place:\n<place-") and name in head and head.rstrip().endswith(">")
 
 
-def test_a_resolved_text_is_searched_again_after_30_days(db, secrets_key, apple_first) -> None:  # type: ignore[no-untyped-def]
+def test_a_resolved_text_is_searched_again_after_30_days(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     add_event(db, "Pranzo", NOW + timedelta(hours=2), location="Trattoria da Mario")
     run_places(db, secrets_key, FakePlaces(), NOW, lambda env: env.places.resolve_pending())
     fake = FakePlaces()
@@ -227,7 +197,7 @@ def test_a_resolved_text_is_searched_again_after_30_days(db, secrets_key, apple_
         return await env.places.resolve_text("Trattoria da Mario")
 
     assert run_places(db, secrets_key, fake, later, again) is not None
-    assert fake.routes("apple.search") == ["apple.search"]
+    assert fake.routes("google.search") == ["google.search"]
     fake = FakePlaces()
     run_places(db, secrets_key, fake, later + timedelta(minutes=1), again)
     assert fake.requests == []  # fresh again
@@ -239,9 +209,9 @@ def test_a_resolved_text_is_searched_again_after_30_days(db, secrets_key, apple_
 def test_stored_research_reaches_the_agent_only_inside_a_block(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     place_id = uuid.uuid4()
     db.execute(
-        "INSERT INTO places (id, name, apple_id, lat, lon, created_at, updated_at) "
+        "INSERT INTO places (id, name, osm_id, lat, lon, created_at, updated_at) "
         "VALUES (%s, 'Trattoria da Mario', %s, 45.465, 9.094, %s, %s)",
-        (place_id, "I7C6F6E2B1A0F9D3E", NOW, NOW),
+        (place_id, "node/7", NOW, NOW),
     )
     db.execute(
         "INSERT INTO place_insights (id, place_id, summary, facts, sources, created_at, expires_at) "

@@ -1191,7 +1191,8 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         if not named:
             return "Not shown: name at least one criterion."
         rows = [{"place_id": i, "name": str(facts[i].get("name", ""))[:120],
-                 "cells": [compare_cell(compare_criterion(c), facts[i], origin) for c in named]}
+                 "cells": [compare_cell(compare_criterion(c), facts[i], origin) for c in named],
+                 **({"provider": facts[i]["provider"]} if facts[i].get("provider") else {})}
                 for i in ids]  # fmt: skip
         fixed = COMPARE_TITLE.get(p.lang, COMPARE_TITLE["en-US"])
         title = (

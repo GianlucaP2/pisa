@@ -927,6 +927,7 @@ def test_the_installers_name_the_flag_and_the_env_example_the_settings() -> None
     example = (root / "deploy" / ".env.example").read_text()
     for key in ("PISA_APNS_TEAM_ID", "PISA_APNS_TOPIC", "PISA_APP_ATTEST_ENV"):
         assert key in example
-    assert "Apple Maps" in example and "A1B2C3D4E5.com.example.pisa" in example
+    assert "A1B2C3D4E5.com.example.pisa" in example
     top = (root / ".env.example").read_text()
-    assert "Apple Maps key" in top and "same team" in top and "Settings" in top
+    assert "Settings" in top
+    assert "Apple Maps" not in example + top  # the server has no Apple Maps key

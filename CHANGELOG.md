@@ -7,6 +7,19 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.19
+
+Contract 2.12: it removes `Place.apple_id`, `PlaceDetails.apple_place_id` (both required in 2.11) and `PlaceKey.key_id`, and the phone's `pisa.maps` frames; the rest is additive. Migration 0051; the second reading's store gains one change (0027). Use it with the pisa app build 79.
+
+- **"What's still open from my mail?"** pisa lists the orders, parcels, refunds, bookings and requests your mail left open, and those closed in the last week: who, where each one stands, what it waits for and by when, and the mails it rests on. Ask it in a conversation, or open the list in the app. It needs the second reading on.
+- **The second reading can read your last days once.** You choose 1 to 30 days. pisa first shows how many mails and the most it will cost, then reads them after a separate signed yes, oldest first, with the same rules as new mail. You can stop it while it runs. Mail it fetched beyond what pisa already kept is deleted as soon as it's read.
+- **A parcel waiting at a pickup point stays open until you collect it**, with the pickup deadline when the mail gives one. A refund the shop approved stays open until the money arrives.
+- **Apple Maps is gone from the server.** The server's Apple Maps search, its key command and the phone's maps lookups are removed, and the places they had stored keep no Apple coordinates or names. Older conversations may still name places Apple Maps found, until their retention ends. Apple's maps stay on your phone.
+- **Directions to a Google place open Google Maps** (with the pisa app build 79).
+- **Every place says whose it is** (Google, OpenStreetMap or your own), so the app offers the right map for it.
+- **The city you are in is looked up once per area,** not on every briefing.
+- **A briefing that names a Google place keeps it the way a conversation does.**
+
 ### 0.1.18
 
 Contract 2.11 (additive). Migrations 0048, 0049 and 0050. Use it with the pisa app build 78.
@@ -14,7 +27,7 @@ Contract 2.11 (additive). Migrations 0048, 0049 and 0050. Use it with the pisa a
 - **Places run on Google Maps.**
   - Put the restricted keys in your configuration: `PISA_GOOGLE_MAPS_SERVER_KEY` for the server and `PISA_GOOGLE_MAPS_IOS_KEY` for the app.
   - Google runs after your OK in Settings → Connections, within the monthly cap you set.
-  - A place's details are read fresh each time you open it. pisa keeps only Google's place ids, and coordinates for at most 30 days, in its places list, conversations and research notes. pisa keeps its own reasons, not Google's facts.
+  - A place's details are read fresh each time you open it. In its places list and research notes, pisa keeps Google's place ids, and coordinates for at most 30 days; in conversations, Google's names and values are stored as marks. pisa keeps its own reasons, not Google's facts.
   - Apps before 2.11 see Google's places as a list credited Google Maps, without the map.
   - The server no longer stores Apple Maps results; Apple's maps stay on the phone. The city you are in is named by OpenStreetMap when it is on, or not at all.
 - **What pisa shows reaches your phone, or it says why not.** A view the phone doesn't confirm comes back with a reason. A place card with a line that is too long is trimmed, no longer refused.

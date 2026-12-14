@@ -80,8 +80,7 @@ Review mode turns these off, whatever else the server's settings say:
   Connections screen is empty and their pages answer "not found".
 - **Everything that writes outside the server**: no email is sent, no calendar event is written, no push relay
   registration.
-- **Web research and maps providers**: no web search, no page reading, no Google Maps, Apple Maps or Tavily
-  call.
+- **Web research and maps providers**: no web search, no page reading, no Google Maps or Tavily call.
 - **Every experimental feature** (`PISA_EXPERIMENTAL` is ignored): the ones listed in
   [Experimental features](experimental.md); and, though supported, places and the web, messages and calls,
   the server's voices (the phone speaks) and the public data's downloads (transit, ZTL, pharmacies).

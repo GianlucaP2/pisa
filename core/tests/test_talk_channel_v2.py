@@ -254,9 +254,28 @@ def test_the_phone_s_frames_become_the_talk_s_messages() -> None:
     assert ch.into({"op": "cancel", "runId": run_id}) == [{"type": "talk.stop"}]
     assert ch.into({"op": "cancel", "runId": run_id}) == []  # it ended: once
     assert ch.into({"op": "ping"}) == []
+    # the phone's ack and what it did with a screen are recorded as on /v2/live (`talk.shown`, `talk.seen`)
     ack = {"op": "custom", "name": "pisa.surface.ack", "value": {"surfaceId": surface, "status": "shown"}}
-    assert ch.into(ack) == []
+    assert ch.into(ack) == [{"type": "talk.shown", "id": choice["id"], "status": "shown"}]
+    seen = {"op": "custom", "name": "pisa.surface.event", "value": {"surfaceId": surface, "event": "seen"}}
+    assert ch.into(seen) == [{"type": "talk.seen", "id": choice["id"], "event": "seen"}]
+    before = {
+        "op": "custom",
+        "name": "pisa.surface.event",
+        "value": {"surfaceId": "note:n9", "event": "kept"},
+    }
+    assert ch.into(before) == [
+        {"type": "talk.seen", "id": "note:n9", "event": "kept"}
+    ]  # shown before the talk
+    unknown = {
+        "op": "custom",
+        "name": "pisa.surface.ack",
+        "value": {"surfaceId": "note:n9", "status": "shown"},
+    }
+    assert ch.into(unknown) == []  # an ack of a screen not shown in this talk: dropped, as on /v2/live
     for refused in (
+        {"op": "custom", "name": "pisa.surface.ack", "value": {"surfaceId": surface, "status": "rendered"}},
+        {"op": "custom", "name": "pisa.surface.event", "value": {"surfaceId": surface, "event": "liked"}},
         {"op": "run", "input": {}},
         {"op": "custom", "name": "pisa.voice.enrol.finish", "value": {}},  # G5: only on an enrolment
         {"op": "a2ui", "message": {"version": "1.0", "action": {"name": "pisa.undo", "surfaceId": surface}}},
@@ -265,7 +284,7 @@ def test_the_phone_s_frames_become_the_talk_s_messages() -> None:
         assert ch.into(refused) == []
     checked(frames)
     controls = [f for f in frames if "control" in f]
-    assert [c["control"] for c in controls] == ["pong", "error", "error", "error", "error"]
+    assert [c["control"] for c in controls] == ["pong", "error", "error", "error", "error", "error", "error"]
     assert {c["code"] for c in controls[1:]} == {"invalid_frame"}
     assert [e["outcome"]["type"] for e in events(frames) if e["type"] == "RUN_FINISHED"] == ["cancelled"]
 

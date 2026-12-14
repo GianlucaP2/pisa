@@ -61,7 +61,8 @@
             "tranquillo",
             "non una catena"
           ],
-          "different": false
+          "different": false,
+          "provider": "google"
         },
         {
           "place_id": "00000000-0000-4000-8000-000000000502",
@@ -103,7 +104,8 @@
           "opens_at": null,
           "menu_url": null,
           "fits": [],
-          "different": true
+          "different": true,
+          "provider": "google"
         }
       ]
     }

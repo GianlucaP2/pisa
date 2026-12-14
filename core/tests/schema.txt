@@ -2643,6 +2643,11 @@ table place_calls column units integer not null default 1
 table place_calls constraint place_calls_budget_check CHECK ((budget = ANY (ARRAY['owner'::text, 'night'::text])))
 table place_calls constraint place_calls_pkey PRIMARY KEY (id)
 table place_calls constraint place_calls_units_check CHECK ((units >= 0))
+table place_cities column cell text not null
+table place_cities column city text
+table place_cities column lang text not null
+table place_cities column looked_up_at timestamp with time zone not null
+table place_cities constraint place_cities_pkey PRIMARY KEY (cell, lang)
 table place_insights column created_at timestamp with time zone not null
 table place_insights column expires_at timestamp with time zone not null
 table place_insights column facts jsonb not null
@@ -2686,7 +2691,7 @@ table place_providers column last_test_ok boolean
 table place_providers column provider text not null
 table place_providers column set_at timestamp with time zone
 table place_providers constraint place_providers_pkey PRIMARY KEY (provider)
-table place_providers constraint place_providers_provider_check CHECK ((provider = ANY (ARRAY['apple'::text, 'google'::text, 'tavily'::text, 'osm'::text, 'openrouteservice'::text])))
+table place_providers constraint place_providers_provider_check CHECK ((provider = ANY (ARRAY['google'::text, 'tavily'::text, 'osm'::text, 'openrouteservice'::text])))
 table place_resolutions column elsewhere text
 table place_resolutions column failed_at timestamp with time zone
 table place_resolutions column here_city text
@@ -2700,7 +2705,6 @@ table place_task_fires column task_id uuid not null
 table place_task_fires constraint place_task_fires_pkey PRIMARY KEY (task_id)
 table place_task_fires constraint place_task_fires_task_id_fkey FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
 table places column address text
-table places column apple_id text
 table places column category text
 table places column coords_at timestamp with time zone
 table places column coords_retry_at timestamp with time zone
@@ -2714,8 +2718,7 @@ table places column lon double precision
 table places column name text
 table places column osm_id text
 table places column updated_at timestamp with time zone not null
-table places constraint places_apple_id_key UNIQUE (apple_id)
-table places constraint places_coords_source_check CHECK ((coords_source = ANY (ARRAY['apple'::text, 'google'::text, 'osm'::text, 'phone'::text])))
+table places constraint places_coords_source_check CHECK ((coords_source = ANY (ARRAY['google'::text, 'osm'::text])))
 table places constraint places_google_place_id_key UNIQUE (google_place_id)
 table places constraint places_osm_id_key UNIQUE (osm_id)
 table places constraint places_pkey PRIMARY KEY (id)

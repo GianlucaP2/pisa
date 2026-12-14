@@ -1,31 +1,33 @@
 """The wire protocol versions this server speaks, in one place: discovery (`GET /v1/server`), `/v2/live`'s
 welcome, the talk data channel and the AG-UI and A2UI frames all read them here. No I/O."""
 
-# the device contract: its latest minor (2.1 adds `pisa.voice.talk.text`; 2.2 `pisa.app`; 2.3 `pisa.maps`
-# and `pisa.notify`; 2.4 `pisa.presence` without `event`, a talk's `mcpApps`; 2.5 an `epoch` on the
-# `pisa.notify` frames; 2.6 `docsUrl` in discovery, the signed ops `google_ai_tier` and `ai_slot`, and the
-# notices routes; 2.7 the task-proposals routes, `conversation.budget_guard` and the signed ops
-# `voice_budget_guard` (any change of it is signed) and `ai_caps_raise` (a raised AI cap is signed), Google's
-# own approval prompts for the background reads (`GET /v1/connectors/google/prompts`, `POST
+# the device contract: its latest minor (2.1 adds `pisa.voice.talk.text`; 2.2 `pisa.app`; 2.3 the phone's own
+# maps (gone in 2.12) and `pisa.notify`; 2.4 `pisa.presence` without `event`, a talk's `mcpApps`; 2.5 an
+# `epoch` on the `pisa.notify` frames; 2.6 `docsUrl` in discovery, the signed ops `google_ai_tier` and
+# `ai_slot`, and the notices routes; 2.7 the task-proposals routes, `conversation.budget_guard` and the signed
+# ops `voice_budget_guard` (any change of it is signed) and `ai_caps_raise` (a raised AI cap is signed),
+# Google's own approval prompts for the background reads (`GET /v1/connectors/google/prompts`, `POST
 # /v1/connectors/google/prompts/{id}`) and a draft's `gmail_url`; 2.8 the `draft_ref` and `gmail_url` of an
 # email approval (and `draftRef`, `gmailUrl` in its interrupt's metadata), and the features
-# `approvals.draft_link`, `tasks.proposals` and `google.prompts`; and one yes, then act
-# (`approvals.one_yes`): an approval's `end_state`, `failure_code`, `retry_available` and `latched`,
-# `POST /v1/approvals/{id}/retry`, and the `pisa.approval.state` states `handed_over` and
-# `signature_needed` with `failureCode`, `retry` and `required`; each additive, bar the signatures). A
-# 2.3 client is served 2.3 whichever of its extensions this server grants: the welcome's `extensions` and the
-# discovery's features say which
-# (`maps.phone` with `pisa.maps`, `notify.local` with `pisa.notify`); 2.9 (perception, additive): `GET` and
-# `POST /v1/perception`, `GET /v1/perception/maybe_late`, `GET /v1/questions`, `POST
-# /v1/questions/{id}/answer` and `/undo`, the signed ops `perception_on`, `perception_off` and
-# `perception_answer`, the erase family `perception`, and the features `perception` and `perception.cards`;
-# 2.10 (additive): questions and maybe-late lines carry real content, the `applied` card kind, the signed undo
-# (`pisa-undo/1`), the key promotion setting, the perception export, the texts digest, the phone-keys list;
-# 2.11 (additive): `GET /v1/conversations` and its turns with what each turn showed, `GET /v1/app/config`, the
-# place sheet's Google fields, the turn error codes the app localises, and the named show-ack refusal codes.
+# `approvals.draft_link`, `tasks.proposals` and `google.prompts`; and one yes, then act (`approvals.one_yes`):
+# an approval's `end_state`, `failure_code`, `retry_available` and `latched`, `POST /v1/approvals/{id}/retry`,
+# and the `pisa.approval.state` states `handed_over` and `signature_needed` with `failureCode`, `retry` and
+# `required`; each additive, bar the signatures). A 2.3 client is served 2.3 whichever of its extensions this
+# server grants: the welcome's `extensions` and the discovery's features say which (`notify.local` with
+# `pisa.notify`); 2.9 (perception, additive): `GET` and `POST /v1/perception`, `GET
+# /v1/perception/maybe_late`, `GET /v1/questions`, `POST /v1/questions/{id}/answer` and `/undo`, the signed
+# ops `perception_on`, `perception_off` and `perception_answer`, the erase family `perception`, and the
+# features `perception` and `perception.cards`; 2.10 (additive): questions and maybe-late lines carry real
+# content, the `applied` card kind, the signed undo (`pisa-undo/1`), the key promotion setting, the perception
+# export, the texts digest, the phone-keys list; 2.11 (additive): `GET /v1/conversations` and its turns with
+# what each turn showed, `GET /v1/app/config`, the place sheet's Google fields, the turn error codes the app
+# localises, and the named show-ack refusal codes; 2.12: the past-days read of perception, its own signed act
+# (`POST /v1/perception/backfill`, `/stop`, `GET /v1/perception/backfill-preview`), `GET
+# /v1/perception/matters`, a Google place's `pisa.directions` with a `url` and no coordinates, no Apple place
+# data in the API; and, not additive, the phone's own maps removed (three frames, an extension, a feature).
 # `negotiated_at_least` is how a route or a frame gates on a minor: the `/v2/live` welcome's `contract` is the
 # latest minor the app and this server share (`api/live.negotiate`), `services/session.Negotiated.contract`
-CONTRACT = "2.11"
+CONTRACT = "2.12"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -39,6 +41,7 @@ CONTRACTS = (
     "2.9",
     "2.10",
     "2.11",
+    "2.12",
 )  # every minor of it this server speaks: an app that lists any of them is served
 
 

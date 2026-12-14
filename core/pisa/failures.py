@@ -1,7 +1,7 @@
 """Every external call's failure is logged, so what did not work is known at any time.
 
 One line per failure, `external_failure`, at warning: the provider (`openai`, `xai`, `google_calendar`,
-`gmail`, `google_maps`, `apple_maps`, `tavily`, `elevenlabs`, `gemini_live`, `grok_voice`, `apns`,
+`gmail`, `google_maps`, `tavily`, `elevenlabs`, `gemini_live`, `grok_voice`, `apns`,
 `open_meteo`, …), the operation (an email address in its path written as `{email}`), the status (HTTP or the
 provider's own code), the kind of failure (an exception's class, or `response`) and the provider's request id
 when it sent one. Never the provider's own words: an error body can echo the user's query, a place or a name,

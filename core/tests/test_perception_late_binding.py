@@ -130,7 +130,7 @@ def test_m6_a_record_that_waited_joins_the_purchase_a_late_order_mail_opens(
     assert events_of(conn, purchase) == ["event.order_placed", "event.shipped"]
     assert events_of(conn, sale) == ["event.order_placed"]
     got = rows(conn, purchase)
-    assert ("expect.0", "shipped", "met") in got and ("expect.1", "delivered", "open") in got
+    assert ("expect.0", "shipped", "met") in got and ("expect.1", "delivered|at_pickup_point", "open") in got
     # joined by association, as a first pass would have joined it: no role edge, the join's row
     assert bindings(conn) == [("1", "joined", purchase)]
     roles = conn.execute(
@@ -149,7 +149,7 @@ def test_m2_a_record_beside_an_order_held_joins_once_the_shop_takes_the_order_st
     confirmed_by_the_shop(conn, blobs, purchase)
     assert events_of(conn, purchase)[-1] == "event.shipped"
     got = rows(conn, purchase)
-    assert ("expect.0", "shipped", "met") in got and ("expect.1", "delivered", "open") in got
+    assert ("expect.0", "shipped", "met") in got and ("expect.1", "delivered|at_pickup_point", "open") in got
     assert bindings(conn) == [("1", "joined", purchase)]
 
 
@@ -166,7 +166,7 @@ def test_waiting_revisions_join_in_their_time_order_and_a_delivery_again_changes
         assert record(conn, blobs, obs).skipped == "waits"
     purchase = late_order(conn, blobs)
     assert events_of(conn, purchase) == ["event.order_placed", "event.shipped", "event.delivered"]
-    assert ("expect.1", "delivered", "met") in rows(conn, purchase)
+    assert ("expect.1", "delivered|at_pickup_point", "met") in rows(conn, purchase)
     before = snapshot(conn)
     late_order(conn, blobs)
     record(conn, blobs, first)

@@ -83,7 +83,7 @@ def test_the_briefing_phrase_is_newer_than_the_question(  # type: ignore[no-unty
     async def for_phrase(text: str) -> Any:
         if text == "buongiorno":
             briefing = "Oggi hai la cena alle 19:30. Vuoi che te la ricordi?"
-            return SimpleNamespace(id=uuid.uuid4(), text=briefing, lang="it-IT")
+            return SimpleNamespace(id=uuid.uuid4(), text=briefing, lang="it-IT", read={})
         return await real(text)
 
     monkeypatch.setattr(briefings, "for_phrase", for_phrase)

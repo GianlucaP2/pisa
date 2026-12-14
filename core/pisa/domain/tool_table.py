@@ -88,6 +88,7 @@ ROWS: tuple[Tool, ...] = (
     Tool("obligations", "read", output=TEXT),
     Tool("open_at", "read", tier="voice", output=TEXT),
     Tool("open_in_app", "read", own=True, output=TEXT),
+    Tool("open_matters", "read", outside="email", when="has_rows:perception_on", output=TEXT),
     Tool("place_details", "read", tier="voice", slow=True, output=TEXT),
     Tool("plan_options", "read", output=TEXT),
     Tool("plan_stop", "own_write", card=True, grounding="stop", held=True, changes=("move", "add"), output=RESULT),

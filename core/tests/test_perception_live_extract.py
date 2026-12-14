@@ -29,7 +29,7 @@ from tests.gateway_env import gateway, run
 from tests.test_perception_expectations import fresh_store
 
 DATA = Path(__file__).parent / "data" / "perc_live"
-SYSTEM_SHA = "54920e190b47b8e38d9605b89aaa735949e6333013680703366db848a27cfec5"
+SYSTEM_SHA = "18a12f546421465f2adcbb38f5a810196c7a992154759b0aec3b95d8cc251a25"
 SCHEMA_SHA = "3ef295a1251c37051c9bedc52ffbc349604856a6226ee0e31fa41e1a0015b801"
 RENDERED = prompt.render(load().graph)
 PLAN = {
@@ -51,7 +51,7 @@ def test_the_system_prompt_is_the_approved_text_byte_for_byte() -> None:
     approved = (DATA / "PROMPT-system.txt").read_bytes()
     assert RENDERED.system.encode() == approved
     assert hashlib.sha256(approved).hexdigest() == SYSTEM_SHA
-    assert len(RENDERED.system) == 14_450
+    assert len(RENDERED.system) == 15_596
 
 
 def test_the_evidence_bullet_is_the_approved_text_when_its_lines_are_joined() -> None:

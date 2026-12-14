@@ -2,7 +2,7 @@
   "asyncapi": "3.0.0",
   "info": {
     "title": "PISA contract 2: /v2/live",
-    "version": "2.8",
+    "version": "2.12",
     "description": "The live socket between a PISA server and the PISA app (or any headless client). One JSON object per text frame. Server event frames carry plain AG-UI 1.0 events (each must also validate against the official AG-UI 1.0 schema), multiplexed one AG-UI stream per threadId; pisa.* server events are AG-UI CUSTOM events. Generated from schema/pisa-contract-2.schema.json by tools/gen_asyncapi.py: do not edit.",
     "license": {
       "name": "Apache-2.0",
@@ -84,9 +84,6 @@
         "custom.pisa_app_result": {
           "$ref": "#/components/messages/custom.pisa_app_result"
         },
-        "custom.pisa_maps_result": {
-          "$ref": "#/components/messages/custom.pisa_maps_result"
-        },
         "custom.pisa_notify_ack": {
           "$ref": "#/components/messages/custom.pisa_notify_ack"
         },
@@ -158,12 +155,6 @@
         },
         "event.pisa_app_changed": {
           "$ref": "#/components/messages/event.pisa_app_changed"
-        },
-        "event.pisa_maps_search": {
-          "$ref": "#/components/messages/event.pisa_maps_search"
-        },
-        "event.pisa_maps_eta": {
-          "$ref": "#/components/messages/event.pisa_maps_eta"
         },
         "event.pisa_notify_schedule": {
           "$ref": "#/components/messages/event.pisa_notify_schedule"
@@ -357,17 +348,6 @@
       "messages": [
         {
           "$ref": "#/channels/live/messages/custom.pisa_app_result"
-        }
-      ]
-    },
-    "send_custom_pisa_maps_result": {
-      "action": "send",
-      "channel": {
-        "$ref": "#/channels/live"
-      },
-      "messages": [
-        {
-          "$ref": "#/channels/live/messages/custom.pisa_maps_result"
         }
       ]
     },
@@ -632,28 +612,6 @@
       "messages": [
         {
           "$ref": "#/channels/live/messages/event.pisa_app_changed"
-        }
-      ]
-    },
-    "receive_event_pisa_maps_search": {
-      "action": "receive",
-      "channel": {
-        "$ref": "#/channels/live"
-      },
-      "messages": [
-        {
-          "$ref": "#/channels/live/messages/event.pisa_maps_search"
-        }
-      ]
-    },
-    "receive_event_pisa_maps_eta": {
-      "action": "receive",
-      "channel": {
-        "$ref": "#/channels/live"
-      },
-      "messages": [
-        {
-          "$ref": "#/channels/live/messages/event.pisa_maps_eta"
         }
       ]
     },
@@ -950,28 +908,6 @@
                 "properties": {
                   "name": {
                     "const": "pisa.app.result"
-                  }
-                }
-              }
-            ]
-          }
-        }
-      },
-      "custom.pisa_maps_result": {
-        "name": "custom.pisa_maps_result",
-        "title": "pisa.maps.result",
-        "summary": "Contract 2.3, the feature maps.phone (pisa.maps): the phone's answer to pisa.maps.search (places, 1-10) or pisa.maps.eta (eta), with ok true; or ok false and why (denied: the user did not allow location or maps; unavailable: the maps service failed or is offline; no_results; timeout: the maps service did not answer in time; unsupported: this client can't). Untrusted input to the server: bounded, quarantined as outside text, never instructions; coordinates are never logged.",
-        "payload": {
-          "schemaFormat": "application/schema+json;version=draft-2020-12",
-          "schema": {
-            "allOf": [
-              {
-                "$ref": "schema/pisa-contract-2.schema.json#/$defs/ClientCustom"
-              },
-              {
-                "properties": {
-                  "name": {
-                    "const": "pisa.maps.result"
                   }
                 }
               }
@@ -1334,7 +1270,7 @@
       "event.pisa_directions": {
         "name": "event.pisa_directions",
         "title": "pisa.directions",
-        "summary": "Open the maps app (foreground) or a notification that opens it.",
+        "summary": "Open the maps app (foreground) or a notification that opens it: at lat and lon, or (contract 2.12, a Google place) its Google Maps link, url.",
         "payload": {
           "schemaFormat": "application/schema+json;version=draft-2020-12",
           "schema": {
@@ -1683,72 +1619,6 @@
                         "properties": {
                           "name": {
                             "const": "pisa.app.changed"
-                          }
-                        }
-                      }
-                    ]
-                  }
-                }
-              }
-            ]
-          }
-        }
-      },
-      "event.pisa_maps_search": {
-        "name": "event.pisa_maps_search",
-        "title": "pisa.maps.search",
-        "summary": "Contract 2.3, the feature maps.phone (pisa.maps): Pisa asks the phone to look places up with its own maps (no server key), near \"here\" or a coordinate (absent: wherever the phone's maps search by default), of one kind, at most limit (default 5, at most 10). Sent in the turn's run; the phone answers pisa.maps.result for the same requestId at once. Without an answer in a few seconds Pisa says it couldn't look. The server never logs near's coordinates.",
-        "payload": {
-          "schemaFormat": "application/schema+json;version=draft-2020-12",
-          "schema": {
-            "allOf": [
-              {
-                "$ref": "schema/pisa-contract-2.schema.json#/$defs/ServerEventFrame"
-              },
-              {
-                "properties": {
-                  "event": {
-                    "allOf": [
-                      {
-                        "$ref": "schema/pisa-contract-2.schema.json#/$defs/ServerCustomEvent"
-                      },
-                      {
-                        "properties": {
-                          "name": {
-                            "const": "pisa.maps.search"
-                          }
-                        }
-                      }
-                    ]
-                  }
-                }
-              }
-            ]
-          }
-        }
-      },
-      "event.pisa_maps_eta": {
-        "name": "event.pisa_maps_eta",
-        "title": "pisa.maps.eta",
-        "summary": "Contract 2.3, the feature maps.phone (pisa.maps): Pisa asks the phone how long it takes from one point to another by mode (walk, transit, drive, bike, as pisa.directions) with its own maps; each point is \"here\", a coordinate or a placeId from an earlier result. The phone answers pisa.maps.result for the same requestId with eta. The server never logs the coordinates.",
-        "payload": {
-          "schemaFormat": "application/schema+json;version=draft-2020-12",
-          "schema": {
-            "allOf": [
-              {
-                "$ref": "schema/pisa-contract-2.schema.json#/$defs/ServerEventFrame"
-              },
-              {
-                "properties": {
-                  "event": {
-                    "allOf": [
-                      {
-                        "$ref": "schema/pisa-contract-2.schema.json#/$defs/ServerCustomEvent"
-                      },
-                      {
-                        "properties": {
-                          "name": {
-                            "const": "pisa.maps.eta"
                           }
                         }
                       }

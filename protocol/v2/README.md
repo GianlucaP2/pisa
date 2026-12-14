@@ -22,7 +22,7 @@ D-122 retires it. Apache-2.0: `protocol/LICENSE`, third-party notices in `protoc
 
 ## Frozen
 
-`FROZEN.json` holds the sha256 of the schema (contract `2.8`), of `core:1` and of `core:2`; a test fails if one
+`FROZEN.json` holds the sha256 of the schema (contract `2.12`), of `core:1` and of `core:2`; a test fails if one
 changes.
 - A **contract minor** (an optional field, a new `pisa.*` event, a feature) bumps `x-pisa-contract` in the
   generator, regenerates, and records the new digest in `FROZEN.json`, keeping the old one in `history`.
@@ -122,18 +122,14 @@ Additive over 2.1 (a client of 2.0 or 2.1 is served its own; discovery says `["2
 Features in discovery: `app.actions` and `briefing.view` (version 1). Fixtures: `fixtures/gaps/{valid,invalid}/app_*`;
 the kit's `test_app_actions_and_the_screen_map_are_additive_in_contract_2_2`.
 
-## Contract 2.3: the phone's own maps and local notifications (`pisa.maps`, `pisa.notify`)
+## Contract 2.3: local notifications (`pisa.notify`)
 
-Additive over 2.2 (a client of 2.0, 2.1 or 2.2 is served its own). Client guide: `docs-site/build-a-client/maps.md`
-and `notify.md`.
+Additive over 2.2 (a client of 2.0, 2.1 or 2.2 is served its own). Client guide: `docs-site/build-a-client/notify.md`.
+2.3 also added the phone's own maps; 2.12 removed them (below).
 
 | Addition | Where | |
 |---|---|---|
-| extensions `pisa.maps`, `pisa.notify` (major 1) | `x-pisa-extensions`, the hello | the client lists them to get the events below; the welcome grants them |
-| `pisa.maps.search` `{requestId, query, near?, kind?, limit?}` | server CUSTOM, in the turn's run | look places up with the phone's maps (no server key): `query` 1-200, `near` `"here"` or `{lat, lon}`, `kind` `restaurant`, `cafe`, `pharmacy`, `fuel`, `supermarket`, `atm`, `parking`, `other`; `limit` 1-10 |
-| `pisa.maps.eta` `{requestId, from, to, mode}` | server CUSTOM, in the turn's run | a travel time; `from`/`to` `"here"`, `{lat, lon}` or `{placeId}` from an earlier result; `mode` `walk`, `transit`, `drive`, `bike` (as `pisa.directions`) |
-| `pisa.maps.result` `{requestId, ok, places? \| eta?, reason?}` | client custom | ok with `places` (1-10 `$defs/MapsPlace`) or `eta` (`$defs/MapsEta`), else `reason` `denied`, `unavailable`, `no_results`, `timeout`, `unsupported` |
-| `$defs/MapsPlace` | `pisa.maps.result.places[]` | `{id, name, lat, lon, address?, kind?, distanceMeters?, openNow?, phone?, url?}`: `id` 1-200 of `[A-Za-z0-9._:~-]`, `name` 1-120, `address` 1-200 (no control or bidi characters), `phone` E.164, `url` `https://` only, 500 at most. New, not the catalog's `PlaceSummary` component (which the server composes, with a server `placeId` and a `fallback`) |
+| extension `pisa.notify` (major 1) | `x-pisa-extensions`, the hello | the client lists it to get the events below; the welcome grants it |
 | `pisa.notify.schedule` `{revision, items}` | server CUSTOM, on the notices thread | 1-50 `$defs/NotifyItem` `{id, fireAt, title, body?, kind, deepLink?}`: `kind` `reminder`, `task`, `calendar`, `leave`; `title` 1-80, `body` 1-200 (lock-screen text, kept minimal) |
 | `pisa.notify.cancel` `{revision, ids}` | server CUSTOM, on the notices thread | 1-50 ids |
 | `pisa.notify.regions` `{revision, regions}` | server CUSTOM, on the notices thread | the whole set, 0-20 `$defs/NotifyRegion` `{id, lat, lon, radiusMeters, title, on, deepLink?}`: `radiusMeters` 100-5000, `on` `enter` or `exit` |
@@ -142,13 +138,13 @@ and `notify.md`.
 `revision` is one counter per device shared by the three `pisa.notify.*` frames; the phone applies a frame only
 above the last revision it applied (contract 2.5: unless the frame's optional `epoch` changed, which resets it). Ids are 1-64 of `[A-Za-z0-9_-]`. `deepLink` is one of `pisa://chat`,
 `pisa://riepilogo`, `pisa://task/<uuid>`, `pisa://reminder/<uuid>` and nothing else. What the phone sends back
-(places, an ETA, an ack) is untrusted input to the server: bounded, closed (no other property), quarantined as
+(an ack) is untrusted input to the server: bounded, closed (no other property), quarantined as
 outside text; no coordinate goes into a log on either side. Patterns that end in `$` also refuse a trailing
 newline (`not: {pattern: "\\n"}`), since some regex engines let `$` match before one.
 
-Features in discovery: `maps.phone` and `notify.local` (version 1), listed by a server that serves them. Fixtures:
-`fixtures/gaps/{valid,invalid}/maps_*` and `notify_*`, the server events in `fixtures/events/pisa_server_events.jsonl`;
-the kit's `test_phone_maps_and_local_notifications_are_additive_in_contract_2_3`.
+Features in discovery: `notify.local` (version 1), listed by a server that serves it. Fixtures:
+`fixtures/gaps/{valid,invalid}/notify_*`, the server events in `fixtures/events/pisa_server_events.jsonl`;
+the kit's `test_local_notifications_are_additive_in_contract_2_3`.
 
 ## Contract 2.4: a presence with no event, a talk's MCP Apps
 
@@ -238,6 +234,19 @@ Additive over 2.7 (a client of 2.0 to 2.7 is served its own).
 | `pisa.approval.state`: states `handed_over` and `signature_needed`; optional `failureCode` (`not_done`, `auth`, `changed`, `outcome_unknown`), `retry` (boolean), `required` (`device`, `presence`, `biometric`) | `/v2/live`, the approval's thread | one yes, then act: how an approved action ended (with `failed`, its code and whether its one Retry is offered), and a yes said to pisa that needs a signature now (`required`: the key's kind; the app opens the signing sheet at once) |
 | `end_state`, `failure_code`, `retry_available`, `latched` on an approval; `POST /v1/approvals/{id}/retry` | REST: `GET /v1/approvals*`, the retry route | the same ends; the one Retry with the yes already given; the latch (a second ask for the same action gets this approval) |
 | feature `approvals.one_yes` (version 1) | discovery, `/v2/live` welcome | the two rows above. See `../FEATURES.md` and `docs-site/build-a-client/approvals.md` |
+
+## Contract 2.12: a Google place's directions are its link; the phone's own maps removed
+
+Over 2.11 (2.9 to 2.11 changed REST only: `protocol/openapi.json`). The schema's `x-pisa-contract` is `2.12`.
+
+| Change | Where | |
+|---|---|---|
+| `pisa.directions.url` (optional) | server CUSTOM | a Google place's Google Maps link (by its place_id, `https://www.google.com/maps/...`), opened in Google Maps. Google's terms keep its coordinates off any other map, so a frame has `lat` and `lon` or `url`: never both, never neither. Sent only to a client at 2.12 or later; an older one gets the place's card with the link |
+| removed: the extension `pisa.maps`, the events `pisa.maps.search`, `pisa.maps.eta` and `pisa.maps.result`, `$defs/MapsPlace`, `$defs/MapsEta`, the feature `maps.phone` | schema, discovery, the welcome | not additive. Apple's terms: the phone's MapKit answers are Apple Map Data, which never reaches the server. The welcome never grants `pisa.maps`; a `pisa.maps.result` an older app still sends is dropped quietly (logged by its kind), never an error |
+| a place's `provider` (`google`, `osm` or `user`) | REST: the card's `sources.search` (never null), each `GET /v1/places/search` row; v1 frames: each place of `places` and `card`, each `compare` row (optional) | the map a place may be shown on: `google` (it has a Google id: Google's map and link only), `osm` (OpenStreetMap's), `user` (a place no provider found: the owner's own). A frame from an older server has none: the app applies Google's rule |
+
+Fixtures: `fixtures/gaps/{valid,invalid}/directions_*` (gap `directions.url`); the kit's
+`test_the_phone_s_maps_are_gone_and_a_google_place_s_directions_are_its_link_in_contract_2_12`.
 
 ## Regenerate and check
 

@@ -30,6 +30,7 @@ DECLARED = {
     "my_findings": "kept:findings",
     "my_intentions": "has_rows:intentions_open",
     "note_aire": "has_rows:aire_asked",
+    "open_matters": "has_rows:perception_on",
     "resume_intention": "has_rows:intentions_open",
     "save_drawing": "kept:drawing",
     "show_fog_of_war": "has_rows:explore",
