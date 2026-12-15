@@ -114,6 +114,13 @@ class TalkTurns:
         )
         # the turn's record for the clean-turn rate (what wasn't done, claims rewritten)
         failed, unbacked = runtime.conversations.record_of(device_id, trace_id)
+        # which screen the turn showed on, and what it said of it: codes only
+        device = senders.get("device")
+        talking = run is not None and device is run.screen
+        screen = "none" if device is None else "talk" if talking else "session"
+        on_screen, not_shown = runtime.conversations.screen_of(device_id, trace_id)
+        _log.info("talk_turn_screen", trace_id=trace_id, screen=screen, on_screen=on_screen,
+                  not_shown=int(not_shown))  # fmt: skip
         # where the brain's time went, into the talk's timeline and measures
         return replace(
             thought,
@@ -159,6 +166,8 @@ def turn_senders(live: Any, run: TalkRun | None) -> dict[str, Any]:
         if not run.screen.glyph_matrix and live is not None:  # core:4 may appear mid-talk, never go away
             run.screen.glyph_matrix = protocol_versions.A2UI_CATALOG_V4_ID in live.negotiated.catalogs
         senders["glyph_matrix"] = run.screen.show_glyph_matrix if run.screen.glyph_matrix else None
+        if run.screen.contract is None and live is not None:  # a talk opened before its live session
+            run.screen.contract = live.negotiated.contract  # Google's frame from this turn, never the note
         run.screen.turn()
     return senders
 

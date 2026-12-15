@@ -89,6 +89,20 @@ def _some(value: Any, limit: int) -> str | None:
     return text or None
 
 
+ACK_STATUSES = frozenset({"shown", "queued", "deferred", "unavailable", "unsupported"})  # `PresentStatus`
+_KIND_CODE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+
+
+def ack_codes(surface_id: str, status: object) -> dict[str, str]:
+    """An ack's codes for a log line: the surface id's kind (the part before ':', never the id; "none" when it
+    names no kind) and its status ("other" when it is none of the contract's)."""
+    kind = surface_id.split(":", 1)[0] if ":" in surface_id else ""
+    return {
+        "surface_kind": kind if _KIND_CODE.fullmatch(kind) else "none",
+        "status": status if isinstance(status, str) and status in ACK_STATUSES else "other",
+    }
+
+
 def surface_id_for(object_id: str) -> str:
     """The surface id an object goes under: its own id when an app can name it back (≤ 80 characters),
     else a stable digest of it."""

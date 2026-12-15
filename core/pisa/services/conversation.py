@@ -73,7 +73,7 @@ from pisa.brain.conversation import (
 )
 from pisa.brain.drawing_tools import DrawingTurn, drawing_box_on
 from pisa.brain.executor import PlanTurn
-from pisa.brain.follow_tools import SendDirections
+from pisa.brain.follow_tools import OPEN_IN_GOOGLE, SendDirections
 from pisa.brain.glyph_tools import SendGlyphMatrix
 from pisa.brain.history import chars as history_chars
 from pisa.brain.history import kept as history_kept
@@ -135,7 +135,7 @@ from pisa.domain import voice3 as voice3_rules
 from pisa.domain import voice4 as voice4_rules
 from pisa.domain import voice6 as voice6_rules
 from pisa.domain.app_map import AppMap
-from pisa.domain.claims import LEAD_ONLY, NOT_SHOWN, ON_SCREEN, claim, split_screen_claim
+from pisa.domain.claims import LEAD_ONLY, NOT_SHOWN, ON_SCREEN, claim, opens_directions, split_screen_claim
 from pisa.domain.connections import ACKED
 from pisa.domain.errors import PisaError
 from pisa.domain.holding import HOLD_AFTER_S, PROGRESS_AFTER_S
@@ -273,6 +273,9 @@ class TurnState:
     # … and those of them whose read-back didn't confirm them: no claim stands on them
     unverified_lately: frozenset[str] = frozenset()
     unbacked: int = 0
+    on_screen: int = 0  # the objects the phone said it shows now, of this turn's (`screen_of`)
+    not_shown: bool = False  # the reply was only a claim the phone didn't back: NOT_SHOWN said
+    directions_sent: bool = False  # a directions frame went to the phone this turn and it took it
     # "drawing" when a tap in a drawing started the turn ("ask Pisa about this"): its
     # words are the drawing's label, never their command (they ground nothing, join nothing, answer no yes)
     origin: str = "words"
@@ -1295,6 +1298,17 @@ class ConversationService:
         hand_off = handed(text) is not None or form.courtesy(text)
         if before is not None:
             turn.added, turn.done = dict(before.added), list(before.done)
+        if directions is not None:
+            send_directions = directions
+
+            async def directions_taken(target: dict[str, Any]) -> bool:
+                """The frame, and the turn's record that the phone took it: what backs "ti ho aperto le
+                indicazioni" (a card with the Google Maps link never does)."""
+                taken = await send_directions(target)
+                turn.directions_sent = turn.directions_sent or taken
+                return taken
+
+            directions = directions_taken
         if (previous := self._last_turn.get(device_id)) is not None:  # FACT: from Pisa's own tools, not words
             if (
                 not continued
@@ -1329,6 +1343,7 @@ class ConversationService:
         sent: list[str] = []
         held: list[str] = []  # RAIL: sentences claiming a change, said only once one is made
         screen_claims: list[str] = []  # "it's on your phone", said only once the phone has it
+        opened_claims: list[str] = []  # "I opened the directions", said only once the phone took them
         turn.lately_tools, turn.unverified_lately = await self._acted_lately(device_id)
         # Pisa's ledger, from code: what waits for the user's yes (or waited, and was never answered),
         # with ids, and what Pisa changed in this conversation: never done, never lost.
@@ -2199,6 +2214,11 @@ class ConversationService:
                         return  # code asks the one question, in its exact words
                     if hand_off and not turn.approvals and sentence.rstrip().endswith("?"):
                         return  # what they hand Pisa to keep is kept, not asked about
+                    if not turn.directions_sent and opens_directions(sentence):  # once the phone took them
+                        sentence, opened = split_screen_claim(sentence, opens_directions)
+                        opened_claims.append(opened)
+                        if not sentence:
+                            return
                     if ON_SCREEN.search(sentence):  # said once the phone has it
                         sentence, on_phone = split_screen_claim(sentence)  # only its clause
                         screen_claims.append(on_phone)
@@ -2810,6 +2830,9 @@ class ConversationService:
                 rest = " ".join([rest, *overflow]).strip()
             else:  # their standing "rispondimi breve" asked for less: the answer within it, the rest unsaid
                 _log.info("brief_rest_unshown", trace_id=trace_id, sentences=len(overflow))
+        if not turn.directions_sent:  # "I opened the directions" stays where it is once the phone took them
+            rest, opened = _screen_sentences(rest, opens_directions)
+            opened_claims.extend(opened)
         rest, last = _screen_sentences(rest)  # the final sentence through the same check
         screen_claims.extend(last)
         delivered = False
@@ -2817,9 +2840,12 @@ class ConversationService:
             lines = [f"{s['title']} · {s['host']}"[:200] for s in links]
             title = SOURCES_TITLE.get(lang, SOURCES_TITLE["en-US"])
             delivered = bool(await sources_card({"title": title, "lines": lines, "sources": links}))
-        if screen_claims and not (delivered or presenter.on_screen):
+        # in a talk, what its own screen still shows from an earlier turn backs the claim too (never on
+        # /v2/live, never across talks: each talk has its own screen)
+        backed = delivered or bool(presenter.on_screen) or _talk_screen_shows(presenter.device, self._clock())
+        if screen_claims and not backed:
             turn.unbacked += len(screen_claims)  # a claim with no record
-        if short_talk() and screen_claims and (delivered or presenter.on_screen):
+        if short_talk() and screen_claims and backed:
             # "it's on your phone" appended after the cut: only within the words (the phone has it)
             # nor past the two sentences (a third sentence after an offer was said)
             words_said = research_rules.spoken_words(" ".join([*sent, rest, *screen_claims]))
@@ -2830,11 +2856,14 @@ class ConversationService:
         rest = _with_screen_claims(
             rest,
             screen_claims,
-            delivered or bool(presenter.on_screen),
+            backed,
             delivered,
             lang,
             said=not LEAD_ONLY.match("".join(sent)),  # a streamed "Ecco." alone said nothing
         )
+        turn.on_screen = len(presenter.on_screen)
+        turn.not_shown = bool(screen_claims) and rest == NOT_SHOWN.get(lang, NOT_SHOWN["en-US"])
+        rest = _with_opened_claims(rest, opened_claims, turn, lang, said=not LEAD_ONLY.match("".join(sent)))
         if from_wrist and (delivered or presenter.showed) and LEAD_ONLY.match("".join(sent) + rest):
             # RAIL: never a card alone on the wrist: a short spoken line goes with what the phone shows
             rest = f"{rest} {ON_PHONE_SAID.get(lang, ON_PHONE_SAID['en-US'])}".strip()
@@ -4213,6 +4242,14 @@ class ConversationService:
         parts = turn.parts if turn is not None else None
         return parts if parts is not None and parts.get("trace") == trace_id else None
 
+    def screen_of(self, device_id: uuid.UUID, trace_id: str) -> tuple[int, bool]:
+        """The device's turn `trace_id` on the screen: (the objects the phone said it shows now, whether its
+        reply was NOT_SHOWN); (0, False) for a turn code answered."""
+        turn = self._last_turn.get(device_id)
+        if turn is None or turn.trace_id != trace_id:
+            return 0, False
+        return turn.on_screen, turn.not_shown
+
     def record_of(self, device_id: uuid.UUID, trace_id: str) -> tuple[int, int]:
         """The device's turn `trace_id`: (tools that said it wasn't done, claims rewritten into
         what happened); (0, 0) for a turn code answered."""
@@ -5001,13 +5038,15 @@ def _without_questions(text: str) -> str:
     ).strip()
 
 
-def _screen_sentences(text: str) -> tuple[str, list[str]]:
-    """The reply's own "it's on your phone" claims, out of the text (the last sentence too): only
+def _screen_sentences(
+    text: str, says: Callable[[str], bool] = claim_rules.on_screen
+) -> tuple[str, list[str]]:
+    """The reply's own "it's on your phone" claims (`says`), out of the text (the last sentence too): only
     the claim's clause when the sentence says more."""
     kept: list[str] = []
     claims: list[str] = []
     for sentence in _SENTENCE.findall(text):
-        rest, claim = split_screen_claim(sentence)
+        rest, claim = split_screen_claim(sentence, says)
         if rest:
             kept.append(rest if rest.endswith(" ") or not sentence.endswith(" ") else rest + " ")
         if claim:
@@ -5018,6 +5057,30 @@ def _screen_sentences(text: str) -> tuple[str, list[str]]:
 # a watch run's reply that was only a card: the spoken line with it
 ON_PHONE_SAID = {"it-IT": "Te l'ho messo sul telefono.", "en-US": "I've put it on your phone."}
 SOURCES_SAID = {"it-IT": "Ti ho messo i link sul telefono.", "en-US": "I've put the links on your phone."}
+
+
+def _talk_screen_shows(device: Any, now: datetime) -> bool:
+    """A talk's screen (`TalkScreen.showing`) still shows something this talk showed; False for any other
+    screen (`/v2/live`'s, none)."""
+    showing = getattr(device, "showing", None)
+    return callable(showing) and bool(showing(now))
+
+
+def _with_opened_claims(rest: str, claims: list[str], turn: TurnState, lang: str, *, said: bool) -> str:
+    """The model's "I opened the directions" only when the phone took a directions frame this turn. Below
+    contract 2.12 a Google place's directions are only a card: the claim's clause goes and the answer stands;
+    a reply that was nothing but the claim says where they are (the card), or NOT_SHOWN when nothing went."""
+    if not claims:
+        return rest
+    if turn.directions_sent:
+        return f"{rest} {' '.join(claims)}".strip()
+    turn.unbacked += len(claims)  # a claim with no record
+    if not LEAD_ONLY.match(rest) or said:
+        return rest
+    carded = "start_navigation" in turn.tools and not any(t == "start_navigation" for t, _ in turn.failures)
+    if carded:  # the card with its Google Maps link went: it is there to open
+        return OPEN_IN_GOOGLE.get(lang, OPEN_IN_GOOGLE["en-US"])
+    return NOT_SHOWN.get(lang, NOT_SHOWN["en-US"])
 
 
 def _with_screen_claims(

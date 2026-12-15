@@ -52,7 +52,6 @@ HEARD = frozenset({"owner", "other", "none"})
 IGNORED = frozenset({"noise", "echo", "language", "fragment"})
 TALK_ENDED = frozenset({"idle", "owner", "budget", "error", "fallback", "route"})
 TRANSCRIPT_MAX = 4000
-ACK_STATUSES = frozenset({"shown", "queued", "deferred", "unavailable", "unsupported"})  # `PresentStatus`
 SURFACE_EVENTS = frozenset({"seen", "expanded", "kept", "closed"})
 SURFACES_KEPT = 200
 
@@ -174,7 +173,10 @@ class TalkChannel:
             self._custom_out(str(m.get("name") or ""), m.get("value"))
         elif kind == "talk.surface":  # a card of the talk's turn (a place, the sources)
             if isinstance(m.get("content"), dict) and m.get("surface_id"):
-                self._writer().surface(str(m["surface_id"]), m["content"], replace=m.get("replace"))
+                surface_id = str(m["surface_id"])
+                self._writer().surface(surface_id, m["content"], replace=m.get("replace"))
+                # it shows no object of the talk's: its show id is its surface id, as /v2/live names it
+                self._remember(surface_id, surface_id)
         elif kind == "talk.playout_stop":
             self._close(RunWriter.cancelled)
         elif kind == "talk.ended":
@@ -242,17 +244,18 @@ class TalkChannel:
             if content is None:
                 return
             writer.surface(surface_id, content)
-        self._remember(surface_id, show_id, obj)
-
-    def _remember(self, surface_id: str, show_id: str, obj: dict[str, Any]) -> None:
-        self._surfaces.pop(surface_id, None)
-        self._surfaces[surface_id] = show_id
-        self._surface_of_show[show_id] = surface_id
+        self._remember(surface_id, show_id)
         ref = obj.get("ref")
         if isinstance(ref, dict) and str(ref.get("ref", "")).startswith("approval:"):
             self._approvals.add(surface_id)
         else:
             self._approvals.discard(surface_id)
+
+    def _remember(self, surface_id: str, show_id: str) -> None:
+        """What a surface shows now (its show id: the phone's ack and events name it), the latest kept."""
+        self._surfaces.pop(surface_id, None)
+        self._surfaces[surface_id] = show_id
+        self._surface_of_show[show_id] = surface_id
         while len(self._surfaces) > SURFACES_KEPT:
             gone = next(iter(self._surfaces))
             self._surface_of_show.pop(self._surfaces.pop(gone), None)
@@ -330,11 +333,12 @@ class TalkChannel:
             route = state.get("route") if isinstance(state, dict) else None
             return [{"type": "talk.route", "route": route}] if route in talk_rules.ROUTES else []
         if name == "pisa.surface.ack":  # the phone's word on a show of this talk: its outcome, as on /v2/live
-            if value.get("status") not in ACK_STATUSES:
+            if value.get("status") not in a2ui.ACK_STATUSES:
                 return self._refuse("An ack's status is shown, queued, deferred, unavailable or unsupported.")
-            show_id = self._surfaces.get(str(value.get("surfaceId") or ""))
+            surface_id = str(value.get("surfaceId") or "")
+            show_id = self._surfaces.get(surface_id)
             if show_id is None:  # not shown in this talk: dropped, as /v2/live drops an ack it waits for none
-                _log.info("talk_surface_ack_unknown")
+                _log.info("talk_surface_ack_unknown", **a2ui.ack_codes(surface_id, value.get("status")))
                 return []
             return [{"type": "talk.shown", "id": show_id, "status": value["status"]}]
         if name == "pisa.surface.event":  # what the user did with a screen: recorded as on /v2/live

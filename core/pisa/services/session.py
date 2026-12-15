@@ -2077,7 +2077,8 @@ class DeviceSession:
             if not waiting:
                 self._pending.pop(surface_id, None)
             if present_id is None:
-                _log.info("surface_ack_unknown", device_id=str(self.device.id))
+                codes = a2ui.ack_codes(surface_id, value.get("status"))
+                _log.info("surface_ack_unknown", device_id=str(self.device.id), **codes)
                 return
             surface = {"watch": "phone"}.get(str(value.get("surface")), value.get("surface"))
             try:

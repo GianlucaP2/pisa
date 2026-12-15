@@ -7,6 +7,7 @@ anywhere. RAIL: the words of a reply prove nothing; only code's record of the ch
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pisa.domain import effects, tools
@@ -414,18 +415,22 @@ _DANGLING = re.compile(
 )
 
 
-def split_screen_claim(sentence: str) -> tuple[str, str]:
+def on_screen(text: str) -> bool:
+    return ON_SCREEN.search(text) is not None
+
+
+def split_screen_claim(sentence: str, says: Callable[[str], bool] = on_screen) -> tuple[str, str]:
     """(the sentence without its "it's on your phone" clauses, the claim); ("", sentence) when it is all
-    claim."""
-    if not ON_SCREEN.search(sentence):
+    claim. `says`: the claim a clause makes (`opens_directions` for "I opened the directions")."""
+    if not says(sentence):
         return sentence, ""
     end = sentence.rstrip()[-1:] if sentence.rstrip()[-1:] in ".!?…" else "."
     body = sentence.strip().rstrip(".!?…")
     parts = [p for p in _CLAUSE_SPLIT.split(body) if p.strip()]
-    kept = [p for p in parts if not ON_SCREEN.search(p)]
+    kept = [p for p in parts if not says(p)]
     if not kept or len(kept) == len(parts) or LEAD_ONLY.match(" ".join(kept)):  # "Ecco, …"
         return "", sentence.strip()
-    claim = " ".join(p for p in parts if ON_SCREEN.search(p))
+    claim = " ".join(p for p in parts if says(p))
     # what the cut clause carried ("I've put a message to Tom on your phone, with "Hi Tom…"") stands on its
     # own: the quoted words, never a dangling 'With "Hi Tom…' (audit)
     text = _DANGLING.sub("", ", ".join(kept), count=1)
@@ -440,6 +445,33 @@ NOT_SHOWN = {
     "it-IT": "Non sono riuscito a mostrartelo sul telefono.",
     "en-US": "I couldn't show it on your phone.",
 }
+
+# Pisa's words that it opened directions on the phone ("Ti ho aperto le indicazioni su Google Maps",
+# "Opening it in Google Maps."): an act of the phone, backed only by the directions frame the phone took,
+# never by a card with the Google Maps link (a client before contract 2.12 opens nothing). "Aprilo dalla
+# scheda" tells them to open it: no claim.
+_ROUTE = r"(?:indicazioni|navigazione|navigatore|google\s+maps|apple\s+maps|directions|navigation)\b"
+_OPENED = re.compile(
+    rf"\b(?:ho|abbiamo)\s+apert[oaie]\b[^.!?,;:]*?{_ROUTE}|"
+    rf"\b(?:apro|sto\s+aprendo)\b[^.!?,;:]*?{_ROUTE}|"
+    rf"{_ROUTE}[^.!?,;:]*?\b(?:sono|è)\s+(?:gi[aà]\s+)?apert[oaie]\b|"
+    rf"\b(?:opened|opening|i['\u2019]ll\s+open|i\s+open)\b[^.!?,;:]*?{_ROUTE}|"
+    rf"{_ROUTE}[^.!?,;:]*?\b(?:are|is)\s+(?:now\s+)?open\b",
+    re.IGNORECASE,
+)
+
+
+def opens_directions(text: str) -> bool:
+    """The text says Pisa opened (or is opening) directions on the phone; never a question, an offer, a
+    condition, someone else's act ("you opened") or a negated one ("non ho aperto")."""
+    plain = _plain(text).lower()
+    if plain.endswith("?") or _OFFER.search(plain) or _CONDITION.match(plain):
+        return False
+    for found in _OPENED.finditer(plain):
+        before = plain[: found.start()].split()[-_NEAR:]
+        if not _NEGATED.search(" ".join(before)) and not (before and before[-1] in _OTHERS):
+            return True
+    return False
 
 
 # --- "done" only from records, and what really happened when there's none -----------------------------------

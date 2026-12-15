@@ -11,6 +11,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from pisa.ports.talker import TalkerConfig, TalkerError
+from pisa.services.talk import Opening
 from tests.assistant_env import set_settings
 from tests.conftest import FAKE_KEY, pair, set_key, talk_naturally
 from tests.test_live_talk import FakeTalker
@@ -63,6 +64,10 @@ def test_each_talk_opened_or_refused_is_one_info_line(
     assert all(log["log_level"] == "info" for log in talk)
     assert (talk[-1]["talker"], talk[-1]["mode"]) == ("xai", "natural")
     assert "segreto" not in str(talk) and "v=0" not in str(talk)
+    # the screen the talk opened with, as codes: no live session here, so no contract and the default kinds
+    [opened] = [log for log in logs if log["event"] == "talk_opened"]
+    assert opened["contract"] == "none"
+    assert opened["kinds"] == sorted(Opening().kinds) and opened["kinds_count"] == len(Opening().kinds)
     client.delete(f"/v1/talk/sessions/{made.json()['session_id']}", headers=auth)
 
 

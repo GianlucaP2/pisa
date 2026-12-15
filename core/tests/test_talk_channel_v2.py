@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import structlog
 from pisa_conformance.cli import check_enrol_frames, check_server_frames
 from pisa_conformance.validate import (
     check_lifecycle,
@@ -299,6 +300,45 @@ def test_a_tap_never_decides_an_approval_on_the_talk_s_channel() -> None:
     yes = {"op": "a2ui", "message": {"version": "1.0", "action": {"name": "pisa.choose", "surfaceId": surface,
            "context": {"optionId": "yes"}}}}  # fmt: skip
     assert ch.into(yes) == []
+
+
+def talk_card(card_id: str, title: str) -> tuple[str, dict[str, Any]]:
+    """A card of the talk's turn as `DeviceSession.in_talk` hands it to the talk (`talk.surface`)."""
+    surface_id = f"card:{card_id}"
+    card = {"card_id": card_id, "title": title, "lines": ["una riga"], "kind": "info"}
+    op, fallback = a2ui.card_to_surface(card, surface_id, "it-IT")
+    return surface_id, {"a2ui_operations": [op], "pisa": a2ui.surface_pisa(fallback or title)}
+
+
+def test_the_phone_s_ack_of_a_talk_s_own_card_is_the_talk_s_to_hear() -> None:
+    """A card of the talk's turn (a place, the sources) is remembered by its surface id, the id /v2/live
+    names the same card by: the phone's ack becomes `talk.shown` and what it did with it `talk.seen`."""
+    ch, frames = channel()
+    surface_id, content = talk_card("7d1c1ad0-0000-4000-8000-0000000000c1", "Fonti")
+    ch.out({"type": "talk.surface", "surface_id": surface_id, "content": content})
+    ack = {"op": "custom", "name": "pisa.surface.ack", "value": {"surfaceId": surface_id, "status": "shown",
+           "surface": "phone"}}  # fmt: skip
+    assert client_frame_errors(ack) == []
+    with structlog.testing.capture_logs() as logs:
+        assert ch.into(ack) == [{"type": "talk.shown", "id": surface_id, "status": "shown"}]
+    assert "talk_surface_ack_unknown" not in [log["event"] for log in logs]
+    seen = {"op": "custom", "name": "pisa.surface.event", "value": {"surfaceId": surface_id, "event": "seen"}}
+    assert ch.into(seen) == [{"type": "talk.seen", "id": surface_id, "event": "seen"}]
+    checked(frames)
+
+
+def test_a_talk_card_replaced_in_place_is_one_entry_and_its_ack_maps() -> None:
+    ch, frames = channel()
+    surface_id, first = talk_card("7d1c1ad0-0000-4000-8000-0000000000c2", "Posto")
+    _, again = talk_card("7d1c1ad0-0000-4000-8000-0000000000c2", "Posto, aggiornato")
+    ch.out({"type": "talk.surface", "surface_id": surface_id, "content": first, "replace": True})
+    ch.out({"type": "talk.surface", "surface_id": surface_id, "content": again, "replace": True})
+    assert ch._surfaces == {surface_id: surface_id}  # pyright: ignore[reportPrivateUsage]
+    assert ch._approvals == set()  # pyright: ignore[reportPrivateUsage]
+    ack = {"op": "custom", "name": "pisa.surface.ack", "value": {"surfaceId": surface_id, "status": "queued",
+           "surface": "phone"}}  # fmt: skip
+    assert ch.into(ack) == [{"type": "talk.shown", "id": surface_id, "status": "queued"}]
+    checked(frames)
 
 
 # --- a fake talk run, recorded on a contract 2 channel ----------------------------------------------------

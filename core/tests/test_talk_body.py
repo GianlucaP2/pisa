@@ -780,7 +780,7 @@ def test_in_a_talk_pisa_shows_on_the_talk_channel_never_on_the_websocket_too() -
     from tests.test_live_talk import _run
 
     class Live:
-        negotiated = SimpleNamespace(catalogs=())  # no core:4: the talk's per-turn re-read finds none
+        negotiated = SimpleNamespace(catalogs=(), contract=None)  # no core:4, no contract
 
         def turn_senders(self, reply_to: Any, send: Any = None) -> dict[str, Any]:
             card = "the WebSocket's card" if send is None else ("the talk's card", send)

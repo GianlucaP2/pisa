@@ -4,12 +4,15 @@ detours; the open check-in and the latest options as context; what Pisa says it 
 turn."""
 
 import asyncio
+import json
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
 import psycopg
 import pytest
+from pydantic_ai.messages import ToolReturnPart
+from pydantic_ai.models.function import DeltaToolCall
 from structlog.testing import capture_logs
 
 from pisa.services.follow import FollowService
@@ -57,6 +60,9 @@ def ask(
     keys: tuple[str, ...] = (),
     said: str = "Pisa?",
     contract: str | None = None,
+    voice: bool = False,
+    spoken: bool = True,
+    heard: list[str] | None = None,
 ) -> str:
     device_id = uuid.UUID(pair(db)[0])
     models = FakeModels()
@@ -89,7 +95,8 @@ def ask(
             )
 
             async def emit(delta: str, final: bool) -> None:
-                pass
+                if heard is not None:
+                    heard.append(delta)
 
             async def send(target: dict[str, Any]) -> bool:
                 if directions is None:
@@ -105,7 +112,7 @@ def ask(
 
             return await service.respond(
                 device_id, said, "it-IT", emit, trace_id="t", directions=send, sources_card=send_card,
-                device=None if contract is None else Phone(contract),
+                device=None if contract is None else Phone(contract), voice=voice, spoken=spoken,
             )  # fmt: skip
 
     return asyncio.run(go())
@@ -262,6 +269,87 @@ def test_directions_to_a_google_place_at_2_12_are_its_google_maps_link_without_c
     assert target["url"] == google_maps_link("Bar Esempio", "ChIJbarEsempio0001")
     assert "lat" not in target and "lon" not in target and target["mode"] == "walk"
     assert str(GOOGLE_BAR[0]) not in str(target) and str(GOOGLE_BAR[1]) not in str(target)
+
+
+def navigates_then_says(reply: str) -> Any:
+    """The owner's turn: the model calls start_navigation, then says it opened the directions."""
+
+    async def model(messages, info):  # type: ignore[no-untyped-def]
+        if not any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts):
+            yield {0: DeltaToolCall(name="start_navigation", json_args=json.dumps({"place": "Bar Esempio"}))}
+            return
+        yield reply
+
+    return model
+
+
+OPENED = "Ti ho aperto le indicazioni su Google Maps."
+CLOSES = "Il bar chiude alle 19."
+
+
+@pytest.mark.parametrize("voice", [True, False], ids=["talk", "typed"])
+def test_below_2_12_the_card_never_backs_an_opened_claim(  # type: ignore[no-untyped-def]
+    db, secrets_key, day, voice
+) -> None:
+    """The owner's talk at 2.11: a Google place's directions went only on a card, and the reply said it had
+    opened them. The claim is cut, the rest of the answer kept; nothing went to the phone's navigator."""
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
+    sent: list[dict[str, Any]] = []
+    cards: list[dict[str, Any]] = []
+    heard: list[str] = []
+    said = ask(db, secrets_key, "start_navigation", {}, model=navigates_then_says(f"{OPENED} {CLOSES}"),
+               directions=sent, cards=cards, said="portami al Bar Esempio", contract="2.11", voice=voice,
+               spoken=voice, heard=heard)  # fmt: skip
+    assert sent == [] and len(cards) == 1  # the card path
+    assert "aperto" not in said and "aperto" not in "".join(heard), (said, heard)  # stored, and said
+    assert CLOSES in said  # the rest of the answer stays
+
+
+@pytest.mark.parametrize("voice", [True, False], ids=["talk", "typed"])
+def test_below_2_12_a_reply_that_was_only_the_opened_claim_says_the_card(  # type: ignore[no-untyped-def]
+    db, secrets_key, day, voice
+) -> None:
+    from pisa.brain.follow_tools import OPEN_IN_GOOGLE
+
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
+    said = ask(db, secrets_key, "start_navigation", {}, model=navigates_then_says(OPENED), directions=[],
+               cards=[], said="portami al Bar Esempio", contract="2.11", voice=voice,
+               spoken=voice)  # fmt: skip
+    assert said == OPEN_IN_GOOGLE["it-IT"]
+
+
+def test_an_opened_claim_is_pisa_s_own_act_never_an_instruction_or_a_negation() -> None:
+    from pisa.brain.follow_tools import OPEN_IN_GOOGLE
+    from pisa.domain import claims
+
+    for said in (OPENED, "I've opened the directions in Google Maps.", "Opening it in Google Maps.",
+                 "Te le apro su Google Maps."):  # fmt: skip
+        assert claims.opens_directions(said), said
+    for said in (*OPEN_IN_GOOGLE.values(), "Non ho aperto le indicazioni.",
+                 "I haven't opened the directions.", "Se vuoi, apro le indicazioni.", "Apro le indicazioni?",
+                 "Il bar è aperto fino alle 19.",
+                 "You opened the directions earlier."):  # fmt: skip
+        assert not claims.opens_directions(said), said
+    assert claims.split_screen_claim(f"{OPENED[:-1]}, il bar chiude alle 19.", claims.opens_directions) == (
+        "Il bar chiude alle 19.",
+        OPENED,
+    )
+
+
+@pytest.mark.parametrize("voice", [True, False], ids=["talk", "typed"])
+def test_at_2_12_the_sent_directions_back_the_opened_claim(  # type: ignore[no-untyped-def]
+    db, secrets_key, day, voice
+) -> None:
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
+    sent: list[dict[str, Any]] = []
+    said = ask(db, secrets_key, "start_navigation", {}, model=navigates_then_says(f"{OPENED} {CLOSES}"),
+               directions=sent, cards=[], said="portami al Bar Esempio", contract="2.12", voice=voice,
+               spoken=voice)  # fmt: skip
+    assert len(sent) == 1  # the directions frame went out
+    assert OPENED in said and CLOSES in said, said
 
 
 @pytest.mark.parametrize("contract", ["2.10", "2.11"])

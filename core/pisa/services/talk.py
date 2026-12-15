@@ -419,6 +419,7 @@ class TalkScreen:
         self.contract = contract  # the contract its live session negotiated (None: no live session)
         self._lang = lang
         self._shows: dict[str, dict[str, Any]] = {}  # show id → the object shown (still on the screen)
+        self._expires: dict[str, datetime] = {}  # show id → when what it shows expires (a choice's)
         self._latest: dict[str, str] = {}  # object id → its latest show id
         self._answered: set[str] = set()  # object ids whose choice a tap answered
         self.in_turn = 0  # objects shown since `turn()`: Pisa's voice then says one line for them
@@ -426,7 +427,14 @@ class TalkScreen:
     def turn(self) -> None:
         self.in_turn = 0
 
-    def _send(self, show_id: str, obj: dict[str, Any], purpose: str | None, focus: str | None) -> None:
+    def _send(
+        self,
+        show_id: str,
+        obj: dict[str, Any],
+        purpose: str | None,
+        focus: str | None,
+        expires_at: datetime | None = None,
+    ) -> None:
         message: dict[str, Any] = {"type": "talk.present", "id": show_id, "object": obj}
         if purpose:
             message["purpose"] = purpose[:120]
@@ -436,24 +444,28 @@ class TalkScreen:
         older = [k for k, o in self._shows.items() if str(o.get("object_id")) == object_id
                  and int(o.get("revision") or 0) < revision]  # fmt: skip
         for key in older:  # a newer revision replaces it: a tap on the old answers nothing
-            del self._shows[key]
+            self._gone(key)
         if older:
             self._answered.discard(object_id)  # the new revision asks afresh
         self._shows[show_id] = obj
+        if expires_at is not None:
+            self._expires[show_id] = expires_at
         self._latest[object_id] = show_id
         self.in_turn += 1
         self._link.send(message)
 
     async def present(self, message: dict[str, Any]) -> tuple[str, str] | None:
+        expires = message.get("expires_at")
+        until = datetime.fromisoformat(str(expires)) if expires else None
         self._send(str(message["present_id"]), dict(message["object"]), message.get("purpose"),
-                   message.get("focus"))  # fmt: skip
+                   message.get("focus"), until)  # fmt: skip
         return ("shown", "phone")
 
     async def focus(self, present_id: str, object_id: str, highlight: str | None) -> tuple[str, str] | None:
         shown = self._latest.get(object_id)
         if shown is None:
             return ("unavailable", "none")
-        self._send(present_id, self._shows[shown], None, "take")
+        self._send(present_id, self._shows[shown], None, "take", self._expires.get(shown))
         return ("shown", "phone")
 
     async def close(self, object_id: str) -> bool:
@@ -461,7 +473,7 @@ class TalkScreen:
         if shown is None:
             return False
         for key in [k for k, o in self._shows.items() if str(o.get("object_id")) == object_id]:
-            del self._shows[key]  # dismissed: a tap on it answers nothing
+            self._gone(key)  # dismissed: a tap on it answers nothing
         self._link.send({"type": "talk.dismiss", "id": shown})
         return True
 
@@ -501,6 +513,25 @@ class TalkScreen:
         obj = {"object_id": f"note:{uuid.uuid4()}", "kind": "note", "revision": 0,
                "data": {"title": title[:120], "lines": kept, "kind": kind}}  # fmt: skip
         self._send(str(uuid.uuid4()), obj, None, "offer")
+
+    def _gone(self, show_id: str) -> None:
+        self._shows.pop(show_id, None)
+        self._expires.pop(show_id, None)
+
+    def closed(self, show_id: str) -> None:
+        """The user closed this show on the phone (`talk.seen` closed): it is no longer on the screen."""
+        obj = self._shows.get(show_id)
+        if obj is None:
+            return
+        self._gone(show_id)
+        object_id = str(obj.get("object_id"))
+        if self._latest.get(object_id) == show_id:
+            del self._latest[object_id]
+
+    def showing(self, now: datetime) -> int:
+        """The objects this talk showed that its screen still shows: not dismissed, not replaced, not closed
+        on the phone, not expired (what backs a later "it's on your phone" in this talk)."""
+        return sum(1 for k in self._shows if (end := self._expires.get(k)) is None or end > now)
 
     def shown(self, show_id: str) -> dict[str, Any] | None:
         """The object a show id put on the screen in this talk and still there (a tap names it), or None."""
@@ -1020,6 +1051,8 @@ class TalkRun:
         present_id), else one shown before the talk by its object id. Recorded, never answered."""
         obj = self.screen.shown(show_id) if self.screen is not None else None
         object_id, present_id = (str(obj["object_id"]), show_id) if obj is not None else (show_id, None)
+        if word == "closed" and self.screen is not None:
+            self.screen.closed(show_id)
         try:
             await self.hooks.object_event(object_id, word, present_id)
         except Exception:
@@ -2807,7 +2840,9 @@ class TalkService:
         task.add_done_callback(self._tasks.discard)
         self._run_tasks[session_id] = task
         task.add_done_callback(lambda _: self._run_tasks.pop(session_id, None))
-        _log.info("talk_opened", session_id=str(session_id), talker=talker.id, trigger=trigger)
+        _log.info("talk_opened", session_id=str(session_id), talker=talker.id, trigger=trigger,
+                  contract=opening.contract or "none", kinds_count=len(opening.kinds),
+                  kinds=sorted(opening.kinds))  # fmt: skip
         _log.info("talk_session_opened", session_id=str(session_id), talker=talker.id, mode="natural")
         # E1: a revoke while the talker was opening found no talk of the device's to end; registered now, the
         # device is checked again and its talk ends at once (a later revoke finds it in `runs`)

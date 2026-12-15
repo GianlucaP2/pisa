@@ -7,6 +7,17 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.19.1
+
+Contract 2.12, unchanged. No migration. Use it with the pisa app build 78 or 79.
+
+- **In a voice conversation, pisa no longer says it couldn't show something that is on your phone.** What an earlier turn of the same conversation put on the screen, and you haven't closed, counts when pisa says it's there.
+- **A voice conversation's own cards are confirmed by the phone,** like any other view.
+- **pisa never says it opened directions the phone didn't open.** With the pisa app build 78, directions to a Google place come as a card to open in Google Maps, and pisa says so.
+- **A voice conversation that started before the app connected** shows Google's places as the place card once the app connects, not as a plain list.
+- **Correction to the 0.1.19 notes:** with the pisa app build 78, the open-matters list is in a conversation (ask pisa what's still open from your mail), and the past-days read starts only with the `pisa perception backfill` command on the server; from build 79 the app starts it too. No conversation starts the past-days read.
+- **Clearer logs for the owner's diagnostics** (codes only): the contract and kinds a voice conversation opened with, which screen each turn used, and the kind and status of an acknowledgment the server didn't expect.
+
 ### 0.1.19
 
 Contract 2.12: it removes `Place.apple_id`, `PlaceDetails.apple_place_id` (both required in 2.11) and `PlaceKey.key_id`, and the phone's `pisa.maps` frames; the rest is additive. Migration 0051; the second reading's store gains one change (0027). Use it with the pisa app build 79.
