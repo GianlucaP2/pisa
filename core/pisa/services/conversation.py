@@ -101,6 +101,7 @@ from pisa.db.settings import delete_setting, get_setting, set_setting
 from pisa.degrade import degrades, fails_closed, unreachable
 from pisa.domain import abilities as abilities_rules
 from pisa.domain import actions as action_rules
+from pisa.domain import approvals as approval_rules
 from pisa.domain import autonomy as autonomy_rules
 from pisa.domain import body as body_rules
 from pisa.domain import claims as claim_rules
@@ -125,6 +126,7 @@ from pisa.domain import memoria as memoria_rules
 from pisa.domain import research as research_rules
 from pisa.domain import rituals as ritual_rules
 from pisa.domain import sheet as sheet_rules
+from pisa.domain import spaces as space_rules
 from pisa.domain import stop as stop_rules
 from pisa.domain import talk as form
 from pisa.domain import tools as tool_registry
@@ -144,7 +146,7 @@ from pisa.domain.learning import sensitive_place
 from pisa.domain.lexicon import languages
 from pisa.domain.lexicon.advice import NOT_ADVICE
 from pisa.domain.owner import Owner
-from pisa.domain.places import as_place_ids, as_the_card
+from pisa.domain.places import FINDINGS_LINK_FROM, PICK_FROM, as_place_ids, as_the_card
 from pisa.domain.sheet import SheetData
 from pisa.domain.speculation import follows
 from pisa.domain.tasks import LOW, in_small_hours, is_short_yes
@@ -154,6 +156,7 @@ from pisa.logging import get_logger
 from pisa.services import conversation_history, outcomes, presence, retention
 from pisa.services import decisions as decision_log
 from pisa.services.conversation_deps import ConversationDeps
+from pisa.services.night import tool_names
 from pisa.services.skills import SkillsService
 from pisa.services.stop import stopped_now
 from pisa.services.voice import Speaker
@@ -609,6 +612,25 @@ async def _recent_turns(conn: AsyncConnection, conversation_id: uuid.UUID) -> li
     return turns
 
 
+async def _places_shown(conn: AsyncConnection, conversation_id: uuid.UUID) -> bool:
+    """Did the conversation's recent turns (those the history restores) show places: a kept frame that holds
+    a place id (a places card, a place, a comparison, a findings sheet)?"""
+    rows = await (
+        await conn.execute(
+            "SELECT shown FROM (SELECT shown, created_at, id FROM messages WHERE conversation_id = %s "
+            "ORDER BY created_at DESC, id DESC LIMIT %s) recent WHERE shown IS NOT NULL",
+            (conversation_id, HISTORY_MESSAGES),
+        )
+    ).fetchall()
+    return any(_holds_place(r[0]) for r in rows)
+
+
+def _holds_place(value: Any) -> bool:
+    if isinstance(value, dict):
+        return bool(value.get("place_id")) or any(_holds_place(v) for v in value.values())
+    return isinstance(value, list) and any(_holds_place(v) for v in value)
+
+
 def _with_correction(reply: str, correction: str) -> str:
     """The reply with its correction line, for the history: before the reply's closing question, which stays
     the last thing Pisa asked (their "sì" answers it)."""
@@ -989,6 +1011,30 @@ class ConversationService:
                 if moves:  # what Pisa did stays done after a cancel: so does its record
                     await asyncio.shield(self._decided(moves, device_id, rest.get("trace_id")))
 
+    async def _withheld_now(self) -> tuple[frozenset[str], tuple[str, ...], dict[str, Any]]:
+        """What every turn on this server withholds now: an off feature's single tools, what no maps or web
+        provider can do yet, a switched-off connector's; with that unset list (the model says it in one line,
+        `UNSET_LINE`) and the connectors' states, each read once."""
+        withheld: frozenset[str] = experimental.tools_off(self.deps.enabled)
+        unset = tuple(await self.deps.places_unset()) if self.deps.places_unset is not None else ()
+        # the same read decides the line and the tools: what is said off is not offered (`UNSET_TOOLS`)
+        withheld |= frozenset().union(*(UNSET_TOOLS.get(x, frozenset()) for x in unset))
+        states: dict[str, Any] = {}
+        if self.deps.connectors is not None:
+            states = await self.deps.connectors.states()  # decided once, as the connectors service decides
+            withheld |= connector_rules.tools_off(states)
+        return withheld, unset, states
+
+    async def offered_now(self) -> set[str]:
+        """The tools a turn on this server is offered now, the deferred ones included: its families (review
+        mode and keys leave some out; an off feature's), less what it withholds now (`_withheld_now`). What a
+        recipe may use (`recipes.world`); a device's own grants and contract are not asked."""
+        withheld, _, _ = await self._withheld_now()
+        present = {
+            n: service is not None for n, service in families(self.deps.tools, self.deps.enabled).items()
+        }
+        return await asyncio.to_thread(tool_names, present, withheld)
+
     async def _respond(
         self,
         device_id: uuid.UUID,
@@ -1260,6 +1306,7 @@ class ConversationService:
         async with self._pool.connection() as conn:
             conversation_id = await _conversation_for(conn, device_id, self._clock())
             turns = await _recent_turns(conn, conversation_id)
+            places_shown = await _places_shown(conn, conversation_id)
             greet = await _first_today(conn, self._clock(), self._owner.tz)
             fixes = rules.fixes_of(step) if step is not None and meant is not None else None
             # a tap's label from outside text (the box's, or a block's that
@@ -1619,6 +1666,8 @@ class ConversationService:
                 return places_card is not None and await places_card(card | {"card_id": str(card_id)})
 
             data = {"title": card["title"], "request": card["request"], "places": card["places"]}
+            if card.get("findings"):  # contract 2.13: the findings sheet it opens
+                data["findings"] = card["findings"]
             unusual = "something different" if any(p.get("different") for p in card["places"]) else None
             ack = await presenter.show(
                 "show_places", "places", f"places:{card_id}", purpose, cast(Focus, focus), data=data,
@@ -1634,11 +1683,15 @@ class ConversationService:
                     )  # fmt: skip
             return ack.status
 
-        async def show_findings_sheet(data: dict[str, Any], focus: str, purpose: str) -> str:
-            """The research answer's sheet on the phone (the table, why, sources)."""
+        async def show_findings_sheet(
+            data: dict[str, Any], focus: str, purpose: str, object_id: str | None = None, /
+        ) -> str:
+            """The research answer's sheet on the phone (the table, why, sources); `object_id`: the one a
+            places card links (contract 2.13)."""
             ack = await presenter.show(
-                "show_findings", "sheet", f"sheet:{uuid.uuid4()}", purpose, cast(Focus, focus), data=data
-            )
+                "show_findings", "sheet", object_id or f"sheet:{uuid.uuid4()}", purpose, cast(Focus, focus),
+                data=data,
+            )  # fmt: skip
             return ack.status
 
         def answered_on_screen() -> bool:
@@ -1678,6 +1731,7 @@ class ConversationService:
             earlier_at=earlier_findings[1] if earlier_findings else "",
             pick=research_rules.asks(text),
             local_now=lambda: self._owner.local(self._clock()),
+            picks=presenter.speaks(PICK_FROM), links=presenter.speaks(FINDINGS_LINK_FROM),
         )  # fmt: skip
         if research.pick:  # their situation before ranking: the time, their next event
             research.now, research.event = await self._situation()
@@ -1918,21 +1972,11 @@ class ConversationService:
         # off means off: a connector switched off feeds no tool this turn
         # an experimental feature that is off: its single tools are never offered (its families: `families`)
         enabled = self.deps.enabled
-        withheld: frozenset[str] = experimental.tools_off(enabled)
+        withheld, unset, states = await self._withheld_now()
         # a client is offered only the phone actions whose extension its hello granted (a button it can show)
         withheld |= tool_registry.phone_acts_withheld(granted)
-        # what no maps or web provider can do yet: the model says so in one line (`UNSET_LINE`)
-        unset = tuple(await self.deps.places_unset()) if self.deps.places_unset is not None else ()
-        # the same read decides the line and the tools: what is said off is not offered (`UNSET_TOOLS`)
-        withheld |= frozenset().union(*(UNSET_TOOLS.get(x, frozenset()) for x in unset))
-        unconnected: dict[str, str] = {}  # tool -> the connector they haven't connected
-        states: dict[str, Any] = {}
-        if self.deps.connectors is not None:
-            states = (
-                await self.deps.connectors.states()
-            )  # decided once, as the connectors service decides them
-            withheld |= connector_rules.tools_off(states)
-            unconnected = connector_rules.tools_unconnected(states)
+        # tool -> the connector they haven't connected
+        unconnected = connector_rules.tools_unconnected(states) if self.deps.connectors is not None else {}
         # a skill's tools a supported connector would feed once connected still count as there (its skill
         # stays: "connect Google" is the honest answer); only an off feature's tools are gone
         could_connect = connector_rules.tools_off(states) - connector_rules.tools_off(
@@ -2005,6 +2049,12 @@ class ConversationService:
         turn.loop.answer_now = lambda: research.searched_past_stop
 
         tools = families(self.deps.tools, enabled)
+        # the one card for a space's events: only to a turn whose own device speaks 2.13
+        if not presenter.speaks(approval_rules.KIND_FROM["calendar_create_batch"]):
+            tools["calendar_batch"] = None
+        # the space tools: not to an app that shows no space (below 2.13, or it did not pick `pisa.space`)
+        if presenter.device is not None and "space" not in presenter.device.kinds:
+            tools["spaces"] = None
         # the programs this turn ran, whichever model run asks, and the user's words they may be written by
         plans = PlanTurn(words=(profile_turn.words,), today=self._owner.day(self._clock()))
         rows = await self.deps.rows() if self.deps.rows is not None else None  # what `when=` reads
@@ -2043,6 +2093,7 @@ class ConversationService:
                     enabled=enabled,
                     plans=plans,
                     rows=rows,
+                    places_shown=places_shown,
                     drawing=drawing,
                     loop=turn.loop,  # `finish` and the shows write to the turn's loop
                 ),
@@ -4640,6 +4691,31 @@ class ConversationService:
             _log.info("drawing_ask_unknown", device_id=str(device_id), known=shown is not None)
             return None
         return drawing_rules.ask_words(label, shown.lang), shown.lang
+
+    async def space_ask(
+        self, device_id: uuid.UUID, space_id: str, block_id: str, item_id: str | None, label: str
+    ) -> tuple[str, str] | None:
+        """ "ask pisa about this", a tap on a space's block (or one of its items): their turn's words ("Sullo
+        spazio «<title>»: <label>", marked `origin: drawing` by the caller, the label quarantined as a
+        drawing's), or None when the space, the block or the item is gone (or the label is empty)."""
+        spaces, label = self._tools.spaces, drawing_rules.ask_label(label)
+        if spaces is None or not label:
+            return None
+        try:
+            space = await spaces.read(space_id, filled=False)
+        except PisaError:
+            space = None
+        block = next((b for b in (space or {}).get("blocks", []) if b["block_id"] == block_id), None)
+        item = next((i for i in (block or {}).get("items") or [] if i.get("item_id") == item_id), None)
+        if space is None or block is None or (item_id is not None and item is None):
+            _log.info("space_ask_unknown", device_id=str(device_id), known=space is not None)
+            return None
+        lang = self.tap_lang(device_id, f"space:{space_id}")
+        his = space_rules.his_labels(space["blocks"])
+        # the tapped element at a place or an event is named by its own words and marks, never by the app's
+        # label (Google's or Ticketmaster's words, as it showed them)
+        element = item if item is not None else block
+        return space_rules.ask_words(str(space["title"]), label, lang, his, element), lang
 
     async def _kept_values(self, conversation_id: uuid.UUID) -> list[tuple[str, str, str]]:
         """The outside values the conversation's earlier turns read."""

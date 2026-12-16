@@ -251,13 +251,15 @@ def test_chunks_no_punctuation() -> None:
 def test_the_text_reader_is_linear_on_unmatched_close_tags_too() -> None:
     """E1 HP-1 (2/2): `html_to_text` scanned its open-element list for every close tag, about 10 s for the
     same mail. Its text and its tag cap are the same as before for ordinary mail."""
+    # CPU time, not the wall clock: a shared CI runner's other jobs never count (the quadratic reader took
+    # ~10 s of CPU; the linear one well under 1 s)
     for markup in ("<b>" * 36_000 + "</i>" * 36_000, "<p>" * 30_000 + "</b>" * 30_000 + "</p>" * 5_000):
-        started = time.perf_counter()
+        started = time.process_time()
         html_to_text(markup)
-        assert time.perf_counter() - started < 1.0
-    started = time.perf_counter()
+        assert time.process_time() - started < 1.0
+    started = time.process_time()
     html_to_text("<div>" * 20_000 + "text" + "</div>" * 20_000)
-    assert time.perf_counter() - started < 1.0
+    assert time.process_time() - started < 1.0
     assert html_to_text("<p>one<p>two<b>three</i></b></p>")[0].split() == ["one", "twothree"]
     late = "<i></i>" * (visible.TAGS_MAX // 2 + 10) + "<p>kept</p>"
     assert "kept" in html_to_text(late)[0]  # tags past the cap are ignored, the text is not

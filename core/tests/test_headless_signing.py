@@ -49,6 +49,7 @@ from tests.test_pair_cli import free_port, on_db, test_database_url  # noqa: F40
 PAYLOAD = {"calendar": "primary", "title": "Lunch", "start": "2026-10-21T12:30:00+02:00", "lang": "en-US"}
 FAMILIES = (
     "messages", "places", "mail", "money", "records", "memory", "health", "voice", "learn", "perception",
+    "spaces",
 )  # fmt: skip
 
 

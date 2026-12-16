@@ -7,7 +7,7 @@
 - a photo: asked one at a time, when the app wants it (a photos-only Details call, then getMedia); no photo
 name
   is kept after the request.
-- legs: computeRoutes with its own three fields.
+- legs: computeRoutes with its own three fields; a walk with waypoints asks the same three of each leg.
 
 The masks below are written out in full on purpose: a change to any of them fails here, and the person who
 changes one names the new SKU in this file.
@@ -46,6 +46,7 @@ DETAILS_ENTERPRISE_ATMOSPHERE = (
 )
 PHOTOS_ONLY = "photos"
 COMPUTE_ROUTES = "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"
+WALK_LEGS = "routes.legs.duration,routes.legs.distanceMeters,routes.legs.polyline.encodedPolyline"
 MATRIX = "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration"
 
 MILAN = (45.465, 9.092)
@@ -74,6 +75,7 @@ def test_every_connector_call_sends_the_mask_of_its_own_sku() -> None:
         await client.details("ChIJmarioTrattoria0001", reviews=True, lang="it-IT")
         await client.photos("ChIJmarioTrattoria0001")
         await client.route(MILAN, MARIO, "walk", None)
+        await client.walk_legs([MILAN, MARIO, MILAN])
         await client.travel(MILAN, [MARIO], "walk")
 
     asyncio.run(every_call())
@@ -86,6 +88,7 @@ def test_every_connector_call_sends_the_mask_of_its_own_sku() -> None:
         ("google.details", DETAILS_ENTERPRISE_ATMOSPHERE),
         ("google.details", PHOTOS_ONLY),
         ("google.routes", COMPUTE_ROUTES),
+        ("google.routes", WALK_LEGS),
         ("google.matrix", MATRIX),
     ]
     assert meter.skus == [
@@ -95,6 +98,7 @@ def test_every_connector_call_sends_the_mask_of_its_own_sku() -> None:
         "google.place_details_enterprise",
         "google.place_details_enterprise_atmosphere",
         "google.place_details_pro",
+        "google.compute_routes_essentials",
         "google.compute_routes_essentials",
         "google.route_matrix_essentials",
     ]
@@ -122,10 +126,11 @@ def test_no_mask_is_left_that_nothing_names() -> None:
     assert google_maps.PHOTOS_MASK == PHOTOS_ONLY
     assert google_maps.ROUTE_MASK == COMPUTE_ROUTES
     assert google_maps.MATRIX_MASK == MATRIX
+    assert google_maps.LEGS_MASK == WALK_LEGS
     masks = {n for n in dir(google_maps) if n.endswith("_MASK")}
     assert masks == {
         "SEARCH_MASK", "FIND_MASK", "IDS_MASK", "DETAILS_MASK", "DETAILS_REVIEWS_MASK", "PHOTOS_MASK",
-        "ROUTE_MASK", "MATRIX_MASK",
+        "ROUTE_MASK", "MATRIX_MASK", "LEGS_MASK",
     }  # fmt: skip
 
 

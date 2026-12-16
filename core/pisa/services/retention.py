@@ -33,6 +33,11 @@ CITING: dict[tuple[str, str], str] = {
     ("pisa_explicit", "message_id"): "set_null",
     ("pisa_bets", "message_id"): "set_null",
     ("pisa_swarm_asks", "message_id"): "set_null",
+    (
+        "recipe_runs",
+        "message_id",
+    ): "set_null",  # 0054: a recipe's run and gap keep their row, lose the pointer
+    ("recipe_gaps", "message_id"): "set_null",
 }
 # the citing rows that keep their message while they live, written out (constant SQL)
 LIVE: dict[str, LiteralString] = {

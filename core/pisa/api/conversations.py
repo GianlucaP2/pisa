@@ -17,12 +17,13 @@ Tasks, reminders and Memoria stay. Deleting it again answers 204 too."""
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Path, Query, Response
+from fastapi import APIRouter, Path, Query, Request, Response
 
 from pisa.api import schemas
-from pisa.api.deps import DeviceDep, RuntimeDep, SignedDep
+from pisa.api.deps import DeviceDep, RuntimeDep, SignedDep, client_at_least, client_contract
 from pisa.api.rest import ERROR_RESPONSES
 from pisa.domain.errors import PisaError
+from pisa.domain.places import PICK_FROM, without_links
 from pisa.services import conversation_history, retention
 from pisa.services.runtime import Runtime
 from pisa.services.session_registry import SessionRegistry
@@ -89,6 +90,7 @@ async def turns(
     ],
     device: DeviceDep,
     runtime: RuntimeDep,
+    request: Request,
     limit: Annotated[int, Query(ge=1, le=200, description="how many turns, 1 to 200")] = 50,
     before: Annotated[
         int | None, Query(ge=1, description="the `next_before` of the previous page: the turns older than it")
@@ -97,7 +99,8 @@ async def turns(
     """A conversation's turns as the server kept them: role, text, time, `spoken` (said in a talk) and
     `shown`, the objects the turn put on the screen as they were sent (kind, object_id, revision, and `ref` or
     `data`), so
-    the app can draw them again. The page is the newest `limit` turns before `before`, oldest first. 404
+    the app can draw them again; a places card's `pick` and `findings` only to a client that says contract
+    2.13 or later (`X-Pisa-Contract`). The page is the newest `limit` turns before `before`, oldest first. 404
     `not_found` for a conversation this device doesn't have (another device's included)."""
     async with runtime.pool.connection() as conn:
         # a Google place a turn showed is read again from Google (D-183: none of its content is kept)
@@ -111,6 +114,8 @@ async def turns(
             "List this device's conversations with GET /v1/conversations",
         )
     page, next_before = found
+    if not client_at_least(client_contract(request), PICK_FROM):  # a field its schema lacks never goes
+        page = [turn | {"shown": without_links(turn["shown"])} for turn in page]
     return {"conversation_id": conversation_id, "turns": page, "next_before": next_before}
 
 

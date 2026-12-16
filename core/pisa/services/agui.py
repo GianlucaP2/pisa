@@ -47,6 +47,7 @@ EXTENSION_OF: dict[str, str] = {
     "pisa.surface.focus": "pisa.surface",
     "pisa.app.open": "pisa.app",  # contract 2.2
     "pisa.app.changed": "pisa.app",
+    "pisa.space.changed": "pisa.space",  # spaces: a space shown or changed (the app reads it by REST)
     # contract 2.3: the phone's own notifications, on the notices thread
     "pisa.notify.schedule": "pisa.notify",
     "pisa.notify.cancel": "pisa.notify",
@@ -83,6 +84,7 @@ class LiveSession:
         # HTTP binding): every event goes
         self.extensions: frozenset[str] | None = None
         self.catalogs: frozenset[str] = frozenset()  # catalogs currently in the replay stream
+        self.contract: str | None = None  # the contract minor its kept frames were made for (None: none yet)
 
     # --- the socket ---------------------------------------------------------------------------------
     def attach(self, sink: Callable[[str], None]) -> None:
@@ -97,6 +99,13 @@ class LiveSession:
     @property
     def attached(self) -> bool:
         return self._sink is not None
+
+    def serves(self, contract: str | None) -> bool:
+        """A client that negotiated `contract` may be replayed this session's kept frames: they were made for
+        it or an older minor (a 2.13 card's `pick` never goes to a 2.12 app on its resume)."""
+        if self.contract is None:
+            return True
+        return contract is not None and versions.negotiated_at_least(contract, self.contract)
 
     def grants(self, name: str) -> bool:
         """Whether the `pisa.*` event `name` may be sent: its extension was granted, or it belongs to none."""

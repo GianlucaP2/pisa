@@ -42,16 +42,18 @@
     {"$ref": "#/$defs/error"},
     {"$ref": "#/$defs/talk_ask_to_open"},
     {"$ref": "#/$defs/place_enter"},
-    {"$ref": "#/$defs/drawing_ask"}
+    {"$ref": "#/$defs/drawing_ask"},
+    {"$ref": "#/$defs/space_changed"},
+    {"$ref": "#/$defs/space_ask"}
   ],
   "$defs": {
     "uuid": {"type": "string", "pattern": "^[0-9a-fA-F-]{36}$"},
     "lang": {"type": "string", "enum": ["it-IT", "en-US"]},
 
-    "object_kind": {"type": "string", "enum": ["plan", "place", "places", "compare", "item", "changes", "setting", "note", "choice", "sheet", "drawing"]},
+    "object_kind": {"type": "string", "enum": ["plan", "place", "places", "compare", "item", "changes", "setting", "note", "choice", "sheet", "drawing", "space"]},
     "object_id": {
       "description": "An object Pisa showed: '<kind or Pisa's own record>:<id>' (plan:2026-10-28, task:<uuid>, event:<calendar>/<id>, compare:<uuid>…). The same object keeps its id when Pisa shows it again (revision grows).",
-      "type": "string", "pattern": "^(plan|place|places|compare|task|event|email|draft|approval|claim|thing|changes|setting|note|choice|sheet|drawing):\\S{1,1100}$"
+      "type": "string", "pattern": "^(plan|place|places|compare|task|event|email|draft|approval|claim|thing|changes|setting|note|choice|sheet|drawing|space):\\S{1,1100}$"
     },
     "focus_mode": {
       "description": "take: bring it in front now (the device may defer it while the user reads or edits); offer: a chip one tap away; quiet: into the history only.",
@@ -80,7 +82,7 @@
             {"properties": {"kind": {"const": "item"}, "ref": {"type": "object", "additionalProperties": false, "required": ["ref"], "properties": {"ref": {"type": "string", "pattern": "^(task|event|email|draft|approval|claim|thing):\\S{1,1100}$"}}}}, "required": ["ref"], "not": {"required": ["data"]}},
             {"properties": {"kind": {"const": "changes"}, "ref": {"type": "object", "additionalProperties": false, "required": ["since"], "properties": {"since": {"oneOf": [{"type": "string", "format": "date-time"}, {"type": "null"}]}}}}, "required": ["ref"], "not": {"required": ["data"]}},
             {"properties": {"kind": {"const": "setting"}, "ref": {"type": "object", "additionalProperties": false, "required": ["section"], "properties": {"section": {"type": "string", "enum": ["briefing", "reminders_quiet", "places_modes", "voice", "companion", "planner", "models", "spend", "keys_devices", "connectors", "about_you", "low_priority"]}}}}, "required": ["ref"], "not": {"required": ["data"]}},
-            {"properties": {"kind": {"const": "places"}, "data": {"type": "object", "additionalProperties": false, "required": ["title", "request", "places"], "properties": {"title": {"type": "string", "maxLength": 120}, "request": {"type": "string", "maxLength": 200}, "places": {"$ref": "#/$defs/card/properties/places"}}}}, "required": ["data"], "not": {"required": ["ref"]}},
+            {"properties": {"kind": {"const": "places"}, "data": {"type": "object", "additionalProperties": false, "required": ["title", "request", "places"], "properties": {"title": {"type": "string", "maxLength": 120}, "request": {"type": "string", "maxLength": 200}, "places": {"$ref": "#/$defs/card/properties/places"}, "findings": {"description": "contract 2.13: the findings sheet about these places, sent in the same turn with focus quiet; the app opens it from this card, which is the turn's one surface. A client below 2.13 never gets it", "type": "object", "additionalProperties": false, "required": ["object_id"], "properties": {"object_id": {"type": "string", "pattern": "^sheet:[0-9a-f-]{36}$"}}}}}}, "required": ["data"], "not": {"required": ["ref"]}},
             {"properties": {"kind": {"const": "compare"}, "data": {
               "description": "2-4 places side by side; each row's cells follow criteria in order. Every cell comes from the turn's own tool results; an unchecked one is unknown.",
               "type": "object", "additionalProperties": false, "required": ["title", "criteria", "rows"],
@@ -144,7 +146,12 @@
                 "data": {"type": "object"},
                 "libraries": {"description": "The bundled libraries the page loads as <script src=\"pisa-bundle://lib/<name>.min.js\">, with the app's pinned version: the app serves them from its own bundle (d3 7.9.0, mermaid 12.2.0, vega 6.4.0, vega-lite 6.5.0, vega-embed 7.3.0, vega-interpreter 2.3.2).", "type": "array", "maxItems": 6, "items": {"type": "object", "additionalProperties": false, "required": ["name", "version"], "properties": {"name": {"type": "string", "enum": ["d3", "mermaid", "vega", "vega-lite", "vega-embed", "vega-interpreter"]}, "version": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+){1,3}$", "maxLength": 20}}}},
                 "basis": {"type": "string", "enum": ["knowledge"]}
-              }}}, "required": ["data"], "not": {"required": ["ref"]}}
+              }}}, "required": ["data"], "not": {"required": ["ref"]}},
+            {"properties": {"kind": {"const": "space"}, "ref": {
+              "description": "A space (a lasting surface pisa composes for one task): the device reads it (GET /v1/spaces/{space_id}) at this revision or later. What a talk shows of a space, places or a place also comes as this present on the live socket, in the conversation, and stays when the talk ends.",
+              "type": "object", "additionalProperties": false, "required": ["space_id", "revision"],
+              "properties": {"space_id": {"$ref": "#/$defs/uuid"}, "revision": {"type": "integer", "minimum": 0}}}},
+             "required": ["ref"], "not": {"required": ["data"]}}
           ]
         },
         "purpose": {"description": "What the user gets from seeing it, in their language (the model's words; for the screen, never for a log).", "type": "string", "maxLength": 120},
@@ -193,6 +200,28 @@
         "label": {"type": "string", "minLength": 1, "maxLength": 960}
       },
       "required": ["drawing_id", "label"]
+    },
+
+    "space_changed": {
+      "description": "Pisa -> device: a space changed (pisa's turn, an app, an undo): the device reads it again (GET /v1/spaces/{space_id}) when it shows an older revision. Ids only. Sent to every device that shows spaces.",
+      "properties": {
+        "type": {"const": "space.changed"},
+        "space_id": {"$ref": "#/$defs/uuid"},
+        "revision": {"type": "integer", "minimum": 0}
+      },
+      "required": ["space_id", "revision"]
+    },
+
+    "space_ask": {
+      "description": "Device -> Pisa: 'ask pisa about this', after the user's tap on a space's block (block_id) or one of its items (item_id). label: the text the app shows there, 1-120 user-perceived characters (this schema caps code points at 960): pisa treats it as outside text, quarantined, grounding nothing, and answers it as his turn marked as coming from the space ('Sullo spazio «<title>»: <label>'), as a drawing's ask: it may read and answer, never approve, send or change anything. Pisa's reply (say) answers this message's id; a space, block or item that is gone, or a second ask within 2 s, gets an error with reply_to.",
+      "properties": {
+        "type": {"const": "space.ask"},
+        "space_id": {"$ref": "#/$defs/uuid"},
+        "block_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$"},
+        "item_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$"},
+        "label": {"type": "string", "minLength": 1, "maxLength": 960}
+      },
+      "required": ["space_id", "block_id", "label"]
     },
 
     "focus": {
@@ -458,9 +487,12 @@
               "menu_url": {"type": ["string", "null"], "maxLength": 2000, "description": "only a page Pisa read"},
               "fits": {"type": "array", "maxItems": 3, "items": {"type": "string", "maxLength": 40}, "description": "what in the user's taste it matches"},
               "different": {"type": "boolean", "description": "something different: unlike the user's usual, shown with a label; at most one place per card, about 1 card in 5; `why` says how it differs"},
-              "provider": {"$ref": "#/$defs/place_provider"}
+              "provider": {"$ref": "#/$defs/place_provider"},
+              "pick": {"type": "boolean", "description": "contract 2.13: the one place pisa recommends in this answer (the model's own pick); true on at most one place of a card, absent on the others. A client below 2.13 never gets it"}
             }
-          }
+          },
+          "contains": {"type": "object", "required": ["pick"], "properties": {"pick": {"const": true}}},
+          "minContains": 0, "maxContains": 1
         },
         "sources": {
           "description": "kind=sources: the pages behind a web answer, sent with every one (the pages this turn's searches returned, those it read first). The app opens each link in Safari and shows its host.",
@@ -610,7 +642,7 @@
         "risk": {"const": "R2"},
         "requires_biometric": {"type": "boolean"},
         "expires_at": {"type": "string", "format": "date-time"},
-        "kind": {"type": "string", "enum": ["calendar_create", "calendar_move", "calendar_cancel", "email_send"]},
+        "kind": {"type": "string", "enum": ["calendar_create", "calendar_move", "calendar_cancel", "email_send", "calendar_create_batch"], "description": "calendar_create_batch: a space's new events on one card, one yes for them all; GET /v1/approvals/{approval_id} gives each one (payload.drafts, events)."},
         "details": {"type": "array", "maxItems": 8, "items": {"type": "string", "maxLength": 200}},
         "undo_minutes": {"type": ["integer", "null"], "minimum": 1, "maximum": 1440, "description": "1440 (24 h) for calendar kinds; null for email_send (a sent email can't be undone)."}
       },

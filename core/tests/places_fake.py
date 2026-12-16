@@ -6,6 +6,7 @@ travel times for the coordinates asked (from a simple speed per mode). `fail[rou
 route fail once (or `always`).
 """
 
+import itertools
 import json
 import math
 from pathlib import Path
@@ -202,19 +203,24 @@ class FakePlaces:
         return httpx.Response(200, json=out)
 
     def _google_routes(self, request: httpx.Request) -> httpx.Response:
-        """Routes API computeRoutes: one route from the origin to the destination, with its polyline."""
+        """Routes API computeRoutes: one route from the origin to the destination, with its polyline; with
+        intermediates, the route's legs (one per stop to stop, each with its own polyline)."""
         assert request.headers["x-goog-api-key"] and request.headers["x-goog-fieldmask"]
         body = json.loads(request.content)
         mode = GOOGLE_MODE[body["travelMode"]]
-        origin = body["origin"]["location"]["latLng"]
-        dest = body["destination"]["location"]["latLng"]
-        if (dest["latitude"], dest["longitude"]) in self.no_route:
+        stops = [body["origin"], *body.get("intermediates", []), body["destination"]]
+        points = [(s["location"]["latLng"]["latitude"], s["location"]["latLng"]["longitude"]) for s in stops]
+        if any(p in self.no_route for p in points[1:]):
             return httpx.Response(200, json={})
-        metres = _metres((origin["latitude"], origin["longitude"]), (dest["latitude"], dest["longitude"]))
-        seconds = round(metres / SPEED_M_PER_MIN[mode] * 60)
-        route = {"duration": f"{seconds}s", "distanceMeters": round(metres),
-                 "polyline": {"encodedPolyline": ROUTE_POLYLINE}}  # fmt: skip
-        return httpx.Response(200, json={"routes": [route]})
+        legs = []
+        for a, b in itertools.pairwise(points):
+            metres = _metres(a, b)
+            legs.append({"duration": f"{round(metres / SPEED_M_PER_MIN[mode] * 60)}s",
+                         "distanceMeters": round(metres),
+                         "polyline": {"encodedPolyline": ROUTE_POLYLINE}})  # fmt: skip
+        if "intermediates" in body:
+            return httpx.Response(200, json={"routes": [{"legs": legs}]})
+        return httpx.Response(200, json={"routes": [legs[0]]})
 
     # --- Tavily --------------------------------------------------------------------------------------------
 

@@ -48,7 +48,10 @@ PRUNED: dict[str, tuple[str, str]] = {
         "services/places.py",
         "a location text's provider match, searched again after 30 days",
     ),
-    "place_cities": ("services/places.py", "OpenStreetMap's city per ~1 km cell, asked again after 30 days"),
+    "place_cities": (
+        "services/places.py",
+        "OpenStreetMap's city per ~1 km cell, asked again after 30 days; they erase it with their places",
+    ),
     "place_calls": ("services/maintenance.py", "the providers' call ledger (provider, SKU, units), 90 days"),
     "travel_cache": ("services/maintenance.py", "provider travel times, TRAVEL_RETENTION"),
     # services that clear their own expired rows
@@ -66,6 +69,8 @@ PRUNED: dict[str, tuple[str, str]] = {
 
 # table -> the parent it goes with (ON DELETE CASCADE)
 CASCADE: dict[str, str] = {
+    "space_blocks": "spaces",  # A space's blocks and its history go with it
+    "space_ops": "spaces",
     "learn_segments": "learn_sources",  # A source's structure goes with it
     "learn_chunks": "learn_sources",
     "outside_values": "conversations",  # Goes with its conversation
@@ -178,6 +183,7 @@ KEPT: dict[str, str] = {
     "skill_vectors": "one row a skill, rebuilt when the skill or the model changes",
     "pisa_skills": "his skills: he deletes them",
     "pisa_views": "his views, at most 50: he deletes them",
+    "spaces": "Deletable: his spaces; he deletes one, or by age (spaces)",
     "pisa_stops": "his stops' history (the ledger shows each); a few rows a year",
     "people": "his people: he deletes them (their rows cascade)",
     "place_notes": "his notes on places: he deletes them",
@@ -186,6 +192,11 @@ KEPT: dict[str, str] = {
     "ucp_merchants": "his merchant allowlist",
     "profile_claims": "Deletable: what Pisa knows about him, under half-lives; he forgets a claim, or by age "
     "(memory)",
+    "recipes": "Deletable: the recipes pisa drafted over its own tools; he removes one (kept as removed, not "
+    "learned again), or by age (memory)",
+    "recipe_runs": "Deletable: the runs that judged a recipe (memory; also with their recipe)",
+    "recipe_gaps": "Deletable: what pisa had no skill for or couldn't fill, codes only (memory)",
+    "consolidation_changes": "Deletable: the night's consolidation log, codes and ids only (memory)",
     "profile_extract_nights": "core-memory-1: one row a night, counts and euros only (the morning's count)",
     "profile_retirements": "core-memory-1: Pisa's own corrections of his profile, a few rows, restorable",
     "profile_portrait": "One row, his portrait, rewritten at night from his claims",
@@ -468,7 +479,9 @@ def test_every_kept_table_of_his_is_in_a_deletion_family() -> None:
         if reason.startswith("Deletable") and named and named.group(1) in erase_rules.FAMILIES:
             assert named.group(1) in families.get(table, set()), table
     for table in families:
-        assert table == "messages" or table in KEPT or table in CASCADE, f"{table}: deletable, not KEPT"
+        # pruned by age and also theirs to erase: their messages, and the cities where they were (places)
+        erasable = table in ("messages", "place_cities")
+        assert erasable or table in KEPT or table in CASCADE, f"{table}: deletable, not KEPT"
 
 
 def test_cascades_are_real(db: psycopg.Connection) -> None:

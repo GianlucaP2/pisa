@@ -275,8 +275,12 @@ LONG_REPLY = (
 def test_a_pick_consults_maps_and_guides_in_one_parallel_round(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     t = talk(db, secrets_key, [("Dove posso fare colazione qui vicino?", [ROUND_1], "Ecco.")]).turns[0]
     first = t.requests[0]
-    # loaded on every turn by their tier, not shown on their words (the guide is: it names the tools)
-    assert {"map_search", "web_search", "read_page", "walk_times", "place_details"} <= first["tools"]
+    # loaded on every turn by their tier, not shown on their words (the guide is: it names the tools); the
+    # tools that act on their results are not (the 20,000-token budget), and on a model that can't reveal by
+    # reference the list stays the turn-start one: they are found through search_tools
+    assert {"map_search", "web_search", "walk_times"} <= first["tools"]
+    assert not {"read_page", "place_details"} & first["tools"]
+    assert t.requests[1]["tools"] == first["tools"]
     assert "How to research" in first["instructions"] and "Criteria first" in first["instructions"]
     # no search round: the whole pick in one response
     assert t.responses[0] == ["map_search", "map_search", "web_search"]

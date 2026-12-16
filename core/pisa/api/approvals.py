@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 
 from pisa.api import schemas
-from pisa.api.deps import DeviceDep, RuntimeDep, from_notification
+from pisa.api.deps import DeviceDep, RuntimeDep, client_contract, from_notification
 from pisa.api.rest import ERROR_RESPONSES
 from pisa.domain.errors import RESUME_REFUSAL_STATUS, PisaError
 from pisa.logging import get_logger
@@ -29,17 +29,23 @@ def _finished(task: "asyncio.Future[Any]") -> None:
 async def list_approvals(
     _: DeviceDep,
     runtime: RuntimeDep,
+    request: Request,
     status: Annotated[Literal["pending", "all"], Query(description="all: the last 30 days")] = "pending",
 ) -> dict[str, Any]:
-    return {"approvals": await runtime.approvals.list(status)}
+    """A kind newer than the client's contract (`X-Pisa-Contract`; a 2.13 card) is left out for it, and so is
+    each event of a space's batch (its own approval under the card's yes)."""
+    return {"approvals": await runtime.approvals.list(status, client_contract(request))}
 
 
 @router.get("/approvals/{approval_id}", response_model=schemas.ApprovalDetail)
-async def get_approval(approval_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+async def get_approval(
+    approval_id: str, _: DeviceDep, runtime: RuntimeDep, request: Request
+) -> dict[str, Any]:
     """One approval, with `preview` (an email's whole text) for the app to show before the yes, and (contract
     2) `payload` and `recipients` exactly as hashed, so the phone recomputes the interrupt's digest from what
-    it shows and offers Approve only when it matches."""
-    return await runtime.approvals.detail(approval_id)
+    it shows and offers Approve only when it matches. A kind newer than the client's contract
+    (`X-Pisa-Contract`; a 2.13 card) is left out for it, as in the list: 404 not_found."""
+    return await runtime.approvals.detail(approval_id, client_contract(request))
 
 
 @router.get("/drafts/{draft_id}", response_model=schemas.DraftItem)
@@ -74,11 +80,21 @@ async def resume(
     one). When the decision is taken, 200 with the resuming run collected (`events`: RUN_STARTED,
     `pisa.action_done` when it ran, RUN_FINISHED; RUN_ERROR `action_failed` when it ran and failed). 202
     with `runId` when the action still runs after 8 s: its outcome is in the Approvals list.
-    `X-Pisa-Origin: notification` names a notification action; `watch` the watch (it only rejects)."""
+    `X-Pisa-Origin: notification` names a notification action; `watch` the watch (it only rejects). An
+    approve of a kind newer than the client's contract (`X-Pisa-Contract`; a 2.13 card) is 404 not_found,
+    as its list and its read leave it out."""
     by = "notification" if from_notification(request) else None
     run_id = new_run_id()
     deciding = asyncio.ensure_future(
-        approval_runs.decide(runtime, approval_id, body.model_dump(exclude_none=True), device.id, by)
+        approval_runs.decide(
+            runtime,
+            approval_id,
+            body.model_dump(exclude_none=True),
+            device.id,
+            by,
+            rest=True,
+            contract=client_contract(request),
+        )
     )
     done, _ = await asyncio.wait({deciding}, timeout=JSON_WAIT_S)
     if not done:  # it goes on to its end (kept alive, its failure logged)

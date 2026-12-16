@@ -121,6 +121,16 @@ CEV["pisa.app.result"] = obj({"actionId": UUID, "ok": {"type": "boolean"}, "reas
     "riepilogo read again); else why not (unsupported: this app has no such screen; not_found: no such tab or task; not_now: the "
     "app can't move now, e.g. a sheet is open or the phone is locked; error).")
 
+# spaces (additive, the extension pisa.space): a lasting surface pisa composes for a task; the app reads it by REST
+# (GET /v1/spaces/{spaceId}). A space's present, and every change to it, is this event: ids only.
+EV["pisa.space.changed"] = obj({"spaceId": UUID, "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "focus": {"type": "string", "enum": ["take", "offer", "quiet"]}, "purpose": s(120), "replyTo": s(64)},
+    ["spaceId", "revision"],
+    "The extension pisa.space: a space changed (pisa's turn, an app, an undo), on the notices thread; or a turn shows it (in the turn's run, with "
+    "focus, the turn's purpose and the run it answers). The app reads the space again when it holds an older revision, and "
+    "brings it in front by focus as a surface. A shown space is acknowledged with pisa.surface.ack for surfaceId space:<spaceId>. "
+    "What a talk shows of a space also comes here, on the conversation's thread: it stays on the main page when the talk ends.")
+
 # contract 2.3 (additive): the phone's local notifications (the extension pisa.notify, the feature notify.local). What
 # the phone sends back (an ack) is untrusted input to the server: every string is capped and free of control and bidi
 # characters, every array is capped, and no coordinate goes into a log. (2.3's phone maps were removed in 2.12: Apple
@@ -192,7 +202,7 @@ D["ClientCustom"] = {"type": "object", "required": ["op", "name", "value"], "add
 del D["ServerCustomValue"]; del D["ClientCustomValue"]
 
 # ---------- negotiation ----------
-EXT_NAMES = ["pisa.voice", "pisa.voice.turn_hints", "pisa.voice.audio.binary", "pisa.presence", "pisa.location", "pisa.notice", "pisa.directions", "pisa.call", "pisa.compose", "pisa.approval", "pisa.surface", "pisa.app", "pisa.notify"]
+EXT_NAMES = ["pisa.voice", "pisa.voice.turn_hints", "pisa.voice.audio.binary", "pisa.presence", "pisa.location", "pisa.notice", "pisa.directions", "pisa.call", "pisa.compose", "pisa.approval", "pisa.surface", "pisa.app", "pisa.space", "pisa.notify"]
 D["ExtensionSet"] = {"type": "object", "description": "pisa.* extension -> its major version.", "propertyNames": {"pattern": "^pisa\\.[a-z_.]{1,60}$"}, "additionalProperties": {"type": "integer", "minimum": 1}}
 D["Hello"] = obj({
     "op": {"const": "hello"},
@@ -304,8 +314,10 @@ D["TurnProps"] = obj({"turn": obj({"source": {"type": "string", "enum": ["glasse
         "voice": obj({"pace": {"enum": ["slow", "usual", "fast"]}, "loudness": {"enum": ["soft", "usual", "loud"]}, "gaps": {"enum": ["few", "usual", "many"]}, "place": {"enum": ["whisper", "normal", "noisy_place"]}}, [])}, ["source", "lang"]),
     "consent": obj({"aiRevision": {"type": "string", "pattern": "^[0-9a-f]{16,64}$"}, "health": {"type": "boolean"}}, ["aiRevision"],
         "The AI disclosure revision the user allowed on this device, and whether health may go to AI. A run whose revision is not current ends with RUN_ERROR ai_consent_required."),
-    "ask": obj({"source": {"type": "string", "enum": ["mcp-apps", "a2ui"]}, "surfaceId": s(120), "elementId": s(80), "label": s(120)}, ["source", "surfaceId", "label"],
-        "'Ask about this' from a drawing (Ring 2 ui/message after the user's tap, or a native diagram's element). label is the view's text: outside text, quarantined by the server."),
+    "ask": obj({"source": {"type": "string", "enum": ["mcp-apps", "a2ui", "space"]}, "surfaceId": s(120), "elementId": s(80), "itemId": s(40), "label": s(120)}, ["source", "surfaceId", "label"],
+        "'Ask about this' from a drawing (Ring 2 ui/message after the user's tap, or a native diagram's element), or from a space "
+        "(source space: surfaceId space:<spaceId>, elementId the block's id, itemId the item's). label is the view's text: outside "
+        "text, quarantined by the server."),
     "a2uiAction": {"$ref": A2UI_R2A, "description": "HTTP binding only: the A2UI action this run answers (the WebSocket sends op a2ui instead)."},
     "app": {"$ref": "#/$defs/AppMap"}}, [],
     "RunAgentInput.forwardedProps.pisa")
@@ -313,7 +325,7 @@ D["TurnProps"] = obj({"turn": obj({"source": {"type": "string", "enum": ["glasse
 # ---------- approvals ----------
 D["ApprovalInterrupt"] = obj({"id": s(80), "reason": {"const": "pisa.approval"}, "message": s(500), "toolCallId": s(80), "expiresAt": TS,
     "responseSchema": {"type": "object"},
-    "metadata": obj({"pisa": obj({"approvalId": UUID, "kind": {"type": "string", "enum": ["calendar_create", "calendar_move", "calendar_cancel", "email_send", "setting_change"]}, "risk": {"const": "R2"},
+    "metadata": obj({"pisa": obj({"approvalId": UUID, "kind": {"type": "string", "enum": ["calendar_create", "calendar_move", "calendar_cancel", "email_send", "setting_change", "calendar_create_batch"]}, "risk": {"const": "R2"},
         "requiresBiometric": {"type": "boolean"}, "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "recipientsCount": {"type": "integer", "minimum": 0},
         "undoMinutes": {"type": ["integer", "null"]}, "detailsRef": {"type": "string", "pattern": "^approval:[0-9a-f-]{36}$"}, "server": {"$ref": "#/$defs/ServerId"},
         "draftRef": {"type": "string", "minLength": 1, "maxLength": 80}, "gmailUrl": {"type": "string", "format": "uri", "maxLength": 2000}},
@@ -339,8 +351,16 @@ D["ApprovalResume"]["allOf"] = [{"if": {"properties": {"auth": {"const": "biomet
 EXPIRES = {"type": "string", "format": "date-time", "description": "G6 (v1 present.expires_at): when the surface leaves the screen. "
     "At this time the app removes it from view by itself, keeping it in the conversation's history, even if no deleteSurface "
     "arrives (the app may be offline). The server still sends deleteSurface when it can. Absent: it stays until deleted."}
+# contract 2.13 (additive): a places surface names pisa's pick and the findings surface it opens. A client below 2.13 never
+# gets either; the findings' own surface then comes in front as before.
+PLACES_PICK = dict(UUID, description="Contract 2.13, a places surface only: the placeId of its one PlaceSummary pisa "
+    "recommends in this answer (the model's own pick). Absent: no pick.")
+PLACES_FINDINGS = obj({"surfaceId": s(80)}, ["surfaceId"], "Contract 2.13, a places surface only: the findings about its "
+    "places, a surface sent in the same turn with focus quiet. This card is the turn's one surface in front; the app opens "
+    "the findings from it.")
 D["A2UISurfaceActivity"] = obj({"a2ui_operations": {"type": "array", "minItems": 1, "items": {"$ref": "https://a2ui.org/specification/v1_0/agent_to_renderer.json"}},
-    "pisa": obj({"purpose": s(120), "focus": {"type": "string", "enum": ["take", "offer", "quiet"]}, "replyTo": s(80), "fallbackText": s(1000), "lang": LANG, "basis": {"type": "string", "enum": ["data", "knowledge"]}, "expiresAt": EXPIRES}, ["focus", "fallbackText"])},
+    "pisa": obj({"purpose": s(120), "focus": {"type": "string", "enum": ["take", "offer", "quiet"]}, "replyTo": s(80), "fallbackText": s(1000), "lang": LANG, "basis": {"type": "string", "enum": ["data", "knowledge"]}, "expiresAt": EXPIRES,
+        "pick": PLACES_PICK, "findings": PLACES_FINDINGS}, ["focus", "fallbackText"])},
     ["a2ui_operations", "pisa"], "ACTIVITY_SNAPSHOT/ACTIVITY_DELTA content for activityType a2ui-surface (messageId = the surfaceId).")
 D["McpAppActivity"] = obj({"resourceUri": {"type": "string", "pattern": "^ui://"}, "mimeType": {"const": "text/html;profile=mcp-app"},
     "html": s(204800), "toolInput": {"type": "object", "description": "What the view receives in ui/notifications/tool-input (v1's J_DATA)."},
@@ -427,7 +447,7 @@ D["EnrolClientFrame"] = {"type": "object", "required": ["op", "name", "value"], 
 schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.12", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
+  "x-pisa-contract": "2.13", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
   "x-pisa-server-events": list(EV), "x-pisa-client-events": list(CEV),
   "x-pisa-enrol-server-events": list(ENROL), "x-pisa-enrol-client-events": list(CENROL), "x-pisa-extensions": EXT_NAMES,
   "$defs": D}

@@ -233,12 +233,14 @@ _VERBS = {
         "calendar_create": "Add an event",
         "calendar_move": "Move an event",
         "calendar_cancel": "Cancel an event",
+        "calendar_create_batch": "Add events",
     },
     "it-IT": {
         "email_send": "Mandare un'email",
         "calendar_create": "Aggiungere un evento",
         "calendar_move": "Spostare un evento",
         "calendar_cancel": "Annullare un evento",
+        "calendar_create_batch": "Aggiungere degli eventi",
     },
 }
 _NOTIFIES = {"en-US": " · notifies {n}", "it-IT": " · avvisa {n}"}

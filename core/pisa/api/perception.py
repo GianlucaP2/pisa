@@ -17,7 +17,7 @@ lists and the answer routes 404. The service behind it is the runtime's `percept
 import uuid
 from datetime import date, datetime, time, timedelta
 from functools import cache
-from typing import Annotated, Any, Literal, Protocol
+from typing import Annotated, Any, Protocol
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
@@ -38,7 +38,6 @@ from pisa.domain import erase as erase_rules
 from pisa.domain.errors import PisaError
 from pisa.logging import get_logger
 from pisa.perception.live import open_list, reply
-from pisa.perception.store import export as export_store
 from pisa.perception.store import policy as promotion
 from pisa.perception.store import questions
 from pisa.services.devices import Device
@@ -299,28 +298,6 @@ async def backfill_preview(
     except NotReady as not_ready:
         raise not_ready.error() from None
     return {"mails": stated["mails"], "cap_eur": stated["cap_eur"]}
-
-
-@router.get(
-    "/data/export",
-    response_model=schemas.PerceptionExport,
-    responses={501: {"model": schemas.ErrorResponse, "description": "not_implemented"}},
-)
-async def export(
-    _: DeviceDep,
-    runtime: RuntimeDep,
-    family: Annotated[
-        Literal["perception"],
-        Query(description="What to export: only `perception` (any other value is 400 `validation_failed`)"),
-    ],
-) -> dict[str, Any]:
-    """Contract 2.10: what the second reading worked out, as data they can keep (`PerceptionExport`): matters
-    with their steps and who plays what, and the entities with their facets. Ids, kinds, states, dates and
-    facet values only: no mail text, attachment, snippet or quote. Only the current state, in a fixed order.
-    Any paired device may read it; 404 `not_found` while the feature `perception` is off."""
-    async with runtime.pool.connection() as conn:
-        found = await export_store.read(conn)
-    return {"family": family, "generated_at": runtime.clock(), **found}
 
 
 @router.get("/perception/maybe_late", response_model=schemas.MaybeLate)

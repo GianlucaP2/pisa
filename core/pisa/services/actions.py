@@ -129,6 +129,10 @@ GOOGLE_CHOICES = {
 UNDO_TASK_WITHIN = timedelta(minutes=15)
 
 
+# why a spoken yes left a space's events waiting (model-read)
+CARD_ONLY_REASON = "only its card on the phone approves these events: the user sees every one there"
+
+
 def _waiting(view: dict[str, Any], question: str | None = None, reason: str = "") -> str:
     """One question, the approval's card, then the user's yes acts (on the phone, or said in their next
     message): a `needs_yes` result with the reason and the card's question, never a silent hold."""
@@ -418,6 +422,38 @@ class ActionsService:
                 "writes an email's words without their yes. Never say the event has that place."
             )
         return result
+
+    async def event_draft(
+        self,
+        title: str,
+        start: str,
+        end: str | None = None,
+        duration_min: int | None = None,
+        place: str | None = None,
+        calendar: str | None = None,
+    ) -> dict[str, Any]:
+        """One new event checked as `create_event` checks it, for a card that holds several
+        (`pisa.services.calendar_batch`): its calendar (id, name, whether it is his main one), clean title and
+        place, start and end. PisaError when it is not one (no title, no time, past, over 24 hours, a calendar
+        not theirs)."""
+        await self._google.require(oauth.SCOPE_CALENDAR_EVENTS)
+        title = rules.clean(title)[:200]
+        if not title:
+            raise PisaError("validation_failed", "The event needs a title.", "")
+        place = (rules.clean(" ".join(place.split()))[:300] or None) if place else None
+        begin = self._at(start, "start")
+        length = timedelta(minutes=duration_min or DEFAULT_EVENT_MIN)
+        finish = self._end(begin, end) if end else begin + length
+        if not timedelta(0) < finish - begin <= EVENT_MAX:
+            raise PisaError("validation_failed", "The event must end after it starts, within 24 hours.", "")
+        if finish <= self._clock():
+            raise PisaError("validation_failed", "That start is in the past.", "Say a later time")
+        named = await self._calendar_named(calendar)
+        if isinstance(named, str):
+            raise PisaError("validation_failed", named, "")
+        main = named[0] == "primary" or named[0] == await self._google.account_email()
+        return {"calendar_id": named[0], "calendar_name": named[1], "main": main, "title": title,
+                "place": place, "begin": begin, "end": finish}  # fmt: skip
 
     def _end(self, begin: datetime, end: str) -> datetime:
         """An end time: "11:30" (the start's day), or a day and a time."""
@@ -938,6 +974,9 @@ class ActionsService:
                 spoken=turn.spoken, device=device,
             )  # fmt: skip
         except PisaError as err:
+            if row["kind"] == "calendar_create_batch" and err.code == "biometric_required":
+                view = await self._approvals.get(str(row["id"]))  # many events, or after outside text
+                return _waiting(view, err.message, CARD_ONLY_REASON)
             if err.code != "signature_kind_required":  # SG-5: this device's keys are below the policy's
                 raise
             view = await self._approvals.get(str(row["id"]))

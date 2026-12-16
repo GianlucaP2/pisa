@@ -450,13 +450,32 @@ NOT_SHOWN = {
 # "Opening it in Google Maps."): an act of the phone, backed only by the directions frame the phone took,
 # never by a card with the Google Maps link (a client before contract 2.12 opens nothing). "Aprilo dalla
 # scheda" tells them to open it: no claim.
-_ROUTE = r"(?:indicazioni|navigazione|navigatore|google\s+maps|apple\s+maps|directions|navigation)\b"
+_ROUTE = (
+    r"(?:indicazioni|navigazione|navigatore|percorso|itinerario|tragitto|google\s+maps|apple\s+maps|"
+    r"directions|navigation|route)\b"
+)
+# the acts that put a route on the phone: opened, and (the owner's talk on build 79, "ho attivato il percorso
+# sul tuo schermo") started, activated, set, put or shown
+_IT_DONE = r"(?:apert|attivat|avviat|lanciat|impostat|mess|mostrat|fatt[oaie]\s+partir)[oaie]?"
+_IT_NOW = (
+    r"(?:apro|attivo|avvio|lancio|imposto|metto|mostro|sto\s+(?:aprendo|attivando|avviando|lanciando|"
+    r"impostando|mettendo|mostrando))"
+)
+_EN_ACT = (
+    r"(?:opened|opening|started|starting|activated|activating|launched|launching|put|putting|set\s+up|"
+    r"showing|i['\u2019]ll\s+(?:open|start|activate|launch|put|show)|i\s+(?:open|start|activate|launch|show))"
+)
+_RUNNING_IT = (
+    rf"(?:(?:gi[aà]\s+)?(?:apert|attivat|avviat|partit|impostat)[oaie]|attiv[oaie]|{_SCREEN.pattern}|"
+    r"sul\s+tuo\s+schermo)"
+)
+_RUNNING_EN = r"(?:open|started|active|running|up|on\s+(?:your|the)\s+(?:phone|screen))"
 _OPENED = re.compile(
-    rf"\b(?:ho|abbiamo)\s+apert[oaie]\b[^.!?,;:]*?{_ROUTE}|"
-    rf"\b(?:apro|sto\s+aprendo)\b[^.!?,;:]*?{_ROUTE}|"
-    rf"{_ROUTE}[^.!?,;:]*?\b(?:sono|è)\s+(?:gi[aà]\s+)?apert[oaie]\b|"
-    rf"\b(?:opened|opening|i['\u2019]ll\s+open|i\s+open)\b[^.!?,;:]*?{_ROUTE}|"
-    rf"{_ROUTE}[^.!?,;:]*?\b(?:are|is)\s+(?:now\s+)?open\b",
+    rf"\b(?:ho|abbiamo)\s+{_IT_DONE}\b[^.!?,;:]*?{_ROUTE}|"
+    rf"\b{_IT_NOW}\b[^.!?,;:]*?{_ROUTE}|"
+    rf"{_ROUTE}[^.!?,;:]*?\b(?:sono|è|e)\s+(?:ora\s+|adesso\s+)?{_RUNNING_IT}|"
+    rf"\b{_EN_ACT}\b[^.!?,;:]*?{_ROUTE}|"
+    rf"{_ROUTE}[^.!?,;:]*?\b(?:are|is|has|have)\s+(?:now\s+|been\s+)*{_RUNNING_EN}\b",
     re.IGNORECASE,
 )
 

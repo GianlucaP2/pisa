@@ -432,13 +432,19 @@ def test_d5_the_tests_without_a_database_run_alone_and_ci_runs_every_test() -> N
     workflows = REPO_ROOT / ".github" / "workflows"
     path = next(p for p in (workflows / "ci.yml", workflows / "pisa-ci.yml") if p.is_file())
     ci = path.read_text()
-    # every test, in one run (no -m, no -k: none is left out)
-    assert re.search(r"uv run pytest -n auto -q(?: --basetemp \"\$\{RUNNER_TEMP:\?\}/pytest\")?\n", ci)
+    # every test, in one run (no -m, no -k: none is left out); pisa-ci names each outcome as it ends (-v),
+    # so a run cut by its limit still says what failed
+    line = re.search(
+        r"uv run pytest -n auto (?:-q|-v --tb=short -rfE)"
+        r"(?: --basetemp \"\$\{RUNNER_TEMP:\?\}/pytest\")?\n",
+        ci,
+    )
+    assert line and " -m " not in line[0] and " -k " not in line[0]
     if path.name == "pisa-ci.yml":
         # a self-hosted runner shares /tmp with other suites: this run's temp folder is its own, under
         # $RUNNER_TEMP, and the cleanup removes that folder only
         temp = '"${RUNNER_TEMP:?}/pytest"'
-        assert f"uv run pytest -n auto -q --basetemp {temp}\n" in ci
+        assert f"uv run pytest -n auto -v --tb=short -rfE --basetemp {temp}\n" in ci
         step = ci.split("- name: tests leave no temp files behind\n", 1)[1].split("- name:", 1)[0]
         assert f"chmod -R u+w {temp}" in step and f"rm -rf {temp}" in step
         assert step.count("rm ") == 1 and "TMPDIR" not in step and "pytest-of" not in step

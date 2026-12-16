@@ -32,7 +32,8 @@ Lang = locale.Tag
 Priority = Literal["low", "normal", "urgent"]
 
 
-# a Google Maps link (`domain.places.google_maps_link`): the only url a directions frame carries
+# a Google Maps link (`domain.places.google_directions_link` since 0.1.20): the only url a directions frame
+# carries
 GOOGLE_MAPS_URL = r"^https://www\.google\.com/maps/\S+$"
 
 
@@ -243,6 +244,14 @@ class ShownPlace(_Strict):
     different: bool = False  # "something different": unlike the user's usual, labelled; ≤ 1 a card
     # contract 2.12: where the place is from, so the app picks the map it may be shown on
     provider: MapProvider | None = Field(default=None, exclude_if=_absent)
+    # contract 2.13: the one place pisa recommends in this answer (true on at most one place of a card)
+    pick: bool | None = Field(default=None, exclude_if=_absent)
+
+
+def _one_pick(places: list[ShownPlace] | None) -> None:
+    """Contract 2.13: a card names at most one pick."""
+    if places is not None and sum(1 for p in places if p.pick) > 1:
+        raise ValueError("a places card names at most one pick")
 
 
 class SourceLink(_Strict):
@@ -312,6 +321,7 @@ class Card(_Message):
             raise ValueError("a sources card needs its sources")
         if self.kind == "weather" and self.weather is None:
             raise ValueError("a weather card needs its forecast")
+        _one_pick(self.places)
         return self
 
 
@@ -537,10 +547,29 @@ class SettingRef(_Strict):
     section: Section
 
 
+class SpaceRef(_Strict):
+    """A space: the device reads it by REST (`GET /v1/spaces/{space_id}`), at this revision or later."""
+
+    space_id: Uuid
+    revision: Annotated[int, Field(ge=0)]
+
+
+class FindingsLink(_Strict):
+    """Contract 2.13: the findings sheet about a card's places, which the app opens from the card."""
+
+    object_id: Annotated[str, StringConstraints(pattern=r"^sheet:[0-9a-f-]{36}$")]
+
+
 class PlacesData(_Strict):
     title: Annotated[str, StringConstraints(max_length=120)]
     request: Annotated[str, StringConstraints(max_length=200)]
     places: Annotated[list[ShownPlace], Field(min_length=1, max_length=3)]
+    findings: FindingsLink | None = Field(default=None, exclude_if=_absent)  # contract 2.13
+
+    @model_validator(mode="after")
+    def _at_most_one_pick(self) -> "PlacesData":
+        _one_pick(self.places)
+        return self
 
 
 class CompareCell(_Strict):
@@ -675,10 +704,15 @@ class DrawingObject(_Object):
     data: DrawingData
 
 
+class SpaceObject(_Object):
+    kind: Literal["space"] = "space"
+    ref: SpaceRef
+
+
 # `ref`: what Pisa holds (the device reads it by REST: the truth, not a copy); `data`: what the turn computed.
 PresentObject = Annotated[
     PlanObject | PlaceObject | ItemObject | ChangesObject | SettingObject | PlacesObject | CompareObject
-    | NoteObject | ChoiceObject | SheetObject | DrawingObject,
+    | NoteObject | ChoiceObject | SheetObject | DrawingObject | SpaceObject,
     Field(discriminator="kind"),
 ]  # fmt: skip
 
@@ -775,6 +809,37 @@ class DrawingAsk(_Message):
     type: Literal["drawing.ask"] = "drawing.ask"
     drawing_id: Uuid
     # counted as the phone counts it (grapheme clusters); the schema caps code points at 960
+    label: Annotated[str, StringConstraints(min_length=1, max_length=960)]
+
+    @field_validator("label")
+    @classmethod
+    def _label_length(cls, value: str) -> str:
+        if len(graphemes(value)) > ASK_MAX:
+            raise ValueError(f"label is longer than {ASK_MAX} characters")
+        return value
+
+
+class SpaceChanged(_Message):
+    """Pisa -> device: a space changed (pisa's turn, the app, an undo): the app reads it again
+    (`GET /v1/spaces/{space_id}`) when it shows an older revision. Ids only."""
+
+    type: Literal["space.changed"] = "space.changed"
+    space_id: Uuid
+    revision: Annotated[int, Field(ge=0)]
+
+
+class SpaceAsk(_Message):
+    """device -> Pisa: "ask pisa about this", after the user's tap on a space's block (or one of its items).
+    `label` is the text the app shows there: its words may be pisa's from a page it read, so Pisa treats it as
+    outside text, quarantined, grounding nothing. Pisa answers it as their turn marked as coming from the
+    space, as a drawing's ask; Pisa's reply answers this message's id."""
+
+    type: Literal["space.ask"] = "space.ask"
+    space_id: Uuid
+    block_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,40}$")]
+    item_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,40}$")] | None = Field(
+        default=None, exclude_if=_absent
+    )
     label: Annotated[str, StringConstraints(min_length=1, max_length=960)]
 
     @field_validator("label")

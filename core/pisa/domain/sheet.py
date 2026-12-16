@@ -39,7 +39,8 @@ class SheetSource(_Strict):
 
 # the kinds of object Pisa presents (the device protocol's `present`), in the wire's order
 ObjectKind = Literal[
-    "plan", "place", "places", "compare", "item", "changes", "setting", "note", "choice", "sheet", "drawing"
+    "plan", "place", "places", "compare", "item", "changes", "setting", "note", "choice", "sheet", "drawing",
+    "space",
 ]  # fmt: skip
 OBJECT_KINDS: tuple[ObjectKind, ...] = get_args(ObjectKind)
 # what an `item` object shows: one of the user's records, by its kind

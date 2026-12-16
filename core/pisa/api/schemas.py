@@ -68,6 +68,9 @@ class ErrorBody(BaseModel):
         description="403 signature_kind_required (contract 2.8): the kind of key the signing policy asks for "
         "this action; the key that signed is weaker",
     )
+    revision: int | None = Field(
+        default=None, description="409 space_conflict: the space's current revision (change on it again)"
+    )
     reason: Literal["paid_ack_required"] | None = Field(
         default=None,
         description="409 place_provider_not_configured: `paid_ack_required` when a paid provider is set up "
@@ -145,7 +148,10 @@ class DiscoveryContract(_Discovery):
         "phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config "
         "(the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals. "
         "2.12: the past-days read of perception and its preview, the open matters, a Google place's "
-        "directions as a Google Maps link; the phone-maps frames and feature removed",
+        "directions as a Google Maps link; the phone-maps frames and feature removed. 2.13: a places card's "
+        "pick and its link to the findings, one surface for an answer that shows both; spaces (their routes, "
+        "the space surface and its changes, a tap in a space asking pisa); several calendar events on one "
+        "card",
     )
 
 
@@ -2456,6 +2462,30 @@ class ApprovalDetail(Approval):
         description="Contract 2.6: true when any origin is `outside` or `derived`, or the program read a "
         "value from outside text before it made this approval. Show the card as prepared after reading "
         "outside text."
+    )
+    events: "list[BatchEvent] | None" = Field(
+        default=None,
+        description="calendar_create_batch only (a space's new events on one card, one yes for them all): "
+        "each event of `payload.drafts`, in order, with its outcome once the card ran; null for every other "
+        "kind",
+    )
+
+
+class BatchEvent(BaseModel):
+    """One event of a `calendar_create_batch` card."""
+
+    item_id: str = Field(description="The space's schedule item it is made from")
+    title: str
+    status: Literal["created", "failed", "unclear", "undone"] | None = Field(
+        description="After the yes: created; undone (taken back by its own Undo); unclear (Google gave no "
+        "clear answer: it may have been made, check the calendar; read back by its id, never made twice); or "
+        "failed (the others stand); null before it ran"
+    )
+    event_id: str | None = Field(description="The calendar event's id once created; null otherwise")
+    approval_id: str | None = Field(
+        description="Once created, undone or unclear: the event's own approval (`calendar_create`), which "
+        "`POST /v1/approvals/{id}/undo` takes back alone (an unclear one: `failed`, `outcome_unknown`, read "
+        "back by its Retry); null otherwise"
     )
 
 

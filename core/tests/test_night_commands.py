@@ -201,9 +201,10 @@ def test_a_pending_proposal_is_listed_as_not_done_and_a_correction_re_makes_it( 
 # --- 6: the turn's model calls and tokens, replayed ---------------------------------------------------------
 
 
+@pytest.mark.parametrize("contract", ["2.0", "2.13"])
 @pytest.mark.parametrize("with_finish", [True, False])
 def test_the_night_replayed_model_calls_and_tokens_per_turn(  # type: ignore[no-untyped-def]
-    client, db, calendar, fake_models, secrets_key, clock, capsys, with_finish
+    client, db, calendar, fake_models, secrets_key, clock, capsys, with_finish, contract, monkeypatch
 ) -> None:
     """The five turns of the night with the fake model: the calls each makes and its tokens (the fake's
     estimate), printed for the handoff. A command or a check is one call; nothing needs get_current_time (the
@@ -231,6 +232,12 @@ def test_the_night_replayed_model_calls_and_tokens_per_turn(  # type: ignore[no-
     model = Night(dict(turns))
     fake_models.default = model
     device = __import__("tests.conftest", fromlist=["pair"]).pair(db)
+    if contract == "2.13":  # an app that shows spaces: the space tools and create_events are offered too
+        import tests.live_app as app
+
+        hello = app.hello
+        spaces = {"contract": "2.13", "extensions": {**app.EXTENSIONS, "pisa.space": 1}}
+        monkeypatch.setattr(app, "hello", lambda *a, **k: hello(*a, **(spaces | k)))
     numbers, measured = [], []
     for words, _ in turns:
         before = model.calls
@@ -245,6 +252,7 @@ def test_the_night_replayed_model_calls_and_tokens_per_turn(  # type: ignore[no-
     # rewrite, one more call, never the claim rail's canned truth line
     assert [calls for calls, _ in numbers] == ([1, 1, 1, 2, 1] if with_finish else [2, 1, 1, 2, 1])
     assert [rounds for rounds, _ in measured] == [calls for calls, _ in numbers]
-    assert max(tokens / calls for calls, tokens in numbers) < 20_000  # each call stays within the budget
+    # each call stays within the budget, 5% under it
+    assert max(tokens / calls for calls, tokens in numbers) < 19_000, numbers
     assert "Now: Friday 2026-10-30 02:38" in model.instructions[0]  # the date, no tool round for it
     assert 'their "domani" / "tomorrow" is today, Friday 2026-10-30' in model.instructions[0]

@@ -3,9 +3,9 @@
   "frozenOn": "2026-11-18",
   "files": {
     "schema/pisa-contract-2.schema.json": {
-      "contract": "2.12",
+      "contract": "2.13",
       "id": "urn:pisa:contract:2:extensions",
-      "sha256": "abdf93e7f07bcf5e16d8c8134ed96d7932780a52291a543c01f82894fd3e1dfa"
+      "sha256": "d2d6f1cc10d8410f10eb9691c6f688328c5c6f0e7352025f3b36fcdf0d214ef7"
     },
     "catalog/pisa-core.catalog.v1.json": {
       "catalogId": "urn:pisa:a2ui:catalog:core:1",
@@ -119,6 +119,11 @@
       "file": "schema/pisa-contract-2.schema.json",
       "sha256": "e8db1bc90f4cb317c53e5adde418b12f5dd4b9e4785d9511398562d23590df5a",
       "why": "contract 2.8, superseded by the minor 2.12: pisa.directions gains the optional url (a Google place's Google Maps link, then no lat and lon: exactly one of the two), and, not additive (Apple's terms: the phone's MapKit answers are Apple Map Data, which never reaches the server), the phone's own maps are removed: the extension pisa.maps, the events pisa.maps.search, pisa.maps.eta and pisa.maps.result, $defs/MapsPlace and $defs/MapsEta; pisa 0.1.19, 14 Dec"
+    },
+    {
+      "file": "schema/pisa-contract-2.schema.json",
+      "sha256": "abdf93e7f07bcf5e16d8c8134ed96d7932780a52291a543c01f82894fd3e1dfa",
+      "why": "contract 2.12, superseded by the minor 2.13 (additive): $defs/A2UISurfaceActivity's pisa block gains the optional pick (a places surface: the placeId of the one place pisa recommends) and findings {surfaceId} (the findings surface the places card opens, sent quiet in the same turn: one surface in front); pisa 0.1.20, 15 Dec"
     }
   ]
 }

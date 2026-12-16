@@ -563,7 +563,7 @@ def test_a_saved_drawing_re_runs_with_fresh_data_and_the_same_code(db, secrets_k
         (json.dumps({"reads": [{"tool": "map_search", "args": {"query": "bar"}}]}), clock_page)),
         6: lambda: db.execute("UPDATE pisa_views SET recipe = recipe || %s::jsonb",
                               (json.dumps({"reads": [{"tool": "get_current_time", "args": {}}]}),))})  # fmt: skip
-    assert "save_drawing" in talked.turns[1].requests[0]["tools"]
+    assert "save_drawing" in talked.turns[1].requests[-1]["tools"]  # found by the search when not loaded
     assert _said(talked.turns[1].returns, "save_drawing")[0].startswith("Saved the view")
     first, again = talked.phone.drawings()  # the tampered page never went out
     shown = [m["object"] for m in talked.phone.sent if m["object"]["kind"] == "drawing"]

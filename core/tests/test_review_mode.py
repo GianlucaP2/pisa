@@ -632,13 +632,14 @@ KNOWN_OUTBOUND = frozenset({
 # outside text Pisa already holds (mail synced before, read from its own database): no call outward now
 # outside text already on the server: no call leaves it (Memoria's `find_note`: their own notes, read back as
 # outside text since a note may hold anything; `app_help`: the app's own screen map, contract 2.2)
-# (`open_matters`: the matters the second reading already worked out from their mail, read from its own store)
+# (`open_matters`: the matters the second reading already worked out from their mail, read from its own store;
+# `read_space`: a space as stored, whose words may come from pages read before, nothing filled from outside)
 STORED_OUTSIDE_TEXT = frozenset(
-    {"get_trips", "list_bills", "while_i_was_away", "find_note", "app_help", "open_matters"}
+    {"get_trips", "list_bills", "while_i_was_away", "find_note", "app_help", "open_matters", "read_space"}
 )
 # the tool families whose every tool reaches outside (`ToolFamilies` fields): Learn's papers, the handoffs and
-# the merchants' carts, the public feeds
-OUTBOUND_FAMILIES = frozenset({"learn", "handoffs", "world", "public"})
+# the merchants' carts, the public feeds, Ticketmaster's events
+OUTBOUND_FAMILIES = frozenset({"learn", "handoffs", "world", "public", "events"})
 
 
 def outbound_tools() -> frozenset[str]:

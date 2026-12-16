@@ -213,7 +213,8 @@ def test_discovery_says_2_10_and_lists_the_features_only_while_served(
     runtime = client.app.state.runtime
     runtime.enabled = frozenset()  # the suite runs with PISA_EXPERIMENTAL=all: switch it off
     doc = client.get("/v1/server").json()
-    assert doc["contract"]["versions"][-4:] == ["2.9", "2.10", "2.11", "2.12"] and versions.CONTRACT == "2.12"
+    assert doc["contract"]["versions"][-5:] == ["2.9", "2.10", "2.11", "2.12", "2.13"]
+    assert versions.CONTRACT == "2.13"
     assert "perception" not in ids() and "perception.cards" not in ids()  # a 2.8 app's discovery, unchanged
     runtime.enabled = frozenset({"perception"})
     assert "perception" in ids() and "perception.cards" not in ids()  # shadow (D18): the routes, no cards

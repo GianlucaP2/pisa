@@ -1,0 +1,23 @@
+{
+  "space_id": "00000000-0000-4000-8000-000000052302",
+  "title": "Sito nuovo",
+  "revision": 9,
+  "ai_label": "Composto da pisa (IA)",
+  "created_at": "2026-12-01T10:00:00+01:00",
+  "updated_at": "2026-12-10T18:30:00+01:00",
+  "blocks": [
+    {"block_id": "b11", "type": "timeline", "items": [
+      {"item_id": "t1", "at": "2026-12-14", "end": "2026-12-18", "label": "Testi", "lane": "Contenuti"},
+      {"item_id": "t2", "at": "2026-12-16", "end": "2026-12-22", "label": "Grafica", "lane": "Design"},
+      {"item_id": "t3", "at": "2027-01-07", "label": "Online", "lane": "Rilascio", "depends_on": ["t1", "t2"]}
+    ]},
+    {"block_id": "b12", "type": "checklist", "title": "Da fare", "items": [
+      {"item_id": "c1", "text": "Bozza della home", "done": false, "owner": "Anna", "due": "2026-12-16"},
+      {"item_id": "c2", "text": "Foto del negozio", "done": true, "owner": "io"}
+    ]},
+    {"block_id": "b13", "type": "schedule", "title": "Riunioni", "items": [
+      {"item_id": "m1", "start": "2026-12-15T10:00:00+01:00", "end": "2026-12-15T10:30:00+01:00",
+       "title": "Allineamento", "label_by_owner": false, "event_id": "primary/evt-0001"}
+    ]}
+  ]
+}

@@ -765,7 +765,35 @@ def present_content(present: dict[str, Any], surface_id: str) -> dict[str, Any] 
         basis=basis,
         expires_at=present.get("expires_at"),
     )
+    if obj["kind"] == "places":  # contract 2.13: the card's pick, and the findings surface it opens
+        pisa |= places_links(data)
     return {"a2ui_operations": [op], "pisa": pisa}
+
+
+def space_present(body: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """A space's `present` (as JSON) in contract 2 (`/v2/live`, a talk's channel): its surface id
+    (`space:<id>`, what the app's ack names) and the `pisa.space.changed` value that brings it in front
+    (`focus`, `purpose`, the run it answers)."""
+    ref = body["object"]["ref"]
+    space_id = str(ref["space_id"]).lower()
+    value: dict[str, Any] = {"spaceId": space_id, "revision": ref["revision"], "focus": body["focus"]}
+    if body.get("purpose"):
+        value["purpose"] = cut(body["purpose"], 120)
+    if body.get("reply_to"):
+        value["replyTo"] = body["reply_to"]
+    return f"space:{space_id}", value
+
+
+def places_links(data: dict[str, Any]) -> dict[str, Any]:
+    """A places card's `pick` (the place pisa recommends, by its id) and `findings` (the surface of the
+    findings it opens), for the surface's `pisa` block; empty when the card has neither (a client below 2.13
+    never gets them: the card is made without)."""
+    out: dict[str, Any] = {}
+    if (pick := next((p for p in data.get("places") or [] if p.get("pick")), None)) is not None:
+        out["pick"] = str(pick["place_id"]).lower()
+    if isinstance(findings := data.get("findings"), dict) and findings.get("object_id"):
+        out["findings"] = {"surfaceId": surface_id_for(str(findings["object_id"]))}
+    return out
 
 
 def mcp_app_from_drawing(

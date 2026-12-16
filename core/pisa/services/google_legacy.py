@@ -135,7 +135,7 @@ async def _conversation(conn: AsyncConnection, conversation_id: Any, before: dat
     ).fetchall()
     names: dict[str, str] = {}
     for _, _, _, model in messages:
-        for pid, name in _names(model):
+        for pid, name in result_names(model):
             names.setdefault(pid, name)
     for _, data in findings:
         for item in [*(data.get("shown") or []), *(data.get("seen") or [])] if isinstance(data, dict) else []:
@@ -189,7 +189,7 @@ def _calls(model: Any) -> dict[str, str]:
     }
 
 
-def _names(model: Any) -> list[tuple[str, str]]:
+def result_names(model: Any) -> list[tuple[str, str]]:
     """(place id, name) wherever a 0.1.17 tool result wrote a place's name beside its id."""
     found: list[tuple[str, str]] = []
     calls = _calls(model)

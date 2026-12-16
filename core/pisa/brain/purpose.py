@@ -19,7 +19,7 @@ from pisa.domain.actions import grounded_change
 from pisa.domain.tools import named
 
 # on every action tool, so short ("così arrivi in tempo": the user's gain, not Pisa's act)
-PURPOSE_DOC = "purpose: what the user gets from it, one short line in their language (not what pisa does)."
+PURPOSE_DOC = "purpose: one line in their language: what the user gets (not what pisa does)."
 
 type Tool = Callable[..., Awaitable[str]]
 

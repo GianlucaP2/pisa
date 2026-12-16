@@ -305,8 +305,8 @@ def add_follow_tools(
     ) -> str:
         """A reminder at a time ("ricordami tra 2 minuti di…", "ricordami domani alle 9 di…") and pisa's
         own follow-up ("te lo ricordo dopo", "quando passi da via Roma ti ricordo il pacco"). A time reminder
-        fires at that exact minute as a notification on their phone (scheduled on the phone itself, or a push
-        when the app is closed); the others when the condition holds. Say "te lo ricordo alle …" only after
+        fires at that exact minute as a notification on their phone, even with the app closed; the others
+        when the condition holds. Say "te lo ricordo alle …" only after
         its result says "Reminder set", with the time it gives, and never when the result says it can't reach
         their phone: then say they'll see it when they open the app. A thing to do on their list is add_task;
         at a place they name, remember_at_place.
@@ -636,7 +636,7 @@ def add_follow_tools(
             chosen = mode or await data.default_mode()
         except PisaError as err:
             return _failed("No directions", err)
-        google = await places.google_link(place_id, lang()) if place_id else None
+        google = await places.directions_link(place_id, lang(), chosen) if place_id else None
         if google is not None:  # Google terms 3.2.3(e): its content never goes on a non-Google map
             label, link = google
             client = contract()

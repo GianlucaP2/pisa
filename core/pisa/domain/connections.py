@@ -250,7 +250,7 @@ def check_ack(provider: str, cap_cents: int, hard_monthly_cents: int) -> None:
         )
 
 
-# TODO(A1 wording): the draft of what a paid provider waiting for the user's OK says. It names the provider and
+# What a paid provider waiting for the user's OK says. It names the provider and
 # the monthly cap the user set for maps and web research (Settings → Places: `places.monthly_cap_eur`; the
 # operator has no setting for it, only the server's hard monthly limit). Pisa's own words, English.
 ACK_WAITS_ONE = "{names} costs money and waits for your OK in Settings → Connections"

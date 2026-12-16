@@ -497,7 +497,9 @@ def test_the_first_request_is_byte_identical_with_the_ceo_s_tables_empty_or_full
         )
         db.execute("TRUNCATE messages, conversations, pisa_decisions, notifications, devices CASCADE")
     assert seen[0] == seen[1]  # +0 chars and +0 tools with this feature's rows
-    assert len(json.loads(seen[0][3])) == 37
+    # 0.1.20: find_events (the space tools only to an app that shows spaces, 2.13); the place and page tools
+    # (place_details, show_place, compare_places, open_at, read_page) load once a search returned results
+    assert len(json.loads(seen[0][3])) == 32
 
 
 # --- the night: il consiglio's decision settled by the idea's fate -------------------------------------------

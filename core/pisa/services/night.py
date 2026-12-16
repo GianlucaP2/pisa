@@ -27,6 +27,7 @@ stop said mid-night ends it before the next step and before any search. Logs car
 """
 
 import asyncio
+import dataclasses
 import json
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -65,26 +66,21 @@ class Engine(Protocol):
     def steps(self) -> Mapping[str, Step]: ...
 
 
-def tool_definitions(*, defer: bool = True) -> list[Any]:
-    """The tools Pisa's conversation model is offered on a turn's first request, as the provider sees it, from
-    Pisa's own agent (built with stand-in services: the definitions only; nothing runs). `defer` False: every
-    tool, the deferred ones included (what search_tools finds them in)."""
+def _stand_in_agent(
+    capture: Any, *, defer: bool, families: Mapping[str, bool] | None = None,
+    withheld: frozenset[str] = frozenset(),
+) -> Any:  # fmt: skip
+    """Pisa's own conversation agent built with stand-in services (the definitions only; nothing runs): the
+    night's groups, or `families` (which `ToolFamilies` fields this server has), less `withheld`."""
     from datetime import UTC
     from unittest.mock import MagicMock
 
-    from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
-    from pydantic_ai.models.function import AgentInfo, FunctionModel
+    from pydantic_ai.models.function import FunctionModel
 
-    from pisa.brain.conversation import TurnContext, build_agent
+    from pisa.brain.conversation import ToolFamilies, TurnContext, build_agent
     from pisa.brain.research_turn import ResearchTurn
     from pisa.domain.owner import Owner
     from pisa.services.settings import read
-
-    seen: list[Any] = []
-
-    def capture(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        seen.extend(info.function_tools)
-        return ModelResponse(parts=[TextPart(content="ok")])
 
     stand_in = MagicMock(timezone="Europe/Rome")
 
@@ -107,10 +103,46 @@ def tool_definitions(*, defer: bool = True) -> list[Any]:
         defer=defer,
         sources=stand_in,  # the connectors' readers (offered while a connector feeding them is on)
         loops=stand_in,  # intentions and the waiting-for list (found by search_tools)
+        withheld=withheld,
     )
-    agent = build_agent(FunctionModel(capture), context)
+    if families is not None:  # this server's families, each a stand-in of its shape (a pair for a pair)
+        pairs = {f.name for f in dataclasses.fields(ToolFamilies) if "tuple" in str(f.type)}
+        present = {
+            f.name: ((stand_in, stand_in) if f.name in pairs else stand_in) if families.get(f.name) else None
+            for f in dataclasses.fields(ToolFamilies)
+        }
+        context = dataclasses.replace(context, **present)
+    return build_agent(FunctionModel(capture), context)
+
+
+def tool_definitions(*, defer: bool = True) -> list[Any]:
+    """The tools Pisa's conversation model is offered on a turn's first request, as the provider sees it, from
+    Pisa's own agent (built with stand-in services: the definitions only; nothing runs). `defer` False: every
+    tool, the deferred ones included (what search_tools finds them in)."""
+    from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+    from pydantic_ai.models.function import AgentInfo
+
+    seen: list[Any] = []
+
+    def capture(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.extend(info.function_tools)
+        return ModelResponse(parts=[TextPart(content="ok")])
+
+    agent = _stand_in_agent(capture, defer=defer)
     asyncio.run(agent.run("x"))  # a loop of its own: callers in a loop use a thread
     return seen
+
+
+def tool_names(families: Mapping[str, bool], withheld: frozenset[str]) -> set[str]:
+    """Every tool a turn of a server with these `families` (`ToolFamilies` fields it has) is offered, the
+    deferred ones included, less `withheld`: the agent's own tools, read without running it."""
+    from pydantic_ai.messages import ModelResponse
+    from pydantic_ai.toolsets import FunctionToolset
+
+    agent = _stand_in_agent(
+        lambda *_: ModelResponse(parts=[]), defer=False, families=families, withheld=withheld
+    )
+    return {n for t in agent.toolsets if isinstance(t, FunctionToolset) for n in t.tools}
 
 
 async def tonight_tools() -> set[str]:

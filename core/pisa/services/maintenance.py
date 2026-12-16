@@ -26,6 +26,7 @@ from pisa.infra.fx import refresh_usd_to_eur
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
 from pisa.services import (
+    apple_legacy,
     change_backfill,
     erase,
     google_legacy,
@@ -298,3 +299,11 @@ async def scrub_google_legacy(settings: Settings) -> int:
     keeps it (`services/google_legacy.py`). Idempotent. How many conversations were rewritten."""
     async with await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True) as conn:
         return await google_legacy.scrub(conn)
+
+
+async def scrub_apple_legacy(settings: Settings) -> int:
+    """At the worker's start, after the Google one: the phone's and Apple's map results a server kept in its
+    conversations before 0051, as their places' ids (`services/apple_legacy.py`). Idempotent. How many
+    conversations were rewritten."""
+    async with await psycopg.AsyncConnection.connect(settings.database_url, autocommit=True) as conn:
+        return await apple_legacy.scrub(conn)

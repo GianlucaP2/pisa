@@ -662,6 +662,12 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "write its store (the perception schema) as the role this server runs as: a GRANT is missing, or "
         "`pisa migrate` has not run. Reading stays paused until it can. Run `pisa migrate` with the "
         "migration role (it grants the app role) and restart pisa.",
+        "apple_legacy_kept": "{n} older conversations still hold places found on the phone's or Apple's map, "
+        "which pisa no longer keeps. pisa clears them when its worker starts: restart pisa. If this stays, "
+        "report the code apple_legacy_kept.",
+        "apple_legacy_unclassified": "{n} older conversations hold place details whose map pisa can't tell "
+        "(the phone's, Apple's, or none): pisa leaves them as they are. If you used the phone's or Apple's "
+        "map before, report the code apple_legacy_unclassified.",
     },
     "it": {
         "ok": "Niente da sistemare.",
@@ -718,6 +724,12 @@ DOCTOR_TEXT: dict[str, dict[str, str]] = {
         "manca un GRANT, oppure `pisa migrate` non è stato eseguito. La lettura resta in pausa finché non "
         "funziona. Esegui `pisa migrate` con il ruolo di migrazione (dà l'accesso al ruolo dell'app) e "
         "riavvia pisa.",
+        "apple_legacy_kept": "{n} conversazioni meno recenti contengono ancora luoghi trovati sulla mappa "
+        "del telefono o di Apple, che pisa non conserva più. pisa li toglie all'avvio del suo worker: "
+        "riavvia pisa. Se resta, segnala il codice apple_legacy_kept.",
+        "apple_legacy_unclassified": "{n} conversazioni meno recenti contengono dettagli di luoghi di cui "
+        "pisa non sa dire la mappa (quella del telefono, di Apple o nessuna): pisa li lascia come sono. Se "
+        "prima usavi la mappa del telefono o di Apple, segnala il codice apple_legacy_unclassified.",
     },
 }
 

@@ -583,7 +583,8 @@
               "calendar_move",
               "calendar_cancel",
               "email_send",
-              "setting_change"
+              "setting_change",
+              "calendar_create_batch"
             ],
             "title": "Kind",
             "type": "string"
@@ -765,6 +766,21 @@
             "description": "Contract 2.8 (feature `approvals.one_yes`): how the approved action ended: done; failed (`failure_code` says why); handed_over (the user finishes it in the provider's own app: `result` says how, e.g. open the draft in Gmail). Null while it waits or runs, and when it was rejected or expired",
             "title": "End State"
           },
+          "events": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BatchEvent"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "calendar_create_batch only (a space's new events on one card, one yes for them all): each event of `payload.drafts`, in order, with its outcome once the card ran; null for every other kind",
+            "title": "Events"
+          },
           "expires_at": {
             "description": "10 minutes after creation",
             "format": "date-time",
@@ -819,7 +835,8 @@
               "calendar_move",
               "calendar_cancel",
               "email_send",
-              "setting_change"
+              "setting_change",
+              "calendar_create_batch"
             ],
             "title": "Kind",
             "type": "string"
@@ -1463,6 +1480,71 @@
           "cap_eur"
         ],
         "title": "BackfillPreview",
+        "type": "object"
+      },
+      "BatchEvent": {
+        "description": "One event of a `calendar_create_batch` card.",
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Once created, undone or unclear: the event's own approval (`calendar_create`), which `POST /v1/approvals/{id}/undo` takes back alone (an unclear one: `failed`, `outcome_unknown`, read back by its Retry); null otherwise",
+            "title": "Approval Id"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The calendar event's id once created; null otherwise",
+            "title": "Event Id"
+          },
+          "item_id": {
+            "description": "The space's schedule item it is made from",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "created",
+                  "failed",
+                  "unclear",
+                  "undone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "After the yes: created; undone (taken back by its own Undo); unclear (Google gave no clear answer: it may have been made, check the calendar; read back by its id, never made twice); or failed (the others stand); null before it ran",
+            "title": "Status"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "title",
+          "status",
+          "event_id",
+          "approval_id"
+        ],
+        "title": "BatchEvent",
         "type": "object"
       },
       "Bill": {
@@ -3774,6 +3856,55 @@
         "title": "ConsentStart",
         "type": "object"
       },
+      "ConsolidationChange": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "taste_kept",
+              "exclusion_kept",
+              "memory_merged",
+              "recipe_drafted",
+              "recipe_kept",
+              "recipe_removed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "night": {
+            "description": "the night it was made (YYYY-MM-DD)",
+            "title": "Night",
+            "type": "string"
+          },
+          "ref": {
+            "description": "the claim's id or the recipe's name",
+            "title": "Ref",
+            "type": "string"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "night",
+          "kind",
+          "ref",
+          "at",
+          "undone"
+        ],
+        "title": "ConsolidationChange",
+        "type": "object"
+      },
       "ConversationList": {
         "properties": {
           "items": {
@@ -4666,7 +4797,7 @@
         "additionalProperties": false,
         "properties": {
           "versions": {
-            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config (the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals. 2.12: the past-days read of perception and its preview, the open matters, a Google place's directions as a Google Maps link; the phone-maps frames and feature removed",
+            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config (the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals. 2.12: the past-days read of perception and its preview, the open matters, a Google place's directions as a Google Maps link; the phone-maps frames and feature removed. 2.13: a places card's pick and its link to the findings, one surface for an answer that shows both; spaces (their routes, the space surface and its changes, a tap in a space asking pisa); several calendar events on one card",
             "items": {
               "type": "string"
             },
@@ -5574,7 +5705,8 @@
               "health",
               "voice",
               "learn",
-              "perception"
+              "perception",
+              "spaces"
             ],
             "title": "Family",
             "type": "string"
@@ -5655,7 +5787,8 @@
               "health",
               "voice",
               "learn",
-              "perception"
+              "perception",
+              "spaces"
             ],
             "title": "Family",
             "type": "string"
@@ -5757,7 +5890,8 @@
               "health",
               "voice",
               "learn",
-              "perception"
+              "perception",
+              "spaces"
             ],
             "title": "Family",
             "type": "string"
@@ -5866,7 +6000,10 @@
                   "perception_blob_root_missing",
                   "try_again",
                   "phone_key_taken",
-                  "not_implemented"
+                  "not_implemented",
+                  "space_conflict",
+                  "space_place_unknown",
+                  "change_superseded"
                 ],
                 "type": "string"
               }
@@ -5947,6 +6084,18 @@
             ],
             "description": "403 signature_kind_required (contract 2.8): the kind of key the signing policy asks for this action; the key that signed is weaker",
             "title": "Required"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "409 space_conflict: the space's current revision (change on it again)",
+            "title": "Revision"
           },
           "slots": {
             "anyOf": [
@@ -12336,6 +12485,32 @@
         "title": "PairingOfferRequest",
         "type": "object"
       },
+      "PdfBlock": {
+        "additionalProperties": true,
+        "description": "A block of the PDF manifest. `schedule` items {start, end?, title?, label?, link?}: a place is named\nonly by his own label (`label_by_owner`), never by a Places name or address; its `link` is a Google Maps\nURL built from the place id; an item with a place has no title. `places` {links[]}; `checklist`,\n`timeline` and today's text blocks as they are. No image, review or map.",
+        "properties": {
+          "type": {
+            "enum": [
+              "schedule",
+              "checklist",
+              "timeline",
+              "text",
+              "section",
+              "list",
+              "table",
+              "fact",
+              "places"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "PdfBlock",
+        "type": "object"
+      },
       "PendingChange": {
         "properties": {
           "change": {
@@ -17441,6 +17616,455 @@
         "title": "QuietSettings",
         "type": "object"
       },
+      "Recipe": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "failed": {
+            "description": "the codes its last judgement failed with (empty: none)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "gap": {
+            "description": "the gap it answers, in one line",
+            "title": "Gap",
+            "type": "string"
+          },
+          "id": {
+            "description": "the recipe's name (kebab-case): what `DELETE /v1/recipes/{id}` takes",
+            "title": "Id",
+            "type": "string"
+          },
+          "kept_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept At"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
+          "removed_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "owner",
+                  "check"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed By"
+          },
+          "status": {
+            "description": "draft: its checks have not all passed; kept: it guides a turn like any skill; removed: he removed it, or a check failed after keep (never learned again)",
+            "enum": [
+              "draft",
+              "kept",
+              "removed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "description": "its title, in his language",
+            "title": "Title",
+            "type": "string"
+          },
+          "told": {
+            "description": "the daily summary said it was learned",
+            "title": "Told",
+            "type": "boolean"
+          },
+          "tools": {
+            "description": "the tools it may call: only tools pisa already has",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "gap",
+          "tools",
+          "failed",
+          "created_at",
+          "told"
+        ],
+        "title": "Recipe",
+        "type": "object"
+      },
+      "RecipeExported": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "failed": {
+            "description": "the codes its last judgement failed with (empty: none)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "gap": {
+            "description": "the gap it answers, in one line",
+            "title": "Gap",
+            "type": "string"
+          },
+          "id": {
+            "description": "the recipe's name (kebab-case): what `DELETE /v1/recipes/{id}` takes",
+            "title": "Id",
+            "type": "string"
+          },
+          "kept_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept At"
+          },
+          "removed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed At"
+          },
+          "removed_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "owner",
+                  "check"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed By"
+          },
+          "status": {
+            "description": "draft: its checks have not all passed; kept: it guides a turn like any skill; removed: he removed it, or a check failed after keep (never learned again)",
+            "enum": [
+              "draft",
+              "kept",
+              "removed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "description": "its whole SKILL.md, as stored",
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "description": "its title, in his language",
+            "title": "Title",
+            "type": "string"
+          },
+          "told": {
+            "description": "the daily summary said it was learned",
+            "title": "Told",
+            "type": "boolean"
+          },
+          "tools": {
+            "description": "the tools it may call: only tools pisa already has",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "gap",
+          "tools",
+          "failed",
+          "created_at",
+          "told",
+          "text"
+        ],
+        "title": "RecipeExported",
+        "type": "object"
+      },
+      "RecipeGap": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "filled": {
+            "description": "a kept recipe answers it",
+            "title": "Filled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "the request's kind: the tool it was done with (a code)",
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "description": "no_skill: pisa had no skill for it; the others: what a recipe for it would need and pisa can't add itself (a tool, a source, a key, an egress): it stays a gap",
+            "enum": [
+              "no_skill",
+              "needs_tool",
+              "needs_source",
+              "needs_key",
+              "needs_egress"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the recipe drafted for it, or that failed",
+            "title": "Recipe"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "reason",
+          "at",
+          "filled"
+        ],
+        "title": "RecipeGap",
+        "type": "object"
+      },
+      "RecipeRun": {
+        "description": "A run of a recipe's steps through the normal turn path, as recorded: ids and codes only.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/RunCall"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/RunCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "dry": {
+            "title": "Dry",
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RunEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "judged_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judged At"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "recipe": {
+            "title": "Recipe",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recipe",
+          "dry",
+          "at",
+          "calls",
+          "events",
+          "checks"
+        ],
+        "title": "RecipeRun",
+        "type": "object"
+      },
+      "Recipes": {
+        "properties": {
+          "changes": {
+            "description": "the night's consolidation, newest first",
+            "items": {
+              "$ref": "#/components/schemas/ConsolidationChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "gaps": {
+            "description": "newest first",
+            "items": {
+              "$ref": "#/components/schemas/RecipeGap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "recipes": {
+            "description": "newest first, every status",
+            "items": {
+              "$ref": "#/components/schemas/Recipe"
+            },
+            "title": "Recipes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recipes",
+          "gaps",
+          "changes"
+        ],
+        "title": "Recipes",
+        "type": "object"
+      },
+      "RecipesExport": {
+        "description": "His recipes as data he can keep (contract 2.13): `GET /v1/data/export?family=recipes`, as `pisa data\nexport recipes` gives them. Each recipe with its whole text, its runs (codes only), the gaps and the\nnight's changes. A row that can't be read is left out and counted in `skipped`.",
+        "properties": {
+          "changes": {
+            "description": "the night's consolidation, newest first",
+            "items": {
+              "$ref": "#/components/schemas/ConsolidationChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "family": {
+            "const": "recipes",
+            "title": "Family",
+            "type": "string"
+          },
+          "gaps": {
+            "description": "newest first",
+            "items": {
+              "$ref": "#/components/schemas/RecipeGap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "recipes": {
+            "description": "newest first, every status",
+            "items": {
+              "$ref": "#/components/schemas/RecipeExported"
+            },
+            "title": "Recipes",
+            "type": "array"
+          },
+          "runs": {
+            "description": "the recipes' runs, newest first: ids and codes only",
+            "items": {
+              "$ref": "#/components/schemas/RecipeRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "skipped": {
+            "description": "recipe rows left out because they could not be read",
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "family",
+          "generated_at",
+          "recipes",
+          "skipped",
+          "runs",
+          "gaps",
+          "changes"
+        ],
+        "title": "RecipesExport",
+        "type": "object"
+      },
       "Refund": {
         "properties": {
           "amount": {
@@ -18523,6 +19147,159 @@
         "title": "RunAgentInput",
         "type": "object"
       },
+      "RunCall": {
+        "properties": {
+          "args": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RunValue"
+            },
+            "description": "by argument name",
+            "title": "Args",
+            "type": "object"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the id its result named (a change's, an approval's)",
+            "title": "Ref"
+          },
+          "result": {
+            "enum": [
+              "done",
+              "needs_yes",
+              "error",
+              "read"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "tool",
+          "result",
+          "args"
+        ],
+        "title": "RunCall",
+        "type": "object"
+      },
+      "RunCheck": {
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "codes": {
+            "description": "the codes it failed with (empty: it held)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "check",
+          "codes"
+        ],
+        "title": "RunCheck",
+        "type": "object"
+      },
+      "RunEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "call": {
+            "description": "the index of the call it points back to",
+            "title": "Call",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "call",
+          "kind",
+          "at"
+        ],
+        "title": "RunEvent",
+        "type": "object"
+      },
+      "RunValue": {
+        "description": "What a run keeps of one argument's value: codes only, never the value.",
+        "properties": {
+          "connectors": {
+            "description": "the connectors of pisa's own registry it names",
+            "items": {
+              "type": "string"
+            },
+            "title": "Connectors",
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "url",
+                "host",
+                "ip",
+                "email",
+                "key",
+                "none"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "sha": {
+            "description": "a keyed digest prefix (HMAC under this install's key), never the value",
+            "title": "Sha",
+            "type": "string"
+          },
+          "size": {
+            "enum": [
+              "empty",
+              "short",
+              "medium",
+              "long"
+            ],
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kinds",
+          "size",
+          "sha",
+          "connectors"
+        ],
+        "title": "RunValue",
+        "type": "object"
+      },
       "ServerCreate": {
         "additionalProperties": false,
         "description": "An OpenAI-compatible server. Its key, when it needs one, is set afterwards with PUT .../key.",
@@ -18645,7 +19422,8 @@
                 "2.9",
                 "2.10",
                 "2.11",
-                "2.12"
+                "2.12",
+                "2.13"
               ]
             },
             "features": [
@@ -19944,6 +20722,596 @@
           "id"
         ],
         "title": "SourceOut",
+        "type": "object"
+      },
+      "Space": {
+        "properties": {
+          "ai_label": {
+            "title": "Ai Label",
+            "type": "string"
+          },
+          "blocks": {
+            "description": "in the space's order",
+            "items": {
+              "$ref": "#/components/schemas/SpaceBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "space_id": {
+            "title": "Space Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "space_id",
+          "title",
+          "revision",
+          "ai_label",
+          "created_at",
+          "updated_at",
+          "blocks"
+        ],
+        "title": "Space",
+        "type": "object"
+      },
+      "SpaceBlock": {
+        "additionalProperties": true,
+        "description": "One block: its stable id, its type, its optional group, and its type's own fields. Today's sheet blocks\nkeep their fields (text, image, link, list, fact, section, table, stat, chips, divider, diagram, chart);\nthe others:\n`checklist` {title?, items[{item_id, text, done, owner?, due?}]};\n`timeline` {items[{item_id, at, end?, label, detail?, lane?, depends_on?[item_id]}]};\n`schedule` {title?, items[{item_id, start, end?, title, place_id?, label?, label_by_owner, event_id?,\nhours?}]}, `hours` (open, closed, unknown) filled by code on read for an item with a place;\n`events` {title?, items[{tm_event_id, event?}]}, `event` Ticketmaster's content, fetched on read;\n`map` {pins[{place_id, n}], event_pins[{tm_event_id}], legs[{from, to, mode, minutes?, distance_m?,\npolyline?}], here}, a leg's minutes, metres and line filled by code on read (Google's Routes);\n`places` {place_ids[], map_block_id?}; `progress` {of: block_id, bind[now | location | agenda:<date>]};\n`sources` {links[{url, title, attribution?}]}; `drawing` {drawing_id}. A place id is pisa's id of a Google\nplace (`GET /v1/places/{id}/details`).",
+        "properties": {
+          "block_id": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Block Id",
+            "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "type": {
+            "enum": [
+              "text",
+              "image",
+              "link",
+              "list",
+              "fact",
+              "section",
+              "table",
+              "stat",
+              "chips",
+              "divider",
+              "diagram",
+              "chart",
+              "timeline",
+              "checklist",
+              "schedule",
+              "events",
+              "map",
+              "places",
+              "progress",
+              "sources",
+              "drawing"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block_id",
+          "type"
+        ],
+        "title": "SpaceBlock",
+        "type": "object"
+      },
+      "SpaceChanged": {
+        "properties": {
+          "revision": {
+            "description": "the space's revision after the change",
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "space_id": {
+            "title": "Space Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "space_id",
+          "revision"
+        ],
+        "title": "SpaceChanged",
+        "type": "object"
+      },
+      "SpaceExported": {
+        "properties": {
+          "ai_label": {
+            "title": "Ai Label",
+            "type": "string"
+          },
+          "blocks": {
+            "description": "in the space's order",
+            "items": {
+              "$ref": "#/components/schemas/SpaceBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "history": {
+            "description": "every op, newest first, each with its inverse",
+            "items": {
+              "$ref": "#/components/schemas/SpaceExportedOp"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "space_id": {
+            "title": "Space Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "space_id",
+          "title",
+          "revision",
+          "ai_label",
+          "created_at",
+          "updated_at",
+          "blocks",
+          "history"
+        ],
+        "title": "SpaceExported",
+        "type": "object"
+      },
+      "SpaceExportedOp": {
+        "properties": {
+          "actor": {
+            "enum": [
+              "pisa",
+              "owner"
+            ],
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "inverse": {
+            "description": "the ops that undo it (a removed block's content)",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Inverse",
+            "type": "array"
+          },
+          "n": {
+            "description": "the op's place in its change",
+            "title": "N",
+            "type": "integer"
+          },
+          "op": {
+            "additionalProperties": true,
+            "title": "Op",
+            "type": "object"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pisa's turn (its ops are one undo group); null for the owner's",
+            "title": "Turn Id"
+          },
+          "undo": {
+            "description": "the op undid another",
+            "title": "Undo",
+            "type": "boolean"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revision",
+          "n",
+          "actor",
+          "turn_id",
+          "op",
+          "undone",
+          "undo",
+          "at",
+          "inverse"
+        ],
+        "title": "SpaceExportedOp",
+        "type": "object"
+      },
+      "SpaceHistory": {
+        "properties": {
+          "items": {
+            "description": "newest first, at most 200",
+            "items": {
+              "$ref": "#/components/schemas/SpaceHistoryEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SpaceHistory",
+        "type": "object"
+      },
+      "SpaceHistoryEntry": {
+        "properties": {
+          "actor": {
+            "enum": [
+              "pisa",
+              "owner"
+            ],
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "n": {
+            "description": "the op's place in its change",
+            "title": "N",
+            "type": "integer"
+          },
+          "op": {
+            "additionalProperties": true,
+            "title": "Op",
+            "type": "object"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "turn_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "pisa's turn (its ops are one undo group); null for the owner's",
+            "title": "Turn Id"
+          },
+          "undo": {
+            "description": "the op undid another",
+            "title": "Undo",
+            "type": "boolean"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revision",
+          "n",
+          "actor",
+          "turn_id",
+          "op",
+          "undone",
+          "undo",
+          "at"
+        ],
+        "title": "SpaceHistoryEntry",
+        "type": "object"
+      },
+      "SpaceOp": {
+        "additionalProperties": false,
+        "description": "One op: `add` {after?, block} (after a block id, `start`, or absent for the end; the block without\nblock_id: code gives it one), `update` {block_id, fields} (a field set to null goes; `group` moves it to a\ngroup), `move` {block_id, after}, `remove` {block_id}, `tick` {block_id, item_id, done} (a checklist's\nitem).",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "block": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "block_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Id"
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "op": {
+            "enum": [
+              "add",
+              "update",
+              "move",
+              "remove",
+              "tick"
+            ],
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "title": "SpaceOp",
+        "type": "object"
+      },
+      "SpaceOpsIn": {
+        "properties": {
+          "base_revision": {
+            "description": "the revision the ops were made on; another is 409",
+            "minimum": 0.0,
+            "title": "Base Revision",
+            "type": "integer"
+          },
+          "ops": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceOp"
+            },
+            "maxItems": 24,
+            "minItems": 1,
+            "title": "Ops",
+            "type": "array"
+          }
+        },
+        "required": [
+          "base_revision",
+          "ops"
+        ],
+        "title": "SpaceOpsIn",
+        "type": "object"
+      },
+      "SpacePdfManifest": {
+        "properties": {
+          "ai_label": {
+            "title": "Ai Label",
+            "type": "string"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/PdfBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "space_id": {
+            "title": "Space Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "space_id",
+          "title",
+          "revision",
+          "ai_label",
+          "blocks"
+        ],
+        "title": "SpacePdfManifest",
+        "type": "object"
+      },
+      "SpaceSummary": {
+        "properties": {
+          "ai_label": {
+            "description": "the label every space carries: made by pisa, an AI (AI Act Art. 50)",
+            "title": "Ai Label",
+            "type": "string"
+          },
+          "blocks": {
+            "description": "how many blocks it has",
+            "minimum": 0.0,
+            "title": "Blocks",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "space_id": {
+            "title": "Space Id",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "space_id",
+          "title",
+          "revision",
+          "ai_label",
+          "created_at",
+          "updated_at",
+          "blocks"
+        ],
+        "title": "SpaceSummary",
+        "type": "object"
+      },
+      "Spaces": {
+        "properties": {
+          "spaces": {
+            "description": "last changed first, at most 100",
+            "items": {
+              "$ref": "#/components/schemas/SpaceSummary"
+            },
+            "title": "Spaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "spaces"
+        ],
+        "title": "Spaces",
+        "type": "object"
+      },
+      "SpacesExport": {
+        "description": "His spaces as data he can keep: `GET /v1/data/export?family=spaces`. Each space as stored (code's fills\nleft out) with its history.",
+        "properties": {
+          "family": {
+            "const": "spaces",
+            "title": "Family",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "spaces": {
+            "items": {
+              "$ref": "#/components/schemas/SpaceExported"
+            },
+            "title": "Spaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "family",
+          "generated_at",
+          "spaces"
+        ],
+        "title": "SpacesExport",
         "type": "object"
       },
       "Span": {
@@ -23953,7 +25321,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.19.1"
+    "version": "0.1.20"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -26918,6 +28286,7 @@
     },
     "/v1/approvals": {
       "get": {
+        "description": "A kind newer than the client's contract (`X-Pisa-Contract`; a 2.13 card) is left out for it, and so is\neach event of a space's batch (its own approval under the card's yes).",
         "operationId": "list_approvals_v1_approvals_get",
         "parameters": [
           {
@@ -27037,7 +28406,7 @@
     },
     "/v1/approvals/{approval_id}": {
       "get": {
-        "description": "One approval, with `preview` (an email's whole text) for the app to show before the yes, and (contract\n2) `payload` and `recipients` exactly as hashed, so the phone recomputes the interrupt's digest from what\nit shows and offers Approve only when it matches.",
+        "description": "One approval, with `preview` (an email's whole text) for the app to show before the yes, and (contract\n2) `payload` and `recipients` exactly as hashed, so the phone recomputes the interrupt's digest from what\nit shows and offers Approve only when it matches. A kind newer than the client's contract\n(`X-Pisa-Contract`; a 2.13 card) is left out for it, as in the list: 404 not_found.",
         "operationId": "get_approval_v1_approvals__approval_id__get",
         "parameters": [
           {
@@ -27150,7 +28519,7 @@
     },
     "/v1/approvals/{approval_id}/resume": {
       "post": {
-        "description": "Contract 2: decide an approval outside the socket (a notification's action, the watch's reject), with\nthe same `ApprovalResume` payload the socket's resume carries (CONTRACT-2 §6.1). When nothing runs, the\nerror envelope: 404 not_found, 409 approval_decided or approval_changed, 410 approval_expired, 401\nbiometric_required; contract 2.8: 403 signature_kind_required (`required`: the kind the signing policy\nasks), for a signature by a weaker key and for an unsigned approve from a device that holds no key of that\nkind (a reject needs none), and 409 policy_changed (the policy changed after the challenge: sign a new\none). When the decision is taken, 200 with the resuming run collected (`events`: RUN_STARTED,\n`pisa.action_done` when it ran, RUN_FINISHED; RUN_ERROR `action_failed` when it ran and failed). 202\nwith `runId` when the action still runs after 8 s: its outcome is in the Approvals list.\n`X-Pisa-Origin: notification` names a notification action; `watch` the watch (it only rejects).",
+        "description": "Contract 2: decide an approval outside the socket (a notification's action, the watch's reject), with\nthe same `ApprovalResume` payload the socket's resume carries (CONTRACT-2 §6.1). When nothing runs, the\nerror envelope: 404 not_found, 409 approval_decided or approval_changed, 410 approval_expired, 401\nbiometric_required; contract 2.8: 403 signature_kind_required (`required`: the kind the signing policy\nasks), for a signature by a weaker key and for an unsigned approve from a device that holds no key of that\nkind (a reject needs none), and 409 policy_changed (the policy changed after the challenge: sign a new\none). When the decision is taken, 200 with the resuming run collected (`events`: RUN_STARTED,\n`pisa.action_done` when it ran, RUN_FINISHED; RUN_ERROR `action_failed` when it ran and failed). 202\nwith `runId` when the action still runs after 8 s: its outcome is in the Approvals list.\n`X-Pisa-Origin: notification` names a notification action; `watch` the watch (it only rejects). An\napprove of a kind newer than the client's contract (`X-Pisa-Contract`; a 2.13 card) is 404 not_found,\nas its list and its read leave it out.",
         "operationId": "resume_v1_approvals__approval_id__resume_post",
         "parameters": [
           {
@@ -31905,7 +33274,7 @@
     },
     "/v1/conversations/{conversation_id}/turns": {
       "get": {
-        "description": "A conversation's turns as the server kept them: role, text, time, `spoken` (said in a talk) and\n`shown`, the objects the turn put on the screen as they were sent (kind, object_id, revision, and `ref` or\n`data`), so\nthe app can draw them again. The page is the newest `limit` turns before `before`, oldest first. 404\n`not_found` for a conversation this device doesn't have (another device's included).",
+        "description": "A conversation's turns as the server kept them: role, text, time, `spoken` (said in a talk) and\n`shown`, the objects the turn put on the screen as they were sent (kind, object_id, revision, and `ref` or\n`data`), so\nthe app can draw them again; a places card's `pick` and `findings` only to a client that says contract\n2.13 or later (`X-Pisa-Contract`). The page is the newest `limit` turns before `before`, oldest first. 404\n`not_found` for a conversation this device doesn't have (another device's included).",
         "operationId": "turns_v1_conversations__conversation_id__turns_get",
         "parameters": [
           {
@@ -32531,7 +33900,8 @@
                 "health",
                 "voice",
                 "learn",
-                "perception"
+                "perception",
+                "spaces"
               ],
               "title": "Family",
               "type": "string"
@@ -32764,17 +34134,21 @@
     },
     "/v1/data/export": {
       "get": {
-        "description": "Contract 2.10: what the second reading worked out, as data they can keep (`PerceptionExport`): matters\nwith their steps and who plays what, and the entities with their facets. Ids, kinds, states, dates and\nfacet values only: no mail text, attachment, snippet or quote. Only the current state, in a fixed order.\nAny paired device may read it; 404 `not_found` while the feature `perception` is off.",
+        "description": "His data as data he can keep (GDPR Art. 20), one family a call. Contract 2.10, `perception`\n(`PerceptionExport`): what the second reading worked out, matters with their steps and who plays what,\nand the entities with their facets; ids, kinds, states, dates and facet values only, no mail text,\nattachment, snippet or quote; 404 `not_found` while the feature `perception` is off. `spaces`\n(`SpacesExport`): his spaces as stored, each with its history. Contract 2.13, `recipes`\n(`RecipesExport`): the recipes pisa drafted over its own tools, each with its whole text, the gaps it\ncouldn't fill and the night's consolidation changes, as `pisa data export recipes`. Any paired device may\nread it.",
         "operationId": "export_v1_data_export_get",
         "parameters": [
           {
-            "description": "What to export: only `perception` (any other value is 400 `validation_failed`)",
+            "description": "What to export: `perception`, `spaces` or `recipes` (any other value is 400 `validation_failed`)",
             "in": "query",
             "name": "family",
             "required": true,
             "schema": {
-              "const": "perception",
-              "description": "What to export: only `perception` (any other value is 400 `validation_failed`)",
+              "description": "What to export: `perception`, `spaces` or `recipes` (any other value is 400 `validation_failed`)",
+              "enum": [
+                "perception",
+                "spaces",
+                "recipes"
+              ],
               "title": "Family",
               "type": "string"
             }
@@ -32785,7 +34159,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PerceptionExport"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PerceptionExport"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SpacesExport"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RecipesExport"
+                    }
+                  ],
+                  "title": "Response Export V1 Data Export Get"
                 }
               }
             },
@@ -32884,7 +34269,7 @@
         },
         "summary": "Export",
         "tags": [
-          "perception"
+          "erase"
         ]
       }
     },
@@ -50807,6 +52192,321 @@
         ]
       }
     },
+    "/v1/recipes": {
+      "get": {
+        "description": "His recipes (every status, newest first), the gaps pisa can't fill and the night's changes.",
+        "operationId": "list_recipes_v1_recipes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Recipes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "List Recipes",
+        "tags": [
+          "recipes"
+        ]
+      }
+    },
+    "/v1/recipes/changes/{change_id}/undo": {
+      "post": {
+        "description": "His one tap on a change of the night's consolidation: put back as it was (a taste or exclusion to its\nearlier state, a merged one active again, a drafted or kept recipe removed). 404 `not_found` for no such\nchange; 409 `approval_decided` for one already undone; 409 `change_superseded` for a claim he deleted,\nedited or retired since the night (nothing changes).",
+        "operationId": "undo_change_v1_recipes_changes__change_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Undo Change",
+        "tags": [
+          "recipes"
+        ]
+      }
+    },
+    "/v1/recipes/{recipe_id}": {
+      "delete": {
+        "description": "His one tap: the recipe is removed (kept as removed, so it isn't learned again) and guides no turn from\nthe next one on. 404 `not_found` for no such recipe.",
+        "operationId": "remove_recipe_v1_recipes__recipe_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recipe_id",
+            "required": true,
+            "schema": {
+              "title": "Recipe Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Remove Recipe",
+        "tags": [
+          "recipes"
+        ]
+      }
+    },
     "/v1/residency": {
       "get": {
         "description": "The year's days by country and each rule's count. \"È un conteggio, non una consulenza\".",
@@ -53214,6 +54914,787 @@
         "summary": "Enable Skill",
         "tags": [
           "autopilot"
+        ]
+      }
+    },
+    "/v1/spaces": {
+      "get": {
+        "description": "His spaces, last changed first: title, revision, when, how many blocks.",
+        "operationId": "list_spaces_v1_spaces_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Spaces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "List Spaces",
+        "tags": [
+          "spaces"
+        ]
+      }
+    },
+    "/v1/spaces/{space_id}": {
+      "delete": {
+        "description": "Delete a space with its blocks and its history.",
+        "operationId": "delete_space_v1_spaces__space_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "title": "Space Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Delete Space",
+        "tags": [
+          "spaces"
+        ]
+      },
+      "get": {
+        "description": "A space: its blocks in order. A leg's minutes, metres and line, a schedule item's hours and the events'\ncontent are filled now by code (Google's Routes and hours, Ticketmaster), never stored. 404\n`not_found`.",
+        "operationId": "get_space_v1_spaces__space_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "title": "Space Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Space"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Get Space",
+        "tags": [
+          "spaces"
+        ]
+      }
+    },
+    "/v1/spaces/{space_id}/history": {
+      "get": {
+        "description": "The space's ops, newest first: who (pisa in a turn, or he), the op, and whether it was undone.",
+        "operationId": "space_history_v1_spaces__space_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "title": "Space Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Space History",
+        "tags": [
+          "spaces"
+        ]
+      }
+    },
+    "/v1/spaces/{space_id}/ops": {
+      "post": {
+        "description": "His change, as ops on `base_revision` (all or none, one new revision, one undo group). 409\n`space_conflict` (with `revision`, the current one) when the space changed since; 400\n`validation_failed` for an op or a block outside the contract, `space_place_unknown` for a place that is\nnot a Google place pisa holds; 404 `not_found`.",
+        "operationId": "change_space_v1_spaces__space_id__ops_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "title": "Space Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpaceOpsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Change Space",
+        "tags": [
+          "spaces"
+        ]
+      }
+    },
+    "/v1/spaces/{space_id}/pdf": {
+      "get": {
+        "description": "What the app typesets into the space's PDF, on the phone (no server copy): times, his own words, and\none Google Maps link a place built from its id. No Places name or address (a place is named only by a\nlabel he typed or confirmed), no image, review or map.",
+        "operationId": "space_pdf_v1_spaces__space_id__pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "title": "Space Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpacePdfManifest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Space Pdf",
+        "tags": [
+          "spaces"
+        ]
+      }
+    },
+    "/v1/spaces/{space_id}/undo": {
+      "post": {
+        "description": "Undo the latest change not undone yet: a turn of pisa's whole, or one change of his. 409\n`undo_expired` when there is none (or a later change makes it impossible).",
+        "operationId": "undo_space_v1_spaces__space_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "space_id",
+            "required": true,
+            "schema": {
+              "title": "Space Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Undo Space",
+        "tags": [
+          "spaces"
         ]
       }
     },

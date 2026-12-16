@@ -291,7 +291,7 @@ class Web:
 def _tools(web: Web) -> tuple[dict[str, Callable[..., Any]], ResearchTurn, list[dict[str, Any]]]:
     shown: list[dict[str, Any]] = []
 
-    async def show(data: dict[str, Any], focus: str, purpose: str) -> str:
+    async def show(data: dict[str, Any], focus: str, purpose: str, object_id: str | None = None, /) -> str:
         SheetData.model_validate(data)
         shown.append(data)
         return "shown"

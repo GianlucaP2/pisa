@@ -65,16 +65,17 @@ def hello(
     audio_formats: list[str] | None = None,
     turn_hints: bool = False,
     extensions: dict[str, int] | None = None,
+    contract: str = "2.0",
     **device: Any,
 ) -> dict[str, Any]:
     """A contract 2 hello: Ring 1 (every object kind, the catalog `core:1`) unless `ring1` is False, Ring 2
     drawings with `drawings`, the voice formats it plays, partial transcripts with `turn_hints`, the `pisa.*`
-    extensions it handles (`EXTENSIONS` unless given); `device` adds to its device facts (tz, region,
-    hourCycle)."""
+    extensions it handles (`EXTENSIONS` unless given), the contract it speaks; `device` adds to its device
+    facts (tz, region, hourCycle)."""
     rings = [0] + ([1] if ring1 else []) + ([2] if drawings else [])
     body: dict[str, Any] = {
         "op": "hello",
-        "contract": {"versions": ["2.0"]},
+        "contract": {"versions": [contract]},
         "agui": {"protocolVersions": ["1.0"]},
         "rings": rings,
         "extensions": (EXTENSIONS if extensions is None else extensions)

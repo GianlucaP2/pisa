@@ -284,7 +284,8 @@ def test_a_no_turn_intake_profile_grounding_or_style_path_reads_the_curiosity_s_
     from pisa.services.curious import CuriousService
 
     assert not hasattr(CuriousService, "notify")
-    assert night_rules.STEPS[15:20] == ("c1_map", "c2_score", "c3_read", "c4_topic", "c5_shelf")
+    c = night_rules.STEPS.index("c1_map")
+    assert night_rules.STEPS[c : c + 5] == ("c1_map", "c2_score", "c3_read", "c4_topic", "c5_shelf")
     assert night_rules.STEPS.index("c1_map") > night_rules.STEPS.index("i10_choose")  # after the ideas
 
 

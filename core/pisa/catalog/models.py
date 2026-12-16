@@ -622,7 +622,12 @@ class Retention(Model):
 # -- skills/<name>/SKILL.md --------------------------------------------------------------------------------
 
 SkillName = Annotated[StrictStr, StringConstraints(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=64)]
-PisaStatus = Literal["reviewed", "draft"]
+# a reviewed skill, or one waiting for review (`draft`, never loaded); a recipe pisa drafted over its own
+# tools (`pisa.source: "recipe"`) is `draft`, then `kept` (its checks passed: loaded like a reviewed one), or
+# `removed` (the owner removed it, or a check failed after keep: never loaded, never learned again)
+PisaStatus = Literal["reviewed", "draft", "kept", "removed"]
+LOADED: tuple[str, ...] = ("reviewed",)  # what a catalog skill guides a turn with; recipes: his rows
+RECIPE_SOURCE = "recipe"
 
 
 class FrontMatter(Model):
@@ -651,6 +656,9 @@ class Skill(Model):
     source: StrictStr | None = None
     body: StrictStr
     references: dict[StrictStr, StrictStr] = {}
+    # a recipe's own `pisa.recipe.*` keys, without the prefix (`gap`, `hosts`, `from`, `kept_at`); none for
+    # any other skill. Left out of the digest when empty, so a reviewed skill's digest is as it was.
+    recipe: dict[StrictStr, StrictStr] = Field(default={}, exclude_if=lambda v: not v)
 
     @field_validator("body")
     @classmethod
@@ -690,7 +698,15 @@ class ToolDecl(Model):
     own_rail: StrictBool = False
     drafted: StrictBool = False
     approval: (
-        Literal["calendar_create", "calendar_move", "calendar_cancel", "email_send", "setting_change"] | None
+        Literal[
+            "calendar_create",
+            "calendar_move",
+            "calendar_cancel",
+            "email_send",
+            "setting_change",
+            "calendar_create_batch",
+        ]
+        | None
     ) = None
     undo_minutes: StrictInt | None = None
     grounding: (

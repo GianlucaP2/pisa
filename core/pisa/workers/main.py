@@ -267,6 +267,10 @@ def run_worker(settings: Settings) -> int:
         asyncio.run(maintenance.scrub_google_legacy(settings))
     except Exception as exc:  # retried at the next start: the worker starts without it
         _log.warning("google_legacy_scrub_failed", cause=exc.__class__.__name__)
+    try:  # Apple's terms: the phone's and Apple's map results kept before 0051 (`pisa doctor` says them)
+        asyncio.run(maintenance.scrub_apple_legacy(settings))
+    except Exception as exc:  # retried at the next start: the worker starts without it
+        _log.warning("apple_legacy_scrub_failed", cause=exc.__class__.__name__)
     with _hosts_lock:  # before the launch: a recovered workflow finds them
         for name, size in _POOL_SIZES.items():
             _hosts[name] = WorkerHost(settings, start=starter(size), name=name)

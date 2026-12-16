@@ -64,6 +64,7 @@ Read once at start (`core/pisa/settings.py`). Change one, then `docker compose u
 | `PISA_PHONE_NOTIFY_DETAILS` | `false` | What those notifications show on the lock screen. Off: the kind only ("Promemoria", "Attività", "Evento", "È ora di uscire"; in English "Reminder", "Task", "Event", "Time to leave") and no text. On: also the item's own words (what to remember, the task's or the event's title), never a stranger's (an invite's or an email's title). |
 | `PISA_GOOGLE_MAPS_SERVER_KEY` | empty | The Google Maps Platform key the server uses for places and routes. |
 | `PISA_GOOGLE_MAPS_IOS_KEY` | empty | The Google Maps key the iOS app receives from /v1/app/config to draw the map. |
+| `PISA_TICKETMASTER_KEY` | empty | Ticketmaster Discovery's consumer key, for events (the official source). Never logged. Empty: pisa finds no events. |
 | `PISA_OSM_ENABLED` | `true` | The OpenStreetMap fallback for places (search, places nearby, travel times with your OpenRouteService key): free, no key. Off (`0`): no OpenStreetMap service is ever called. See [Places and web search](places-and-web.md#openstreetmap). |
 | `PISA_OSM_GEOCODER` | `photon` | Which OpenStreetMap service answers place searches: `photon` (komoot's Photon) or `nominatim`. |
 | `PISA_OSM_PHOTON_URL` | `https://photon.komoot.io` | Photon's root: the public instance, or your own. |

@@ -748,7 +748,8 @@ def redraws(words: str) -> bool:
 # control characters, zero-width spaces and direction marks (joiners stay: emoji sequences, as on the phone)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
 ASK_WORDS = {"it-IT": "Sul disegno: {label}", "en-US": "On the drawing: {label}"}
-ASK_MARK = re.compile(r"^(?:Sul disegno|On the drawing): ")
+# a space's tap is said the same way, around the space's title (`domain.spaces.ASK_WORDS`)
+ASK_MARK = re.compile(r"^(?:Sul disegno|On the drawing|(?:Sullo spazio|On the space) «[^«»\n]{1,120}»): ")
 
 
 def graphemes(text: str) -> list[str]:

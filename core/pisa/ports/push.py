@@ -1,5 +1,6 @@
 """Port for sending a push notification to one device (implemented by the APNs connector)."""
 
+import uuid
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -104,6 +105,16 @@ class ApprovalStates(Protocol):
         """An approval decided or closed (`approval_id`, `state`, `by`): told to the contract 2 sockets that
         may hold its interrupt (the device's, or every one when the approval names none). How many were
         told."""
+        ...
+
+
+@runtime_checkable
+class AppContracts(Protocol):
+    """The API process's record of the contract each device's app negotiated on `/v2/live`."""
+
+    def contract_of(self, device_id: uuid.UUID) -> str | None:
+        """The contract this device's app last negotiated (kept past its socket); None when it hasn't
+        connected since the process started."""
         ...
 
 

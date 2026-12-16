@@ -39,6 +39,7 @@ class Situation:
     withheld: frozenset[str] = field(default_factory=frozenset)  # tools a connector or extension takes away
     executor: bool = False  # the executor is on (`run_plan` is registered; offered only in a clean turn)
     voice: bool = False  # a spoken turn (the talker's ask_brain): only the `voice` tier is loaded
+    places_shown: bool = False  # the conversation's earlier turns showed places (a kept frame's place id)
 
 
 def _row(*names: str) -> frozenset[str]:
@@ -205,7 +206,8 @@ def offered(situation: Situation, monkeypatch: Any) -> dict[str, str]:
 
 
 def agent_for(situation: Situation, monkeypatch: Any, model: Any) -> Any:
-    """The turn's agent, built on this situation with stand-in services; `model` is a function model's."""
+    """The turn's agent, built on this situation with stand-in services; `model` is a function model's (or a
+    model)."""
     from pisa.brain.conversation import ToolFamilies, TurnContext, build_agent, families
     from pisa.brain.drawing_tools import DrawingTurn
     from pisa.brain.executor import Executor
@@ -242,9 +244,9 @@ def agent_for(situation: Situation, monkeypatch: Any, model: Any) -> Any:
     )
     held = ProfileTurn(words=situation.words, lang="it-IT")
     held.notes = situation.notes
-    services = ToolFamilies(data=s, places=s, actions=s, profile=s, views=s, trips=s, people=s,
-        rituals=(s, s), autopilot=s, handoffs=s, money=s, public=(s, s), world=s, explore=s, sources=s,
-        loops=s, memoria=s, learn=s, night=s, memory=s, settings=s,
+    services = ToolFamilies(data=s, places=s, events=s, actions=s, calendar_batch=s, profile=s, views=s,
+        spaces=s, trips=s, people=s, rituals=(s, s), autopilot=s, handoffs=s, money=s, public=(s, s), world=s,
+        explore=s, sources=s, loops=s, memoria=s, learn=s, night=s, memory=s, settings=s,
         executor=Executor(worker_binary()) if situation.executor else None)  # fmt: skip
     presenter = Presenter(
         device=None, words=situation.words, lang="it-IT", today=NOW.date(),
@@ -253,6 +255,8 @@ def agent_for(situation: Situation, monkeypatch: Any, model: Any) -> Any:
     extra: dict[str, Any] = {}
     if situation.known and "rows" in {f.name for f in dataclasses.fields(TurnContext)}:
         extra["rows"] = situation.rows
+    if situation.places_shown:
+        extra["places_shown"] = True
     enabled = experimental.ALL
     held_families = {**families(services, enabled), **dict.fromkeys(situation.without)}
     context = TurnContext(
@@ -274,7 +278,9 @@ def agent_for(situation: Situation, monkeypatch: Any, model: Any) -> Any:
         screen=lambda: presenter,
         **extra,
     )
-    return build_agent(FunctionModel(model), context)
+    from pydantic_ai.models import Model
+
+    return build_agent(model if isinstance(model, Model) else FunctionModel(model), context)
 
 
 def record(monkeypatch: Any) -> dict[str, Any]:

@@ -233,7 +233,11 @@ class TalkChannel:
                 obj
             )  # no MCP Apps declared for this talk: its title and summary, as a note
         writer = self._writer()
-        if obj.get("kind") == "drawing":
+        if obj.get("kind") == "space":  # the app reads the space by REST, as on `/v2/live`
+            body = {"object": obj, "focus": focus, "purpose": m.get("purpose")}
+            surface_id, value = a2ui.space_present(body)
+            writer.custom("pisa.space.changed", value)
+        elif obj.get("kind") == "drawing":
             content = a2ui.mcp_app_from_drawing(obj["data"], focus)
             surface_id = content["resourceUri"]
             writer.mcp_app(surface_id, content)

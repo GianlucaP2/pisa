@@ -89,7 +89,7 @@ def conversation_agent(
     drawing = DrawingTurn(
         lang="it-IT", words=words, origin=origin, kept={"basis": "knowledge"} if kept else None
     )
-    services = ToolFamilies(data=s, places=s, actions=s, profile=s, views=s, trips=s, people=s,
+    services = ToolFamilies(data=s, places=s, actions=s, profile=s, views=s, spaces=s, trips=s, people=s,
         rituals=(s, s), autopilot=s, handoffs=s, money=s, public=(s, s), world=s, explore=s, sources=s,
         loops=s, memoria=s, learn=s, night=s, memory=s, settings=s)  # fmt: skip
 

@@ -3,7 +3,7 @@
   "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.12",
+  "x-pisa-contract": "2.13",
   "x-pisa-required-features": [
     "stop",
     "approvals.signed"
@@ -43,6 +43,7 @@
     "pisa.entitlement.required",
     "pisa.app.open",
     "pisa.app.changed",
+    "pisa.space.changed",
     "pisa.notify.schedule",
     "pisa.notify.cancel",
     "pisa.notify.regions"
@@ -83,6 +84,7 @@
     "pisa.approval",
     "pisa.surface",
     "pisa.app",
+    "pisa.space",
     "pisa.notify"
   ],
   "$defs": {
@@ -1198,6 +1200,43 @@
       "additionalProperties": false,
       "description": "Contract 2.2, the feature briefing.view (pisa.app): the user's tasks or agenda changed (on any device, by Pisa or by them), so the views named are out of date: the app reads them again (GET /v1/briefings/latest, GET /v1/plan...). Ids only, never content; at most about once a second. Contract 2.6: `forse` (GET /v1/forse) and `storylines` (GET /v1/storylines) are views too."
     },
+    "s_pisa_space_changed": {
+      "type": "object",
+      "properties": {
+        "spaceId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "focus": {
+          "type": "string",
+          "enum": [
+            "take",
+            "offer",
+            "quiet"
+          ]
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "replyTo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "spaceId",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "description": "The extension pisa.space: a space changed (pisa's turn, an app, an undo), on the notices thread; or a turn shows it (in the turn's run, with focus, the turn's purpose and the run it answers). The app reads the space again when it holds an older revision, and brings it in front by focus as a surface. A shown space is acknowledged with pisa.surface.ack for surfaceId space:<spaceId>. What a talk shows of a space also comes here, on the conversation's thread: it stays on the main page when the talk ends."
+    },
     "s_pisa_notify_schedule": {
       "type": "object",
       "properties": {
@@ -1654,6 +1693,7 @@
             "pisa.entitlement.required",
             "pisa.app.open",
             "pisa.app.changed",
+            "pisa.space.changed",
             "pisa.notify.schedule",
             "pisa.notify.cancel",
             "pisa.notify.regions"
@@ -1964,6 +2004,22 @@
             "properties": {
               "value": {
                 "$ref": "#/$defs/s_pisa_app_changed"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "name": {
+                "const": "pisa.space.changed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "$ref": "#/$defs/s_pisa_space_changed"
               }
             }
           }
@@ -3465,7 +3521,8 @@
               "type": "string",
               "enum": [
                 "mcp-apps",
-                "a2ui"
+                "a2ui",
+                "space"
               ]
             },
             "surfaceId": {
@@ -3477,6 +3534,11 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 80
+            },
+            "itemId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
             },
             "label": {
               "type": "string",
@@ -3490,7 +3552,7 @@
             "label"
           ],
           "additionalProperties": false,
-          "description": "'Ask about this' from a drawing (Ring 2 ui/message after the user's tap, or a native diagram's element). label is the view's text: outside text, quarantined by the server."
+          "description": "'Ask about this' from a drawing (Ring 2 ui/message after the user's tap, or a native diagram's element), or from a space (source space: surfaceId space:<spaceId>, elementId the block's id, itemId the item's). label is the view's text: outside text, quarantined by the server."
         },
         "a2uiAction": {
           "$ref": "https://a2ui.org/specification/v1_0/renderer_to_agent.json",
@@ -3548,7 +3610,8 @@
                     "calendar_move",
                     "calendar_cancel",
                     "email_send",
-                    "setting_change"
+                    "setting_change",
+                    "calendar_create_batch"
                   ]
                 },
                 "risk": {
@@ -3762,6 +3825,25 @@
               "type": "string",
               "format": "date-time",
               "description": "G6 (v1 present.expires_at): when the surface leaves the screen. At this time the app removes it from view by itself, keeping it in the conversation's history, even if no deleteSurface arrives (the app may be offline). The server still sends deleteSurface when it can. Absent: it stays until deleted."
+            },
+            "pick": {
+              "$ref": "#/$defs/uuid",
+              "description": "Contract 2.13, a places surface only: the placeId of its one PlaceSummary pisa recommends in this answer (the model's own pick). Absent: no pick."
+            },
+            "findings": {
+              "type": "object",
+              "properties": {
+                "surfaceId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "surfaceId"
+              ],
+              "additionalProperties": false,
+              "description": "Contract 2.13, a places surface only: the findings about its places, a surface sent in the same turn with focus quiet. This card is the turn's one surface in front; the app opens the findings from it."
             }
           },
           "required": [

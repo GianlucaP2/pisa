@@ -84,7 +84,10 @@ EXTENSIONS = {
     # contract 2.3: the phone's own notifications (`pisa.notify.schedule`, `.cancel`, `.regions`, the app's
     # `pisa.notify.ack`); granted only while PISA_PHONE_NOTIFY_ENABLED (and never in review mode)
     "pisa.notify": 1,
+    "pisa.space": 1,  # spaces: `pisa.space.changed`, a space's present kind and its asks
 }
+# the contract minor that brought an extension: granted only to a client that negotiated it or later
+EXTENSION_FROM = {"pisa.space": "2.13"}
 AUDIO_FORMATS = ("mp3", "aac_adts", "pcm16")  # the voice formats Pisa's speaker makes
 
 
@@ -163,7 +166,10 @@ def negotiate(hello: HelloFrame, *, phone_notify: bool = True) -> Negotiated | s
     extensions = {
         k: min(v, EXTENSIONS[k])
         for k, v in hello.extensions.items()
-        if k in EXTENSIONS and v >= 1 and (phone_notify or k != "pisa.notify")
+        if k in EXTENSIONS
+        and v >= 1
+        and (phone_notify or k != "pisa.notify")
+        and versions.negotiated_at_least(shared[-1], EXTENSION_FROM.get(k, "2.0"))
     }
     # Pisa's voice back is `pisa.voice.audio`: without `pisa.voice` the app speaks the text itself
     formats = (
@@ -363,12 +369,14 @@ async def live_socket(ws: WebSocket) -> None:
 
     sessions = _sessions(ws)
     live, replay = sessions.get(device.id), None
-    # A client that drops a catalog starts fresh so it will only receive surfaces it can draw.
+    # A client that drops a catalog, or speaks an older contract minor than the kept frames were made for,
+    # starts fresh so it will only receive surfaces it can draw and fields its schema has.
     if (
         live is not None
         and hello.resume is not None
         and hello.resume.sessionId == live.session_id
         and live.catalogs.issubset(negotiated.catalogs)
+        and live.serves(negotiated.contract)
     ):
         replay = live.replay_after(hello.resume.lastSeq)
     if replay is None:

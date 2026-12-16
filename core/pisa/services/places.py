@@ -16,7 +16,9 @@ resolution of event and task locations to places.
 import asyncio
 import dataclasses
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, LiteralString
 
@@ -39,6 +41,7 @@ from pisa.domain.places import (
     Period,
     city_names_key,
     distance_m,
+    google_directions_link,
     google_maps_link,
     google_place,
     map_links,
@@ -82,7 +85,7 @@ RESEARCH_RESULTS = 6
 RESEARCH_PAGES = 4
 RELATED_PAST = timedelta(days=7)
 LINK_MAX_M = 200  # a details provider's match farther than this from the place is another place
-# TODO(A1 wording): why a place isn't looked up at Google (said in the card's skipped sources, to the model)
+# why a place isn't looked up at Google (said in the card's skipped sources, to the model)
 NOT_RELINKED = (
     "pisa doesn't look this place up again: its name or position didn't come from OpenStreetMap or Google."
 )
@@ -129,6 +132,10 @@ def nearby_box(lat: float, lon: float) -> tuple[tuple[float, float], list[tuple[
 
 
 _log = get_logger("pisa.places")
+# one read's Details, by (place, with reviews): `PlacesService.one_read`; nothing outlives the read
+_ONE_READ: ContextVar[dict[tuple[uuid.UUID, bool], tuple[Any, str | None, list[str]]] | None] = ContextVar(
+    "places_one_read", default=None
+)
 
 From = Literal["here"] | Coord
 
@@ -403,14 +410,14 @@ class PlacesService:
         under the cap; `tried`: the caller already asked, and `read` is what it got), else pisa's label for a
         place it couldn't read (`unread_label`). not_found when there is no such place."""
         async with self._pool.connection() as conn:
-            await self._row(conn, place_id)
+            row = await self._row(conn, place_id)
             kept = await self.kept_label(conn, place_id)
             lang = await self._owner.lang(conn)
         if kept:
             return kept
         if read is None and not tried:
             read, _ = await self.details(place_id, reviews=False)
-        return read.name if read is not None and read.name else unread_label(lang)
+        return read.name if read is not None and read.name else unread_label(lang, map_provider(row))
 
     async def kept(self, place_id: uuid.UUID) -> tuple[str | None, str | None]:
         """The place's kept label (`kept_label`: None for a Google place) and its category, with no provider
@@ -452,12 +459,20 @@ class PlacesService:
 
     async def unread(self, place_id: uuid.UUID, lang: str) -> tuple[str, str | None]:
         """A place shown without Google's text: (the owner's or pisa's label, its Google Maps link by its
-        place_id; None when it has none)."""
+        place_id; None when it has none). pisa's label says Google Maps only for a Google place."""
         async with self._pool.connection() as conn:
             row = await self._row(conn, place_id)
-            label = await self.kept_label(conn, place_id) or unread_label(lang)
+            label = await self.kept_label(conn, place_id) or unread_label(lang, map_provider(row))
         google_id = row["google_place_id"]
         return label, google_maps_link(label, google_id) if google_id else None
+
+    async def directions(self, place_id: uuid.UUID, lang: str, mode: str) -> tuple[str, str] | None:
+        """A Google place's (label, Google's directions to it by place_id); None for any other place."""
+        async with self._pool.connection() as conn:
+            row = await self._row(conn, place_id)
+            label = await self.kept_label(conn, place_id) or unread_label(lang, map_provider(row))
+        google_id = row["google_place_id"]
+        return (label, google_directions_link(label, google_id, mode)) if google_id else None
 
     @staticmethod
     def parse_id(place_id: str) -> uuid.UUID:
@@ -742,12 +757,38 @@ class PlacesService:
         ).fetchone()
         return _from_cache(row[0]) if row else None
 
+    @staticmethod
+    @contextmanager
+    def one_read() -> Iterator[None]:
+        """Within it (one read of a space: GET, a refetch), a place's Details are read once: its fresh name,
+        hours and coordinates come from that one call, held in memory for the read only, never kept."""
+        token = _ONE_READ.set({})
+        try:
+            yield
+        finally:
+            _ONE_READ.reset(token)
+
     async def details(
         self, place_id: uuid.UUID, *, reviews: bool, skipped: list[str] | None = None
     ) -> tuple[ProviderPlace | None, str | None]:
         """Hours, phone, website, rating (and reviews): from the cache, else from the details provider. Never
-        fails: (None, None) when no provider can give them (the reason goes to `skipped`)."""
+        fails: (None, None) when no provider can give them (the reason goes to `skipped`). Within `one_read`,
+        once a place."""
         skipped = skipped if skipped is not None else []
+        memo = _ONE_READ.get()
+        if memo is None:
+            return await self._details(place_id, reviews=reviews, skipped=skipped)
+        if (place_id, reviews) not in memo:
+            said: list[str] = []
+            found, provider = await self._details(place_id, reviews=reviews, skipped=said)
+            memo[(place_id, reviews)] = (found, provider, said)
+        found, provider, said = memo[(place_id, reviews)]
+        skipped.extend(said)
+        return found, provider
+
+    async def _details(
+        self, place_id: uuid.UUID, *, reviews: bool, skipped: list[str]
+    ) -> tuple[ProviderPlace | None, str | None]:
         async with self._pool.connection() as conn:
             cached = await self._cached(conn, place_id, reviews=reviews)
             if cached is not None:

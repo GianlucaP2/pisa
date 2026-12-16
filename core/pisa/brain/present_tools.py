@@ -647,7 +647,6 @@ _ACK_WORDS = {
 
 # Why a show was not confirmed, as a closed code (logged, and read by the model beside the status). The
 # words after each code are what the model reads.
-# TODO(A1 wording): drafts, plain
 REASON_WORDS = {
     "not_on_device_kinds": "this app does not list a {kind} among the objects it shows",
     "no_device": "no phone is connected to this conversation",
@@ -930,6 +929,12 @@ class Presenter:
         presented(self.loop, tool, ack.status)
         return ack
 
+    def speaks(self, minimum: str) -> bool:
+        """This turn's client speaks contract `minimum` or later. No device, or one that names no contract:
+        it does not (nothing that needs the minor goes)."""
+        contract = getattr(self.device, "contract", None) if self.device is not None else None
+        return contract is not None and versions.negotiated_at_least(contract, minimum)
+
     def google_coords(self) -> bool:
         """This client may get Google's coordinates and the places frame: it speaks contract
         GOOGLE_COORDS_FROM or later. No device: nothing goes to a client (a turn without a screen)."""
@@ -1008,8 +1013,7 @@ class Presenter:
 
 
 class ChoiceOption(BaseModel):
-    """One option of ask_choice."""
-
+    # one option of ask_choice
     id: str = Field(description='"o1" to "o5"')
     label: str = Field(description="≤ 40 characters, what the user would say")
     detail: str | None = Field(default=None, description="≤ 80 characters, optional")
@@ -1091,7 +1095,7 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         sentence: several moves, a new order, travel and leave-at times, or options to compare.
 
         Args:
-            purpose: what the user gets from seeing it, one line in their language.
+            purpose: one line in their language: what seeing it gives them.
             day: "today", "tomorrow", a weekday or YYYY-MM-DD.
             focus: take (in front now), offer (a chip one tap away), quiet (into the history only).
             highlight: an item's id or title to point at.
@@ -1123,7 +1127,8 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             )  # fmt: skip
         return done(ack) + (" No plan for that day yet: its agenda is shown." if agenda else "")
 
-    @tool(agent, "read", tier="voice", shows=True, output=TEXT)
+    # loaded once a place search found places in the turn (or the last research's are kept)
+    @tool(agent, "read", shows=True, output=TEXT)
     async def show_place(
         place: str, detail: Literal["card", "full"] = "card", focus: Focus = "offer", purpose: str = ""
     ) -> str:
@@ -1131,10 +1136,9 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         the map, photos, reviews and menu. Several places: show_places. Not a place you didn't look up.
 
         Args:
-            purpose: what the user gets from seeing it, one line in their language.
+            purpose: one line in their language: what seeing it gives them.
             place: the place's id or name as the tool result gave it.
             detail: card, or full.
-            focus: take, offer or quiet.
         """
         p = turn()
         found = p.place(place)
@@ -1157,7 +1161,8 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
 
     # show_places is the research toolset's: registered there, in this place of the order.
 
-    @tool(agent, "read", tier="voice", shows=True, output=TEXT)
+    # loaded once a place search found places in the turn (or the last research's are kept)
+    @tool(agent, "read", shows=True, output=TEXT)
     async def compare_places(
         place_ids: list[str],
         criteria: list[str],
@@ -1170,11 +1175,10 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         unchecked cell shows as unknown. Never claim "the closest of all" unless the search covered that.
 
         Args:
-            purpose: what the user gets from seeing it, one line in their language.
+            purpose: one line in their language: what seeing it gives them.
             place_ids: the places' ids from map_search or place_details this turn.
             criteria: 1-6 short criteria.
             origin: distances from here or from the next event.
-            focus: take, offer or quiet.
         """
         p = turn()
         facts = p.facts()
@@ -1220,9 +1224,8 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         user is about to approve.
 
         Args:
-            purpose: what the user gets from seeing it, one line in their language.
+            purpose: one line in their language: what seeing it gives them.
             ref: the item, as above, with the id a tool gave.
-            focus: take, offer or quiet.
             highlight: a part to point at.
         """
         p = turn()
@@ -1240,9 +1243,8 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         """Show what pisa did or proposed (Changes): each with its why and its Undo while it lasts.
 
         Args:
-            purpose: what the user gets from seeing it, one line in their language.
+            purpose: one line in their language: what seeing it gives them.
             since: an ISO date-time to start from, or nothing for the recent ones.
-            focus: take, offer or quiet.
         """
         p = turn()
         start: datetime | None = None
@@ -1268,10 +1270,9 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         words, never by showing it.
 
         Args:
-            purpose: what the user gets from seeing it, one line in their language.
+            purpose: one line in their language: what seeing it gives them.
             section: the settings page.
             highlight: the setting's key to point at.
-            focus: take, offer or quiet.
         """
         p = turn()
         object_id = f"setting:{section}"
@@ -1291,11 +1292,10 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         a table ("come tabella", "as a table"): that is show_sheet with a table block.
 
         Args:
-            purpose: what the user gets from seeing it, one line in their language.
+            purpose: one line in their language: what seeing it gives them.
             title: a few words.
             lines: 1-6 short lines.
             kind: info or warning.
-            focus: take, offer or quiet.
         """
         p = turn()
         kept = [" ".join(line.split())[:200] for line in lines if line.strip()][:NOTE_LINES]
@@ -1331,14 +1331,13 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
         never for a one-fact answer; then say one sentence.
 
         Args:
-            purpose: what the user gets from seeing it, one line in their language.
+            purpose: one line in their language: what seeing it gives them.
             title: a few words.
             blocks: 1-24 blocks, in order: text (text), image (url, alt, credit), link (url, title), list
                 (items, 1-8), fact (label, value), section (title), table (columns ≤6, rows ≤20 of text or
                 numbers), stat (label, value, unit, trend up/down/flat), chips (items ≤12), divider; at most
                 2 of: diagram (style, direction, nodes, edges, groups), chart (mark, title, x, y, series),
                 timeline (items with at). How to draw: the drawing skill.
-            focus: take, offer or quiet.
             replaces: the object id of a sheet you showed, to redraw it in place ("dal lato del database").
         """
         p = turn()
@@ -1416,7 +1415,6 @@ def add_present_tools(agent: Agent[None, str], screen: Callable[[], Presenter | 
             purpose: what the user gets from it, one line in their language.
             question: the question, as you say it.
             options: 2-5 options, ids "o1" to "o5".
-            focus: take, offer or quiet.
             expires_min: minutes the question stays open (1-60).
             options_id: when the options are pisa's plan options (plan_options), their id, with the same
                 option ids: a tap then chooses that option.

@@ -1,10 +1,12 @@
 """Everything a Pisa process needs at runtime, built once from Settings (and replaceable in tests)."""
 
 import asyncio
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 import httpx
 from psycopg_pool import AsyncConnectionPool
@@ -20,17 +22,18 @@ from pisa.connectors.public_feeds import PublicFeeds
 from pisa.connectors.speech import speech_providers
 from pisa.connectors.talker_gemini import GeminiLive
 from pisa.connectors.talker_xai import GrokVoice
+from pisa.connectors.ticketmaster import Ticketmaster
 from pisa.connectors.ucp import UcpClient
 from pisa.connectors.web_reader import SignedReader
 from pisa.db.pool import open_pool
-from pisa.domain import experimental, google_setup, model_catalog, protocol_versions
+from pisa.domain import experimental, google_setup, model_catalog, protocol_versions, space_hours
 from pisa.domain.owner import Owner
 from pisa.infra import hard_limit
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
 from pisa.ports.later import Later
 from pisa.ports.push import LiveDevices, LiveSlot
-from pisa.services import disclosure, gmail_watchdog, review
+from pisa.services import disclosure, events, gmail_watchdog, review, space_routes
 from pisa.services.accountant import AccountantService
 from pisa.services.actions import ActionsService
 from pisa.services.actuals import ActualsService
@@ -41,7 +44,9 @@ from pisa.services.attend import AttendService
 from pisa.services.autonomy import AutonomyService
 from pisa.services.autopilot import AutopilotService, ServiceUndoers
 from pisa.services.briefing import BriefingService
+from pisa.services.calendar_batch import CalendarBatch
 from pisa.services.connectors import ConnectorsService
+from pisa.services.consolidation import ConsolidationService
 from pisa.services.conversation import ConversationService
 from pisa.services.conversation_deps import ConversationDeps
 from pisa.services.curious import CuriousService
@@ -51,6 +56,7 @@ from pisa.services.dossier import DossierService
 from pisa.services.episodes import EpisodeService
 from pisa.services.erase import EraseService, Perception
 from pisa.services.errands import ErrandsService
+from pisa.services.events import EventsService
 from pisa.services.explore import ExploreService
 from pisa.services.follow import FollowService
 from pisa.services.google import GoogleService
@@ -99,6 +105,7 @@ from pisa.services.public_data import PublicDataService, transit_minutes
 from pisa.services.push import PushService
 from pisa.services.reader import ReaderService
 from pisa.services.ready import ReadyService
+from pisa.services.recipes import RecipesService, SummaryLines, value_key
 from pisa.services.reflex import PisaReads, ReflexService
 from pisa.services.reminders import RemindersService
 from pisa.services.residency import BriefingLines, ResidencyService, TwoCountriesData
@@ -106,6 +113,7 @@ from pisa.services.rituals import DayRehearsal, RitualsService, place_ideas, put
 from pisa.services.settings import SettingsService
 from pisa.services.skill_starters import StarterService
 from pisa.services.skills import Embed, SkillsService, gateway_embed
+from pisa.services.spaces import Hours, SpaceFacts, SpaceService
 from pisa.services.stanotte import StanotteService
 from pisa.services.surprise import SurpriseService
 from pisa.services.talk import TalkService
@@ -197,8 +205,10 @@ class Runtime:
     live_activity: LiveActivityService
     approvals: ApprovalsService
     actions: ActionsService
+    calendar_batch: CalendarBatch
     profile: ProfileService
     views: ViewService
+    spaces: SpaceService  # his spaces (migration 0052): the brain composes them, the app changes them
     people: PeopleService
     rituals: RitualsService
     place_notes: PlaceNotesService
@@ -229,6 +239,8 @@ class Runtime:
     memoria: MemoriaService  # Memoria: their standing instructions and their notes
     episodes: EpisodeService  # Pisa's memory of their days (the night's steps, recall)
     memory: MemoryService  # the night's claims from their words (m1_extract)
+    recipes: RecipesService  # the recipes pisa drafts over its own tools, his list and his one-tap removal
+    consolidation: ConsolidationService  # the night's consolidation (k1_tastes, k2_tidy, k3_recipes)
     portrait: PortraitService  # the portrait in "Su di te" (m2_portrait, m3_offer)
     stanotte: StanotteService  # the morning sheet, its gate, the diary
     connectors: ConnectorsService  # every source a connector
@@ -379,6 +391,13 @@ class Runtime:
             reader=signed.read if signed is not None else None,
             counted_reader=signed.read_counted if signed is not None else None,
         )  # fmt: skip
+        # events from Ticketmaster with the operator's key (none, or review mode: no events, nothing called);
+        # a space's events are shown again through `events.hydrate`
+        tm_key = settings.ticketmaster_key.get_secret_value() if settings.ticketmaster_key else None
+        event_service = EventsService(
+            Ticketmaster(http, tm_key) if tm_key and not review_mode else None, clock=clock
+        )
+        events.install(event_service)
         meteo = OpenMeteo(http)
         weather = WeatherService(pool, meteo, places, owner=owner, clock=clock)
         reader_service = ReaderService(gateway, clock)
@@ -410,6 +429,12 @@ class Runtime:
             places=places,
         )
         night = NightService(pool, owner=owner, clock=clock, web=night_web(places))
+        # the recipes pisa drafts over its own tools: rows only; the skill index reads the kept ones. A recipe
+        # is judged against the tools a turn on this server is offered now (`conversations`, made below)
+        recipes = RecipesService(
+            pool, owner=owner, clock=clock, offered=lambda: conversations.offered_now(),
+            key=value_key(settings.secrets_key.get_secret_value() if settings.secrets_key else None),
+        )  # fmt: skip
         # the sheet is the night's last step; sent only with the gate open, by the morning briefing's notice
         # and the Sunday poster. Code opens the gate through the rituals' setting.
         stanotte = StanotteService(
@@ -502,6 +527,15 @@ class Runtime:
             undo_option=lambda ref: options().undo_for_approval(ref),
             autonomy=autonomy.verdict,  # the approvals read the level
         )  # fmt: skip
+        # a space's new events on one card (its outcome per event: `calendar_batch.report`, the space's block)
+        calendar_batch = CalendarBatch(
+            pool,
+            approvals,
+            actions,
+            owner=owner,
+            calendar=google.calendar_writer,
+            after_change=calendar_changed,
+        )
         plan_options = PlanOptionsService(
             pool, planner, places, owner=owner, clock=clock,
             write_through=actions.write_through, undo_through=actions.undo_through,
@@ -526,7 +560,8 @@ class Runtime:
 
         briefings = BriefingService(
             pool, gateway, tasks, owner=owner, clock=clock, places=places, planner=planner,
-            weather=weather, people=people, two_countries=BriefingLines(trips, residency),
+            weather=weather, people=people,
+            two_countries=SummaryLines(BriefingLines(trips, residency), recipes),  # a recipe kept: he is told
             rituals=ritual_settings, public=public.briefing_lines,
             surprise=SurpriseService(owner=owner, clock=clock),  # Pisa's morning thought, the first briefing
             stanotte=stanotte.morning,
@@ -545,6 +580,14 @@ class Runtime:
         views = ViewService(
             pool, view_reads, clock=clock, builtin=lambda: _report_sheet(owner_loop, owner, pool)
         )
+        # his spaces: a marked place is named again by the places service; what code fills on read: the legs
+        # (Google's routes with his key or the operator's, under the monthly cap), the hours, the events
+        facts = space_facts(places, place_providers, http)
+        spaces = SpaceService(pool, owner=owner, clock=clock, facts=facts)
+        # a created event's id goes into its space's schedule item; a schedule changed voids a card waiting
+        calendar_batch.report = spaces.event_reported
+        calendar_batch.stored = spaces.stored  # a card's space exists, and each item is of its schedule
+        spaces.drafts_changed = calendar_batch.draft_changed
         # Pisa's reflex on the user's partial words (natural and economy) and the shared state
         reflex = ReflexService(
             gateway,
@@ -638,9 +681,12 @@ class Runtime:
                 tools=ToolFamilies(
                     data=assistant_data,
                     places=place_data,
+                    events=event_service if tm_key and not review_mode else None,
                     actions=actions,
+                    calendar_batch=calendar_batch,
                     profile=profile,
                     views=views,
+                    spaces=spaces,
                     trips=TwoCountriesData(trips, residency),
                     people=people,
                     rituals=(rituals, place_notes),
@@ -685,6 +731,13 @@ class Runtime:
         curious = curious_service(pool, night, owner, clock, places, gateway)
         desk = desk_service(pool, night, owner, clock, places, gateway, ideas)
         actuals = ActualsService(pool, owner=owner, clock=clock)
+        # the night's consolidation: tastes and exclusions, memory tidied, recipes from good runs
+        from pisa.brain.consolidate import gateway_think as consolidate_think
+
+        consolidation = ConsolidationService(
+            pool, recipes, owner=owner, clock=clock, think=consolidate_think(gateway),
+            library=SkillsService(pool).current,
+        )  # fmt: skip
         # the night's engines, declared once: the night runs their steps in the order of `night.STEPS`
         night.declare(
             episodes,
@@ -700,6 +753,7 @@ class Runtime:
             sources,
             actuals,
             dossier,
+            consolidation,
         )
         ai_service = AiService(
             pool,
@@ -722,6 +776,7 @@ class Runtime:
             gateway=gateway,
             conversations=conversations,
             views=views,
+            spaces=spaces,
             people=people,
             rituals=rituals,
             place_notes=place_notes,
@@ -782,6 +837,7 @@ class Runtime:
             live_activity=LiveActivityService(pool, push, planner, follow, owner=owner, clock=clock),
             approvals=approvals,
             actions=actions,
+            calendar_batch=calendar_batch,
             profile=profile,
             learning=LearningService(pool, profile, owner=owner, clock=clock),
             lexicon=lexicon,
@@ -811,6 +867,8 @@ class Runtime:
             memoria=memoria,
             episodes=episodes,
             memory=memory,
+            recipes=recipes,
+            consolidation=consolidation,
             portrait=portrait,
             stanotte=stanotte,
             connectors=sources,
@@ -896,6 +954,46 @@ class Runtime:
         self.sync_http.close()
         await self.apns_http.aclose()
         await self.pool.close(timeout=5)
+
+
+def space_facts(
+    places: PlacesService, providers: PlaceProviderService, http: httpx.AsyncClient
+) -> SpaceFacts:
+    """What code fills when a space is read: each leg's minutes, metres and line (Google's Routes API while
+    Google is his provider for routes, with the key its adapter uses; each call held under the monthly cap and
+    kept in place_calls), a schedule item's hours (Google's periods and closed days, from Details, by his
+    details order) and the events (Ticketmaster's, read again). One read reads a place's Details once."""
+
+    async def key() -> str | None:
+        """The key the legs' calls carry, while Google is the provider his routes order would use."""
+        return await providers.google_key("routes")
+
+    async def fill_legs(
+        legs: list[dict[str, Any]], coords: dict[str, tuple[float, float]], *, http: Any, key: str
+    ) -> list[dict[str, Any]]:
+        # a space's "bicycle" is the routes' "bike"; the leg keeps its own word
+        asked = [{**leg, "mode": "bike"} if leg.get("mode") == "bicycle" else leg for leg in legs]
+        filled = await space_routes.fill_legs(asked, coords, http=http, key=key, meter=providers.held)
+        return [{**f, "mode": leg.get("mode")} for f, leg in zip(filled, legs, strict=True)]
+
+    async def periods(place_id: str) -> tuple[list[Any], list[date]] | None:
+        info, provider = await places.details(uuid.UUID(place_id), reviews=False)
+        if info is None or provider != "google" or not (info.current or info.weekly):
+            return None
+        return info.current + info.weekly, info.closed_dates
+
+    def item_hours(periods: tuple[list[Any], list[date]], start: datetime, tz: ZoneInfo) -> Hours:
+        weekly, closed = periods  # (Google's periods, its closed days): `periods` above
+        return space_hours.item_hours(weekly, start, tz.key, closed)
+
+    async def names_off() -> str | None:
+        """Why a place's name can't be read now, known without a call (see `not_called`)."""
+        return await providers.not_called("details", lambda adapter: adapter.usage_for_details(False))
+
+    return SpaceFacts(
+        fill_legs=fill_legs, item_hours=item_hours, hydrate=events.hydrate, http=http, key=key,
+        periods=periods, places=places, one_read=places.one_read, names_off=names_off,
+    )  # fmt: skip
 
 
 async def resolve_places(places: PlacesService) -> None:

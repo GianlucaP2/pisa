@@ -866,7 +866,7 @@ def test_0051_takes_apple_s_map_data_out_and_keeps_the_places(
             )
         for provider in ("apple", "google"):
             conn.execute("INSERT INTO place_providers (provider, set_at) VALUES (%s, %s)", (provider, NOW))
-    assert migrate(own_url) == ["0051_apple_off.sql"]
+    assert _migrate_with(own_url, _through("0051_apple_off.sql"), monkeypatch) == ["0051_apple_off.sql"]
 
     def state(conn: psycopg.Connection) -> dict[str, Any]:
         return {
@@ -906,6 +906,57 @@ def test_0051_takes_apple_s_map_data_out_and_keeps_the_places(
     with psycopg.connect(own_url, autocommit=True) as conn, pytest.raises(psycopg.errors.CheckViolation):
         conn.execute("UPDATE places SET coords_source = 'phone' WHERE id = %s", (ids["osm"],))  # no phone
     # a second run changes nothing: the migration is recorded, and the data is as it left it
-    assert migrate(own_url) == []
+    assert _migrate_with(own_url, _through("0051_apple_off.sql"), monkeypatch) == []
     with psycopg.connect(own_url, autocommit=True) as conn:
         assert state(conn) == after
+    # the later migrations (0052 spaces, 0053 the batched calendar card, 0054 recipes) leave it as it is too
+    assert migrate(own_url) == [m.name for m in load_migrations() if m.version > 51]
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        assert state(conn) == after
+
+
+def test_0052_to_0054_upgrade_a_seeded_database_to_spaces_the_batched_card_and_recipes(
+    own_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The previous release's database with every state, brought to 0051: 0052 adds the empty spaces, 0053
+    the batched calendar card's kind beside every kind the approvals already hold, 0054 the empty recipes
+    (their runs and gaps point at the messages already there)."""
+    _migrate_with(own_url, _through(PREVIOUS_RELEASE), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        counts = _seed(conn)
+    _migrate_with(own_url, _through("0051_apple_off.sql"), monkeypatch)
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        kinds = conn.execute("SELECT kind, count(*) FROM approvals GROUP BY kind ORDER BY kind").fetchall()
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute("INSERT INTO approvals " + _BATCH, _batch_row())
+    assert migrate(own_url) == ["0052_spaces.sql", "0053_calendar_create_batch.sql", "0054_recipes.sql"]
+    with psycopg.connect(own_url, autocommit=True) as conn:
+        _check_upgraded(conn, counts)
+        assert (
+            conn.execute("SELECT kind, count(*) FROM approvals GROUP BY kind ORDER BY kind").fetchall()
+            == kinds
+        )
+        conn.execute("INSERT INTO approvals " + _BATCH, _batch_row())
+        message = conn.execute("SELECT min(id) FROM messages").fetchone()[0]  # type: ignore[index]
+        conn.execute(
+            "INSERT INTO recipe_gaps (id, kind, reason, message_id, at) VALUES (%s, 'map_search', "
+            "'no_skill', %s, %s)",
+            (uuid.uuid4(), message, NOW),
+        )
+        conn.execute("DELETE FROM recipe_gaps")
+        tables = ("spaces", "space_blocks", "space_ops", "recipes", "recipe_runs", "recipe_gaps",
+                  "consolidation_changes")  # fmt: skip
+        for table in tables:
+            assert conn.execute(
+                sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))
+            ).fetchone() == (0,)
+
+
+_BATCH = (
+    "(id, kind, summary, payload, created_at, expires_at, device_id) VALUES (%s, 'calendar_create_batch', "
+    "'Aggiungo 2 eventi al calendario?', '{}', %s, %s, %s)"
+)
+
+
+def _batch_row() -> tuple[Any, ...]:
+    return (uuid.uuid4(), NOW, NOW + timedelta(hours=1), DEVICE)

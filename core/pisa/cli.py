@@ -25,6 +25,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     from pisa.cli_doctor import (
         app_id_findings,
         app_id_note,
+        apple_legacy_findings,
+        apple_legacy_unclassified_findings,
         gmail_catchup_note,
         gmail_stalled_findings,
     )
@@ -45,6 +47,14 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     if stalled := gmail_stalled_findings(settings):  # read live from the database, when it answers
         findings.append("gmail_sync_stalled")
         for line in stalled:
+            print(f"warning: {line}", file=sys.stderr)
+    if kept := apple_legacy_findings(settings):  # read live from the database, when it answers
+        findings.append("apple_legacy_kept")
+        for line in kept:
+            print(f"warning: {line}", file=sys.stderr)
+    if unclear := apple_legacy_unclassified_findings(settings):  # read live, as the line above
+        findings.append("apple_legacy_unclassified")
+        for line in unclear:
             print(f"warning: {line}", file=sys.stderr)
     live_ok = True
     if getattr(args, "live", False):
@@ -853,6 +863,7 @@ def main(argv: list[str] | None = None) -> int:
     from pisa.cli_init import add_init_parser
     from pisa.cli_pair import add_client_parser, add_pair_parser, cmd_pair
     from pisa.cli_perception import add_perception_parser, cmd_perception
+    from pisa.cli_recipes import add_recipes_parser, cmd_recipes
     from pisa.cli_setup import add_setup_parser, cmd_setup
 
     add_pair_parser(sub, lambda a: cmd_pair(a, get_settings()))
@@ -863,6 +874,7 @@ def main(argv: list[str] | None = None) -> int:
     add_google_parser(sub, lambda a: cmd_google_setup(a, get_settings()))
     add_perception_parser(sub, lambda a: cmd_perception(a, get_settings()))
     add_data_parser(sub, lambda a: cmd_export(a, get_settings()))
+    add_recipes_parser(sub, lambda a: cmd_recipes(a, get_settings()))
 
     phone_keys = sub.add_parser("phone-keys", help="the phone's signing keys").add_subparsers(
         dest="phone_keys_command", required=True

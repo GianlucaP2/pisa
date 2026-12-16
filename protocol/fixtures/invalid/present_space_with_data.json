@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "id": "00000000-0000-4000-8000-000000052105",
+  "ts": "2026-12-12T09:00:05+01:00",
+  "type": "present",
+  "present_id": "00000000-0000-4000-8000-000000052202",
+  "reply_to": null,
+  "object": {
+    "object_id": "space:00000000-0000-4000-8000-000000052301",
+    "kind": "space",
+    "revision": 4,
+    "data": {"title": "Firenze", "blocks": [{"type": "web_page", "html": "<b>x</b>"}]}
+  },
+  "purpose": "La tua giornata a Firenze",
+  "focus": "take",
+  "lang": "it-IT"
+}

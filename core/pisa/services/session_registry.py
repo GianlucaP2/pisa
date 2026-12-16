@@ -29,7 +29,7 @@ from pisa.services.background import Background
 from pisa.services.devices import REVOKED_CHANNEL
 from pisa.services.phone_notify import NOTIFY_CHANNEL, NotifyChanged
 from pisa.services.session import CLOSE_REPLACED, DeviceSession, done_fields, say_audio_end
-from pisa.services.session_messages import ActionDone, Notify, SayAudio, TalkAskToOpen
+from pisa.services.session_messages import ActionDone, Notify, SayAudio, SpaceChanged, TalkAskToOpen
 from pisa.services.voice import Speaker, VoiceService, b64
 
 if TYPE_CHECKING:
@@ -58,6 +58,8 @@ class SessionRegistry:
         # the device's runs over HTTP in flight (`/v2/runs`): a key of their own beside its one socket
         self._runs: dict[uuid.UUID, set[DeviceSession]] = {}
         self._voice = voice
+        # the contract each device's app negotiated on its latest socket, kept past it; the latest last
+        self._contracts: dict[uuid.UUID, str] = {}
         self.outbox: Outbox | None = None  # the stored notifications (set by the app: the dispatcher)
         self.talk: TalkService | None = None  # the open voice talks (set by the app): a revoke ends them
 
@@ -250,6 +252,13 @@ class SessionRegistry:
             if (only is None or d in only) and not s.closed and s.tell(name, value)
         ]  # fmt: skip
 
+    def space_changed(self, space_id: str, revision: int) -> None:
+        """A space changed (pisa's turn, an app, an undo): `space.changed` to every live socket that shows
+        spaces, so each reads it again. Ids only."""
+        for session in self.connected():
+            if "space" in session.screen.kinds:
+                _background.start(session.send(SpaceChanged(space_id=space_id, revision=revision)))
+
     async def action_done(self, device_id: object, done: dict[str, Any]) -> bool:
         """`action_done` on the device's live socket."""
         session = self._live.get(device_id)  # type: ignore[arg-type]
@@ -269,9 +278,17 @@ class SessionRegistry:
     async def register(self, session: DeviceSession) -> None:
         old = self._live.get(session.device.id)
         self._live[session.device.id] = session
+        self._contracts.pop(session.device.id, None)
+        if session.negotiated.contract is not None:
+            self._contracts[session.device.id] = session.negotiated.contract
         if old is not None:
             _log.info("device_session_replaced", device_id=str(session.device.id))
             await old.close(CLOSE_REPLACED, "replaced by a newer connection from the same device")
+
+    def contract_of(self, device_id: uuid.UUID) -> str | None:
+        """The contract this device's app last negotiated (`AppContracts`), kept past its socket; None when
+        it hasn't connected since this process started."""
+        return self._contracts.get(device_id)
 
     def unregister(self, session: DeviceSession) -> bool:
         """True when this was the device's live session (not one already replaced by a newer one)."""

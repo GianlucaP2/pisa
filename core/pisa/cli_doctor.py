@@ -142,6 +142,38 @@ def gmail_stalled_findings(settings: Settings) -> list[str]:
     return [f"{said} " + guide.doctor_text("gmail_sync_stalled_hint", settings.language), *withheld]
 
 
+def apple_legacy_findings(settings: Settings) -> list[str]:
+    """The doctor's `apple_legacy_kept` line while conversations of before 0051 still hold the phone's or
+    Apple's map results (the worker's start clears them, `services/apple_legacy.py`: still there, it has
+    not run since the update or it failed). Read live; none when the database does not answer."""
+    import psycopg
+
+    from pisa.services import apple_legacy
+
+    try:
+        with psycopg.connect(settings.database_url, connect_timeout=3, autocommit=True) as conn:
+            n = apple_legacy.kept(conn)
+    except psycopg.Error:
+        return []
+    return [guide.doctor_text(apple_legacy.DOCTOR_KEY, settings.language, n=n)] if n else []
+
+
+def apple_legacy_unclassified_findings(settings: Settings) -> list[str]:
+    """The doctor's `apple_legacy_unclassified` line while conversations of before 0051 hold place details
+    whose map can't be told (`apple_legacy.unclassified`: left as they are). Read live; none when the database
+    does not answer."""
+    import psycopg
+
+    from pisa.services import apple_legacy
+
+    try:
+        with psycopg.connect(settings.database_url, connect_timeout=3, autocommit=True) as conn:
+            n = apple_legacy.unclassified(conn)
+    except psycopg.Error:
+        return []
+    return [guide.doctor_text(apple_legacy.UNCLASSIFIED_KEY, settings.language, n=n)] if n else []
+
+
 def app_id_findings(settings: Settings) -> list[str]:
     """The doctor's keys for the iPhone app's App ID (`<PISA_APNS_TEAM_ID>.<PISA_APNS_TOPIC>`, what App Attest
     proves a phone's key against), from the settings alone: `app_id_half`, `app_id_team`, `app_id_topic`,

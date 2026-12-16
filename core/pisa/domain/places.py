@@ -36,7 +36,27 @@ GOOGLE_COORDS_FROM = "2.11"
 # The contract minor from which a Google place's directions go as a `pisa.directions` frame with its Google
 # Maps link (`url`, by place_id) and no coordinates; an older client gets the place's card with the link.
 GOOGLE_DIRECTIONS_FROM = "2.12"
-CREDIT_JOIN = " · "  # between the credits of a place that shows data of more than one provider
+# The contract minor from which a places card names pisa's pick (`pick`, on at most one place) and links
+# the findings about its places (`findings {object_id}`): the turn then sends the card alone in front, the
+# findings' sheet goes `quiet` (kept, opened from the card). An older client gets neither, and two surfaces.
+PICK_FROM = "2.13"
+FINDINGS_LINK_FROM = "2.13"
+CREDIT_JOIN = " · "
+
+
+def without_links(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A turn's kept frames for a client below PICK_FROM / FINDINGS_LINK_FROM: each places card without its
+    `findings` and its places without `pick` (its schema has neither); the rest as kept."""
+    out: list[dict[str, Any]] = []
+    for frame in frames:
+        data = frame.get("data")
+        if frame.get("kind") == "places" and isinstance(data, dict):
+            places = [{k: v for k, v in p.items() if k != "pick"} if isinstance(p, dict) else p
+                      for p in data.get("places") or []]  # fmt: skip
+            data = {k: v for k, v in data.items() if k != "findings"} | {"places": places}
+            frame = frame | {"data": data}
+        out.append(frame)
+    return out  # between the credits of a place that shows data of more than one provider
 
 
 def credited_google(attribution: str | None) -> bool:
@@ -296,6 +316,9 @@ def category_key(text: str | None) -> str | None:
 # The label of a Google place whose name couldn't be read from Google (D-183: pisa keeps no copy of it), shown
 # with its link to Google Maps; also that link's query word (A1's wording).
 UNREAD_PLACE = {"it-IT": "Posto su Google Maps", "en-US": "Place on Google Maps"}
+# The label of a place no provider is known for any more (the phone's or Apple's before
+# 0051, `apple_legacy`) and with no OpenStreetMap name or note of the owner's: never Google's words
+UNKNOWN_PLACE = {"it-IT": "Un luogo", "en-US": "A place"}
 
 
 # Where a Google place's name was written in what pisa keeps (D-183): its id, marked. What reads it back puts
@@ -339,8 +362,10 @@ def as_place_ids(value: Any) -> Any:
     return value
 
 
-def unread_label(lang: str) -> str:
-    return UNREAD_PLACE.get(lang, UNREAD_PLACE["en-US"])
+def unread_label(lang: str, provider: MapProvider = "google") -> str:
+    """pisa's label for a place it can't name: a Google place's (`UNREAD_PLACE`), else a neutral one."""
+    labels = UNREAD_PLACE if provider == "google" else UNKNOWN_PLACE
+    return labels.get(lang, labels["en-US"])
 
 
 def google_maps_link(label: str, google_place_id: str) -> str:
@@ -349,6 +374,20 @@ def google_maps_link(label: str, google_place_id: str) -> str:
     return (
         f"https://www.google.com/maps/search/?api=1&query={quote(label)}"
         f"&query_place_id={quote(google_place_id)}"
+    )
+
+
+# Google Maps URLs' travelmode for pisa's modes (developers.google.com/maps/documentation/urls/get-started)
+GOOGLE_TRAVELMODE = {"walk": "walking", "transit": "transit", "drive": "driving", "bike": "bicycling"}
+
+
+def google_directions_link(label: str, google_place_id: str, mode: str) -> str:
+    """Google's directions to a place by its place_id (Maps URLs' `dir` action): a route from where the phone
+    is, in the mode. The destination text is the owner's or pisa's label of the place, nothing else; no
+    `dir_action=navigate` (no one asked to start turn-by-turn)."""
+    return (
+        f"https://www.google.com/maps/dir/?api=1&destination={quote(label, safe='')}"
+        f"&destination_place_id={quote(google_place_id, safe='')}&travelmode={GOOGLE_TRAVELMODE[mode]}"
     )
 
 

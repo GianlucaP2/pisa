@@ -71,6 +71,8 @@ PATHS: Mapping[str, tuple[Path, ...]] = {
         Path("notified", "items", "K"),
     ),
     "setting_change": (Path("setting", "plain", "S"), Path("value", "plain", "S")),
+    # a space's new events on one card: one mark per event, the lowest of its title's, times' and place's
+    "calendar_create_batch": (Path("space_id", "plain", "K"), Path("drafts", "items", "S")),
 }
 # a class C path never holds one of these (a server that wrote one has a bug: the app shows the card as not
 # approvable)
@@ -301,6 +303,8 @@ def chat_profile(
             return (
                 of_items([mark("records")] * len(value)) if path.shape == "items" else plain(mark("records"))
             )
+        if path.path == "drafts":  # a batch's events
+            return of_items([lowest([text_mark(t) for t in _event_texts(v)]) for v in value])
         if path.shape == "items":  # a recipient list
             return of_items(
                 [
@@ -317,6 +321,16 @@ def chat_profile(
         return plain(mark("pisa"))
 
     return profile
+
+
+def _event_texts(draft: Any) -> list[str]:
+    """A batch's event, as the texts its mark is made from: its title, start, end and place."""
+    body = draft.get("body") if isinstance(draft, Mapping) else None
+    if not isinstance(body, Mapping):
+        return []
+    texts = [str(body.get("summary") or ""), str(body.get("location") or "")]
+    texts += [str((body.get(k) or {}).get("dateTime") or "") for k in ("start", "end")]
+    return [t for t in texts if t]
 
 
 def plain_source(label: str) -> str:

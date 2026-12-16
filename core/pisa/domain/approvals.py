@@ -23,6 +23,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal, get_args
 from zoneinfo import ZoneInfo
 
+from pisa.domain import protocol_versions as versions
 from pisa.domain.tool_decl import ApprovalKind
 from pisa.domain.tools import TOOLS
 
@@ -48,9 +49,18 @@ LIST_ALL_DAYS = 30  # GET /v1/approvals?status=all
 UNDO_MINUTES: dict[str, int | None] = {t.approval: t.undo_minutes for t in TOOLS if t.approval is not None}
 # the tool that asks with each approval kind
 TOOL_OF: dict[str, str] = {t.approval: t.name for t in TOOLS if t.approval is not None}
+# the contract minor that brought an approval kind newer than contract 2's first: a client below it is never
+# sent nor listed its cards (`served`)
+KIND_FROM: dict[str, str] = {"calendar_create_batch": "2.13"}
 DETAILS_MAX_LINES = 8
 DETAIL_MAX = 200
 SUMMARY_MAX = 500
+
+
+def served(kind: str, contract: str | None) -> bool:
+    """A client that speaks `contract` (None: it named none) may be sent and listed cards of `kind`."""
+    since = KIND_FROM.get(kind)
+    return since is None or (contract is not None and versions.negotiated_at_least(contract, since))
 
 
 def fit(text: str, limit: int) -> str:
@@ -62,9 +72,12 @@ def fit(text: str, limit: int) -> str:
     return cut + "…"
 
 
-def fit_details(lines: list[str]) -> list[str]:
-    """The protocol's limits: at most 8 lines of at most 200 characters."""
-    return [fit(line, DETAIL_MAX) for line in lines if line.strip()][:DETAILS_MAX_LINES]
+def fit_details(lines: list[str], kept: list[str] | tuple[str, ...] = ()) -> list[str]:
+    """The protocol's limits: at most 8 lines of at most 200 characters. `kept` (the lines naming where
+    outside text came from) come last and are never dropped: `lines` fill only the room they leave."""
+    tail = [fit(line, DETAIL_MAX) for line in kept if line.strip()][:DETAILS_MAX_LINES]
+    head = [fit(line, DETAIL_MAX) for line in lines if line.strip()]
+    return [*head[: DETAILS_MAX_LINES - len(tail)], *tail]
 
 
 TEXT_LINE_PREFIXES = ("Testo: ", "Text: ")  # an email's text (pisa.domain.actions.text_line)
@@ -162,6 +175,8 @@ def act_of(payload: dict[str, Any]) -> dict[str, Any]:
     act = {k: v for k, v in payload.items() if k not in LATCH_EXCLUDED}
     if isinstance(act.get("body"), dict):
         act["body"] = {k: v for k, v in act["body"].items() if k not in ("id", "extendedProperties")}
+    if isinstance(act.get("drafts"), list):  # a batch's events: each one's act, without its own ids
+        act["drafts"] = [act_of(d) if isinstance(d, dict) else d for d in act["drafts"]]
     return act
 
 

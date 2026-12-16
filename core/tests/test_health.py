@@ -138,7 +138,26 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 # Place loses `apple_id`, PlaceDetails `apple_place_id`, PlaceKey `key_id` (and forbids unknown fields),
 # PlaceProvider.id and PlacesSettings' orders lose `apple`. Each place names its provider (google, osm or
 # user): PlaceSources.search becomes that enum (never null), PlaceSummary gains `provider`.
-PUBLISHED_CONTRACT_SHA256 = "c43dc01ed2bbf2d1260c78863625ad5026f18587fcf146df44a57ebc8b2b5f3a"
+# 0.1.20 (contract 2.13, additive): the discovery's 2.13 line (DiscoveryContract, ServerDiscovery's example);
+# GET /v1/conversations/{id}/turns says a places card's `pick` and `findings` go only to a 2.13 client.
+# Spaces: GET /v1/spaces, GET and DELETE /v1/spaces/{id}, POST .../ops and .../undo, GET .../history and
+# .../pdf (Spaces, SpaceSummary, Space, SpaceBlock, SpaceOp, SpaceOpsIn, SpaceChanged, SpaceHistory,
+# SpaceHistoryEntry, SpacePdfManifest, PdfBlock); the export and erase family `spaces` (SpacesExport,
+# SpaceExported; EraseIn, EraseJob, ErasePreview); ErrorBody's `space_conflict` code with its `revision`.
+# A space's new events on one card: the approval kind `calendar_create_batch` (Approval, ApprovalDetail)
+# and ApprovalDetail.events (BatchEvent).
+# Recipes: GET /v1/recipes, DELETE /v1/recipes/{id} and POST /v1/recipes/changes/{change_id}/undo (Recipes,
+# Recipe, RecipeGap, ConsolidationChange).
+# The batched card after review: BatchEvent.status gains `unclear` and `undone`; GET /v1/approvals says a kind
+# newer than the client's contract (a 2.13 card) is left out for it.
+# The re-review (2.13, additive): GET /v1/data/export takes `recipes` (RecipesExport, RecipeExported),
+# as `pisa data export recipes`; ErrorBody's code `change_superseded` (409: a night's change he changed
+# since, whose undo changes nothing); GET /v1/approvals/{id} says a kind newer than the client's contract
+# is 404 for it.
+# After the E1 fixes (2.13, additive): the spaces export's ops carry their `inverse` (SpaceExportedOp); the
+# recipes export carries the runs and the skipped count (RecipeRun, RunCall, RunValue, RunEvent, RunCheck);
+# the approvals descriptions after the batch fixes.
+PUBLISHED_CONTRACT_SHA256 = "429f1054c0ffe870467c9bb3a8e4f71354feab471347d899bc282bf691e2e9cc"
 
 
 def _contract(doc: dict[str, object]) -> str:

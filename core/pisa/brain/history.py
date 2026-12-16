@@ -37,6 +37,7 @@ from pisa.brain.untrusted import LIST_KINDS, OWN_KINDS, data_block
 from pisa.domain import results
 from pisa.domain.ai import CHARS_PER_TOKEN
 from pisa.domain.places import as_place_ids, as_the_card
+from pisa.domain.spaces import as_event_ids
 from pisa.domain.tools import SHOW_GLYPH_MATRIX
 
 BUDGET_TOKENS = 12_000  # FACT: the user's target for the history of one call
@@ -215,8 +216,8 @@ def restored(raw: list[Any], *, whole: bool) -> list[ModelMessage]:
     else each result as its one-line receipt (framed as data, titles may come from an invite)."""
     try:
         # a Google place kept as its mark is its id here: read again with place_details (D-183); a Google
-        # value kept as the fact mark is the card's words
-        messages = ModelMessagesTypeAdapter.validate_python(as_the_card(as_place_ids(raw)))
+        # value kept as the fact mark is the card's words; a Ticketmaster event kept as its mark is its id
+        messages = ModelMessagesTypeAdapter.validate_python(as_event_ids(as_the_card(as_place_ids(raw))))
     except ValueError:
         return []
     out: list[ModelMessage] = []

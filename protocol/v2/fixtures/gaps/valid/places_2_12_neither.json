@@ -1,0 +1,265 @@
+{
+  "gap": "places.pick",
+  "check": "server_frame",
+  "why": "A client below 2.13 gets a places surface with neither pick nor findings, as in 2.12.",
+  "v1": {
+    "v": 1,
+    "id": "00000000-0000-4000-8000-000000009104",
+    "ts": "2026-10-31T14:02:11+01:00",
+    "type": "present",
+    "present_id": "00000000-0000-4000-8000-000000009204",
+    "reply_to": "00000000-0000-4000-8000-000000009004",
+    "object": {
+      "object_id": "places:00000000-0000-4000-8000-000000000801",
+      "kind": "places",
+      "revision": 0,
+      "data": {
+        "title": "Terrazze sul fiume, aperte ora",
+        "request": "una terrazza sul fiume, aperta ora, cucina italiana",
+        "places": [
+          {
+            "place_id": "00000000-0000-4000-8000-000000000501",
+            "name": "Osteria sul Ponte",
+            "why": "Terrazza sul fiume, cucina italiana, aperta fino alle 23:00",
+            "checks": [
+              {
+                "requirement": "terrazza",
+                "status": "verified",
+                "source": "Google (outdoor seating)"
+              },
+              {
+                "requirement": "vista sul fiume",
+                "status": "verified",
+                "source": "https://www.example-guida.it/terrazze-sul-fiume"
+              },
+              {
+                "requirement": "aperta ora",
+                "status": "verified",
+                "source": "Google (orari)"
+              },
+              {
+                "requirement": "cucina italiana",
+                "status": "likely",
+                "source": "recensioni"
+              }
+            ],
+            "distance_m": 850,
+            "travel_min": 11,
+            "open_now": true,
+            "rating": 4.5,
+            "sources": [
+              {
+                "title": "Le terrazze sul fiume",
+                "url": "https://www.example-guida.it/terrazze-sul-fiume"
+              }
+            ],
+            "lat": 45.451,
+            "lon": 9.08,
+            "photo_count": 10,
+            "rating_count": 412,
+            "price_level": 2,
+            "closes_at": "2026-10-23T23:00:00+02:00",
+            "opens_at": null,
+            "menu_url": "https://www.osteriasulponte.example.it/menu",
+            "fits": [
+              "tranquillo",
+              "non una catena"
+            ],
+            "different": false,
+            "provider": "google"
+          },
+          {
+            "place_id": "00000000-0000-4000-8000-000000000502",
+            "name": "Bistrot dell'Ansa",
+            "why": "Qualcosa di diverso: un bistrot francese invece della solita trattoria, terrazza con vista",
+            "checks": [
+              {
+                "requirement": "terrazza",
+                "status": "verified",
+                "source": "Google (outdoor seating)"
+              },
+              {
+                "requirement": "vista sul fiume",
+                "status": "likely",
+                "source": "recensioni"
+              },
+              {
+                "requirement": "aperta ora",
+                "status": "verified",
+                "source": "Google (orari)"
+              },
+              {
+                "requirement": "cucina italiana",
+                "status": "unknown",
+                "source": ""
+              }
+            ],
+            "distance_m": 1400,
+            "travel_min": null,
+            "open_now": true,
+            "rating": 4.2,
+            "sources": [],
+            "lat": 45.452,
+            "lon": 9.079,
+            "photo_count": 6,
+            "rating_count": 188,
+            "price_level": null,
+            "closes_at": null,
+            "opens_at": null,
+            "menu_url": null,
+            "fits": [],
+            "different": true,
+            "provider": "google"
+          }
+        ]
+      }
+    },
+    "purpose": "Le due terrazze che rispondono a quello che hai chiesto",
+    "focus": "take",
+    "lang": "it-IT"
+  },
+  "frame": {
+    "seq": 2,
+    "threadId": "thread-conversation",
+    "runId": "run-9d6ba167-e9ec-5aa3-a93c-7951b40c836a",
+    "event": {
+      "type": "ACTIVITY_SNAPSHOT",
+      "timestamp": 1763460000080,
+      "messageId": "places:00000000-0000-4000-8000-000000000801",
+      "activityType": "a2ui-surface",
+      "content": {
+        "a2ui_operations": [
+          {
+            "version": "1.0",
+            "createSurface": {
+              "surfaceId": "places:00000000-0000-4000-8000-000000000801",
+              "catalogId": "urn:pisa:a2ui:catalog:core:1",
+              "components": [
+                {
+                  "id": "c1",
+                  "component": "Text",
+                  "text": "Terrazze sul fiume, aperte ora",
+                  "variant": "headline"
+                },
+                {
+                  "id": "c2",
+                  "component": "PlaceSummary",
+                  "placeId": "00000000-0000-4000-8000-000000000501",
+                  "name": "Osteria sul Ponte",
+                  "why": "Terrazza sul fiume, cucina italiana, aperta fino alle 23:00",
+                  "distanceM": 850,
+                  "travelMin": 11,
+                  "openNow": true,
+                  "rating": 4.5,
+                  "ratingCount": 412,
+                  "priceLevel": 2,
+                  "closesAt": "2026-10-23T23:00:00+02:00",
+                  "lat": 45.451,
+                  "lon": 9.08,
+                  "photoCount": 10,
+                  "fits": [
+                    "tranquillo",
+                    "non una catena"
+                  ],
+                  "different": false,
+                  "checks": [
+                    {
+                      "id": "k0",
+                      "component": "Check",
+                      "requirement": "terrazza",
+                      "status": "verified",
+                      "source": "Google (outdoor seating)"
+                    },
+                    {
+                      "id": "k1",
+                      "component": "Check",
+                      "requirement": "vista sul fiume",
+                      "status": "verified",
+                      "source": "https://www.example-guida.it/terrazze-sul-fiume"
+                    },
+                    {
+                      "id": "k2",
+                      "component": "Check",
+                      "requirement": "aperta ora",
+                      "status": "verified",
+                      "source": "Google (orari)"
+                    },
+                    {
+                      "id": "k3",
+                      "component": "Check",
+                      "requirement": "cucina italiana",
+                      "status": "likely",
+                      "source": "recensioni"
+                    }
+                  ],
+                  "fallback": "Osteria sul Ponte: Terrazza sul fiume, cucina italiana, aperta fino alle 23:00 (850 m)"
+                },
+                {
+                  "id": "c3",
+                  "component": "PlaceSummary",
+                  "placeId": "00000000-0000-4000-8000-000000000502",
+                  "name": "Bistrot dell'Ansa",
+                  "why": "Qualcosa di diverso: un bistrot francese invece della solita trattoria, terrazza con vista",
+                  "distanceM": 1400,
+                  "openNow": true,
+                  "rating": 4.2,
+                  "ratingCount": 188,
+                  "lat": 45.452,
+                  "lon": 9.079,
+                  "photoCount": 6,
+                  "different": true,
+                  "checks": [
+                    {
+                      "id": "k0",
+                      "component": "Check",
+                      "requirement": "terrazza",
+                      "status": "verified",
+                      "source": "Google (outdoor seating)"
+                    },
+                    {
+                      "id": "k1",
+                      "component": "Check",
+                      "requirement": "vista sul fiume",
+                      "status": "likely",
+                      "source": "recensioni"
+                    },
+                    {
+                      "id": "k2",
+                      "component": "Check",
+                      "requirement": "aperta ora",
+                      "status": "verified",
+                      "source": "Google (orari)"
+                    },
+                    {
+                      "id": "k3",
+                      "component": "Check",
+                      "requirement": "cucina italiana",
+                      "status": "unknown"
+                    }
+                  ],
+                  "fallback": "Bistrot dell'Ansa: Qualcosa di diverso: un bistrot francese invece della solita trattoria, terrazza con vista (1400 m)"
+                },
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "c1",
+                    "c2",
+                    "c3"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "pisa": {
+          "purpose": "Le due terrazze che rispondono a quello che hai chiesto",
+          "focus": "take",
+          "fallbackText": "Terrazze sul fiume, aperte ora\nOsteria sul Ponte: Terrazza sul fiume, cucina italiana, aperta fino alle 23:00 (850 m)\nBistrot dell'Ansa: Qualcosa di diverso: un bistrot francese invece della solita trattoria, terrazza con vista (1400 m)",
+          "lang": "it-IT",
+          "replyTo": "00000000-0000-4000-8000-000000009004"
+        }
+      }
+    }
+  }
+}

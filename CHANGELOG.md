@@ -7,6 +7,22 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.20
+
+Contract 2.13. Migrations 0052, 0053 and 0054. Apps on contract 2.12 keep working; spaces, the pick, the linked findings card and one-yes calendar events need an app build with contract 2.13.
+
+- **Spaces.** pisa keeps a lasting page for a trip, a project or a week: a schedule, a checklist, a map with the walk between places, events and sources. You tick, reorder and remove its parts in the app, and undo a change. When Google places are on (your key and your OK in Settings → Places), a schedule's hours at each place come from Google, and the walking times from Google's routes.
+- **Events from Ticketmaster.** Ask what's on, and pisa finds concerts and shows near you, with a link to buy on Ticketmaster. It needs a Ticketmaster key that you add to your server.
+- **Several calendar events with one yes.** pisa puts a space's schedule into your calendar on one card; you can still undo each event on its own.
+- **pisa's pick on a places card.** When pisa recommends one of the places it shows, the card marks it.
+- **One card for places and their findings.** An answer that shows places and what pisa found about them sends one card, which opens the findings.
+- **Older conversations no longer keep the phone's and Apple's map results.** pisa rewrites them once when it starts. Place details whose map pisa can't tell are left as they are, and `pisa doctor` says how many.
+- **Erasing your places also erases the cities looked up where they were.**
+- **pisa learns recipes and tidies up at night.** When pisa does something well with the tools it already has, it keeps the steps as a recipe and uses them next time; the morning briefing says what it learned. At night it also keeps the tastes you showed that day and merges duplicates, and each change can be undone. What a recipe would need and pisa can't add stays on a list. For now you see them and act on them on your server: `pisa recipes list` shows your recipes, that list and the night's changes; `pisa recipes remove <id>` removes a recipe; `pisa recipes undo <change_id>` undoes a night's change. The app's screen for them comes with a later app build.
+- **Directions to a Google place open the route.** The link pisa sends now opens Google Maps' directions from where you are, in your mode (walking, transit, driving or cycling), not just the place.
+- **pisa never says it started a route the phone didn't open.** Besides "opened", pisa no longer says it started, activated, set or put the route on your screen unless the phone took the directions.
+- **Recipes leave your old messages free to go.** When your messages' retention removes old messages, recipes keep their rows and lose only the link to the message.
+
 ### 0.1.19.1
 
 Contract 2.12, unchanged. No migration. Use it with the pisa app build 78 or 79.

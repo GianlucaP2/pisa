@@ -1,0 +1,19 @@
+{
+  "space_id": "00000000-0000-4000-8000-000000052301",
+  "title": "Firenze, sabato",
+  "revision": 4,
+  "ai_label": "Composto da pisa (IA)",
+  "blocks": [
+    {"type": "section", "title": "Mattina"},
+    {"type": "schedule", "items": [
+      {"start": "2026-12-12T09:00:00+01:00", "end": "2026-12-12T09:45:00+01:00", "label": "il bar di Gino",
+       "link": "https://www.google.com/maps/search/?api=1&query=il%20bar%20di%20Gino&query_place_id=ChIJFakeGino0000"},
+      {"start": "2026-12-12T10:00:00+01:00", "end": "2026-12-12T12:30:00+01:00",
+       "link": "https://www.google.com/maps/search/?api=1&query=place&query_place_id=ChIJFakeMuseo000"},
+      {"start": "2026-12-12T15:00:00+01:00", "title": "Passeggiata sul fiume"}
+    ]},
+    {"type": "checklist", "title": "Prima di partire", "items": [
+      {"text": "biglietti del museo", "done": true}, {"text": "caricatore", "done": false}
+    ]}
+  ]
+}

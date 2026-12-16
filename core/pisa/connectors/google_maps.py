@@ -13,6 +13,7 @@ what it needs.
 | photos (one photo asked) | photos only: that moment's names, never kept | Place Details Pro |
 | photo | getMedia, skipHttpRedirect: a short-lived URL | Place Photo |
 | route (one leg) | duration, distance, encoded polyline | Compute Routes Pro (driving), else Essentials |
+| walk_legs (a walk with waypoints) | each leg's duration, distance, polyline | Compute Routes Essentials |
 | travel | route matrix elements | Route Matrix Pro (driving, TRAFFIC_AWARE), else Essentials |
 
 `reservable` is an Atmosphere field at Google, so only the sheet asks it. No call asks Text Search
@@ -68,7 +69,10 @@ DETAILS_REVIEWS_MASK = (
 )
 PHOTOS_MASK = "photos"  # the names and attributions of a place's photos, asked when one photo is
 ROUTE_MASK = "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"
+LEGS_MASK = "routes.legs.duration,routes.legs.distanceMeters,routes.legs.polyline.encodedPolyline"
+WALK_INTERMEDIATES_MAX = 10  # waypoints a walking computeRoutes call takes here (Google allows more)
 PHOTOS_MAX = 10
+KEY_REJECTED = "Google rejected the Maps key"  # how a refused key's error begins, whatever the call
 MATRIX_MASK = "originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration"
 TRAVEL_MODE: dict[str, str] = {"drive": "DRIVE", "transit": "TRANSIT", "walk": "WALK", "bike": "BICYCLE"}
 PRICE_LEVEL = {
@@ -130,7 +134,7 @@ class GoogleMaps:
                 )
             if response.status_code in (400, 403) and "API key" in reason:
                 raise PlaceProviderError(
-                    f"Google rejected the Maps key (HTTP {response.status_code}{detail}).",
+                    f"{KEY_REJECTED} (HTTP {response.status_code}{detail}).",
                     response.status_code,
                 )
             raise PlaceProviderError(
@@ -278,6 +282,36 @@ class GoogleMaps:
             routes[0].get("distanceMeters"),
             polyline if isinstance(polyline, str) else None,
         )
+
+    async def walk_legs(self, stops: list[Coord]) -> list[Leg] | None:
+        """A walk through `stops` (the first to the last, the ones between as intermediates, at most
+        WALK_INTERMEDIATES_MAX) in one computeRoutes call: each leg's minutes (rounded up), distance and
+        encoded polyline, in order. None when Google has no such walk."""
+        if not 2 <= len(stops) <= WALK_INTERMEDIATES_MAX + 2:
+            raise PlaceProviderError(f"A walk goes through 2 to {WALK_INTERMEDIATES_MAX + 2} stops.")
+        body: dict[str, Any] = {
+            "origin": _waypoint(stops[0]),
+            "destination": _waypoint(stops[-1]),
+            "intermediates": [_waypoint(s) for s in stops[1:-1]],
+            "travelMode": TRAVEL_MODE["walk"],
+        }
+        data = await self._call("POST", COMPUTE_ROUTES, LEGS_MASK, self.usage_for_route("walk"), body=body)
+        routes = data.get("routes") if isinstance(data, dict) else None
+        legs = (routes[0].get("legs") if routes else None) or []
+        out: list[Leg] = []
+        for leg in legs:
+            seconds = _seconds(leg.get("duration"))
+            if seconds is None:
+                return None
+            polyline = (leg.get("polyline") or {}).get("encodedPolyline")
+            out.append(
+                Leg(
+                    math.ceil(seconds / 60),
+                    leg.get("distanceMeters"),
+                    polyline if isinstance(polyline, str) else None,
+                )
+            )
+        return out if len(out) == len(stops) - 1 else None
 
     async def find_id(self, query: str, *, near: Coord | None, lang: str) -> tuple[str, Coord | None] | None:
         body: dict[str, Any] = {"textQuery": query, "pageSize": 1, "languageCode": lang[:2]}

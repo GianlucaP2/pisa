@@ -387,7 +387,8 @@ def test_the_tool_is_deferred_and_returns_own_records_as_data() -> None:
         return [t.name for t in seen if not t.defer_loading]
 
     without, with_ = offered(False), offered(True)
-    assert "recall" not in with_ and len(with_) == 40 and with_ == without  # the first request keeps its 40
+    # the first request keeps its 35 (the place and page tools load once a search returned results)
+    assert "recall" not in with_ and len(with_) == 35 and with_ == without
     assert "recall" in {t.name for t in hidden}
     for query in (["recall"], ["memory of his days"], ["where was he with whom"], ["ricordi"]):
         assert "recall" in tool_search.search(None, query, hidden), query
@@ -742,7 +743,9 @@ def test_the_first_request_is_byte_identical_with_the_memory_tables_empty_or_ful
         db.execute("TRUNCATE messages, conversations, pisa_decisions, notifications, devices CASCADE")
     assert seen[0] == seen[1]  # +0 chars and +0 tools with the memory's rows
     # no provider key here: three place and web tools are not there (`UNSET_TOOLS`)
-    assert "recall" not in json.loads(seen[0][3]) and len(json.loads(seen[0][3])) == 37
+    # the space tools go only to an app that shows spaces, 2.13 (none connected here); the place and page
+    # tools (place_details, show_place, compare_places, open_at, read_page) load once a search answered
+    assert "recall" not in json.loads(seen[0][3]) and len(json.loads(seen[0][3])) == 32
 
 
 def test_the_memory_screen_days_sources_correct_forget_and_stanotte(client, db, clock) -> None:  # type: ignore[no-untyped-def]

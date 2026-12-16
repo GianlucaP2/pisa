@@ -44,8 +44,10 @@ from pisa.brain.answer_tools import add_answer_tools
 from pisa.brain.app_tools import AppAction, SettingChanges, add_app_tools, add_setting_tools
 from pisa.brain.autopilot_tools import add_autopilot_tools
 from pisa.brain.broker import Broker, BrokerRails, broker_of
+from pisa.brain.calendar_batch_tools import CalendarBatchData, add_calendar_batch_tools
 from pisa.brain.call import REASONING_TOKENS
 from pisa.brain.drawing_tools import DrawingAsk, DrawingTurn, SeenResults, add_drawing_tools, drawing_box_on
+from pisa.brain.event_tools import EventsData, add_event_tools
 from pisa.brain.executor import Executor, PlanTurn
 from pisa.brain.executor import offered as plan_offered
 from pisa.brain.executor_tools import add_executor_tools
@@ -84,6 +86,7 @@ from pisa.brain.research_tools import add_research_tools
 from pisa.brain.research_turn import ResearchTurn
 from pisa.brain.ritual_tools import add_ritual_tools
 from pisa.brain.source_tools import add_source_tools
+from pisa.brain.space_tools import add_space_tools
 from pisa.brain.spoken import NOT_READY, Round, finish_said, with_streamed
 from pisa.brain.storyline_tools import add_storyline_tools
 from pisa.brain.task_tools import add_now, add_task_control_tools, complete_now
@@ -153,6 +156,7 @@ from pisa.ports.people import PeopleData
 from pisa.ports.profile import ProfileData
 from pisa.ports.public_data import PublicData, StarterSkills
 from pisa.ports.rituals import PlaceNotesData, RitualsData
+from pisa.ports.spaces import SpacesData
 from pisa.ports.trips import TripsData
 from pisa.ports.views import ViewsData
 from pisa.ports.world import WorldData
@@ -584,9 +588,12 @@ class ToolFamilies:
 
     data: AssistantData | None = None
     places: PlaceData | None = None
+    events: EventsData | None = None  # Ticketmaster's events (`find_events`): the operator's key is set
+    calendar_batch: CalendarBatchData | None = None  # a space's new events on one card (`create_events`)
     actions: ActionsData | None = None
     profile: ProfileData | None = None
     views: ViewsData | None = None
+    spaces: SpacesData | None = None  # his spaces (open, read, change)
     trips: TripsData | None = None
     people: PeopleData | None = None
     rituals: tuple[RitualsData, PlaceNotesData] | None = None
@@ -653,6 +660,9 @@ class TurnContext(ToolFamilies):
     # declares `when=` and is not offered unless it holds. None: not known (a listing, an eval), nothing is
     # withheld by a condition, and the Learn family is offered only by a listing of every tool (`defer` off)
     rows: frozenset[str] | None = None
+    # the conversation's earlier turns showed places (a kept frame holds a place id): the place tools load
+    # at once, as after this turn's own search (state, never their words)
+    places_shown: bool = False
     # the experimental features on this install (`domain.experimental`): a tool says only what will happen
     enabled: frozenset[str] = experimental.ALL
     # the plans the turn has run (the executor's per-turn cap); one per turn, shared by a fallback's rerun
@@ -677,6 +687,7 @@ class _Built:
     timezone: str
     gate: Gate | None = None
     as_event: "AsEvent | None" = None
+    spaces: set[str] = dataclasses.field(default_factory=set)  # the spaces returned this turn
 
 
 @dataclass(frozen=True)
@@ -728,6 +739,7 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
     # registered, so the tools and their bytes are the same on every turn (the cached prefix), but the search
     # never finds them, nothing reveals them and the broker does not list them
     held_back: set[str] = set()
+    spaces: set[str] = set()  # the spaces open_space or read_space returned this turn (filled by them)
 
     def unoffered(name: str) -> bool:
         """`run_plan` in a turn that is not clean now: the model never sees it (asked before each request)."""
@@ -744,11 +756,36 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
             wanted |= {"my_drawing"}
         if c.memoria is not None and held.notes:  # one of their notes
             wanted |= {memoria_tools.FIND}
+        # a tool that acts on a result, once that result is in the turn: a space, places, a web search's pages
+        if spaces:
+            wanted |= tool_search.ON_A_SPACE
+        # found this turn, the last research's (kept), or shown by an earlier turn of the conversation
+        if turn.places or turn.earlier is not None or c.places_shown:
+            wanted |= tool_search.ON_PLACES
+        if turn.urls:
+            wanted |= tool_search.ON_PAGES
         return wanted - held_back
 
     async def reveal_offers(messages: list[ModelMessage]) -> list[ModelMessage]:
         """The turn's offers revealed by reference in the turn's first request, after the
-        cached prefix; the tool list itself is the one every turn sends."""
+        cached prefix; the tool list itself is the one every turn sends. A tool that acts on a result joins
+        the newest request once that result is in the turn (one the model has not answered yet)."""
+        newest = messages[-1] if messages else None
+        # a later round: the newest request carries the results of the round before
+        if (
+            reveal
+            and isinstance(newest, ModelRequest)
+            and any(isinstance(p, ToolReturnPart) for p in newest.parts)
+        ):
+            shown = {n for m in messages if isinstance(m, ModelRequest) for p in m.parts
+                     if isinstance(p, ToolAvailabilityDeltaPart) for n in p.tools_added}  # fmt: skip
+            later = sorted(((await offers()) & deferred_names & tool_search.ON_RESULTS) - shown)
+            if not later:
+                return messages
+            joined = dataclasses.replace(
+                newest, parts=[ToolAvailabilityDeltaPart(tools_added=later), *newest.parts]
+            )
+            return [*messages[:-1], joined]
         if not reveal or any(
             isinstance(p, ToolAvailabilityDeltaPart) for m in messages if isinstance(m, ModelRequest)
             for p in m.parts
@@ -774,13 +811,19 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
         )
         return [*messages[:at], revealed, *messages[at + 1 :]]
 
+    at_start: list[frozenset[str]] = []  # the offers as the turn started (a model that can't reveal)
+
     async def offered_at_once(ctx: Any, defs: list[ToolDefinition]) -> list[ToolDefinition]:
-        """On a model that can't reveal by reference, the turn's offers after every other tool.
-        the list is the same on every round of the turn: the research-only list (the tools research
-        doesn't need left the requests once a research tool was called) changed the tools mid-turn, so the
-        turn's earlier thinking was refused and the cached prefix missed; the tools now cost a cache read."""
+        """On a model that can't reveal by reference, the turn's offers as the turn started, after every
+        other tool: the list is the same on every round of the turn (a list that changed mid-turn had the
+        turn's earlier thinking refused and the cached prefix missed). A tool that acts on a later result
+        is found through search_tools there."""
         defs = [d for d in defs if not unoffered(d.name) and (d.defer_loading or d.name not in held_back)]
-        return defs if reveal else tool_search.offered(defs, await offers())
+        if reveal:
+            return defs
+        if not at_start:
+            at_start.append(await offers())
+        return tool_search.offered(defs, at_start[0])
 
     def next_round(messages: list[ModelMessage]) -> list[ModelMessage]:
         turn.next_round()
@@ -847,13 +890,14 @@ def build_agent(model: Model, context: TurnContext, /) -> Agent[None, str]:
                 ),
                 max_results=tool_search.MAX_RESULTS,
                 tool_description=tool_search.DESCRIPTION,
+                parameter_description=tool_search.QUERIES_DOC,
             ),
         ],
     )
 
     broker.attach(agent)
     screen = c.screen or (lambda: None)
-    built = _Built(agent, c, held, turn, drawing, screen, timezone)
+    built = _Built(agent, c, held, turn, drawing, screen, timezone, spaces=spaces)
     built.gate = _gate(data, profile, held)
     built.as_event = _as_event(c, held, timezone)
     for group in GROUPS:  # each family whose service this Pisa has, in one order
@@ -1214,6 +1258,11 @@ GROUPS: tuple[ToolGroup, ...] = (
     # Pisa's own views
     ToolGroup("views", _has(lambda c: c.views),
               lambda b: add_view_tools(b.agent, cast(ViewsData, b.context.views), b.screen, b.held)),
+    # his spaces: open and read one (offered on every turn, spoken or typed), then change it
+    ToolGroup("spaces", _has(lambda c: c.spaces),
+              lambda b: add_space_tools(b.agent, cast(SpacesData, b.context.spaces), b.screen, b.held,
+                                        lambda: list(zip(b.drawing.tools, b.drawing.results, strict=True)),
+                                        b.spaces)),
     # off until the user's phone has passed the box's device checks
     ToolGroup("drawing", lambda b: drawing_box_on(),
               lambda b: add_drawing_tools(b.agent, b.drawing, b.screen, b.context.views, b.held)),
@@ -1231,6 +1280,9 @@ GROUPS: tuple[ToolGroup, ...] = (
               lambda b: add_learn_tools(b.agent, cast(LearnData, b.context.learn), b.held)),
     ToolGroup("tasks", _has(lambda c: c.data), _tasks),  # their agenda, tasks, plan and the day's follow-up
     ToolGroup("places", _has(lambda c: c.places), _places),  # places, the web, the research answer
+    # events from Ticketmaster, the official source
+    ToolGroup("events", _has(lambda c: c.events), lambda b: add_event_tools(
+        b.agent, cast(EventsData, b.context.events), b.timezone, b.context.clock)),
     # what the user tells Pisa about themselves, from their own words only
     ToolGroup("profile", _has(lambda c: c.profile),
               lambda b: add_profile_tools(b.agent, cast(ProfileData, b.context.profile), b.held)),
@@ -1258,6 +1310,9 @@ GROUPS: tuple[ToolGroup, ...] = (
               lambda b: add_action_tools(
                   b.agent, b.context.actions, b.context.places, b.context.compose, b.context.call)),
     # money that comes back, warranties, promises
+    # a space's new events, one card for all of them
+    ToolGroup("calendar_batch", _has(lambda c: c.calendar_batch), lambda b: add_calendar_batch_tools(
+        b.agent, cast(CalendarBatchData, b.context.calendar_batch))),
     ToolGroup("money", _has(lambda c: c.money),
               lambda b: add_money_tools(b.agent, cast(MoneyData, b.context.money), b.held, b.screen)),
     ToolGroup("handoffs", _has(lambda c: c.handoffs), _handoffs),  # Pisa prepares, the user taps
@@ -1467,7 +1522,6 @@ def add_task_tools(
         most urgent few): say that, and read a group only when the user asks for it.
 
         Args:
-            status: open (default), done or all.
             group: one group of open tasks: overdue, today (due today, overdue and with no date, each
                 apart), week (the next 7 days), later, undated.
             skip: how many of the list to skip (the "and N more" of the last answer).
@@ -1787,11 +1841,7 @@ def add_task_tools(
     @tool(agent, "read", outside="email", tier="always", output=TEXT)
     async def read_my_email(email_id: str) -> str:
         """One email's whole text, by its id from search_my_email ("[…]"): read it when they ask what an email
-        says, where or when it tells them to go, or a detail its preview lacks.
-
-        Args:
-            email_id: the id shown beside the email in search_my_email's results.
-        """
+        says, where or when it tells them to go, or a detail its preview lacks."""
         return await _email(email_id)
 
 

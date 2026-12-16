@@ -52,7 +52,7 @@ from pisa.domain.owner import Owner
 from pisa.domain.reasons import purpose_said
 from pisa.infra import locks
 from pisa.logging import get_logger
-from pisa.ports.push import ApprovalStates, LiveDevices, OutgoingApproval, PushSender
+from pisa.ports.push import AppContracts, ApprovalStates, LiveDevices, OutgoingApproval, PushSender
 from pisa.services import decisions as decision_log
 from pisa.services import guardian, presence, signing_policy
 from pisa.services.notifications import enqueue
@@ -128,6 +128,14 @@ class HandOver(PisaError):
         super().__init__("provider_error", message, "")
 
 
+class OwnLine(PisaError):
+    """A `biometric_required` refusal whose line says what to do (open the app, open the card): a talk says
+    that line, never the Face ID line."""
+
+    def __init__(self, message: str, action: str) -> None:
+        super().__init__("biometric_required", message, action)
+
+
 class Unclear(PisaError):
     """The executor's call may have happened (no answer, a server error): nothing proves it didn't. The
     approval fails with `outcome_unknown`: it is read back (`settle`), never run again."""
@@ -148,12 +156,30 @@ Verify = Callable[[dict[str, Any], Outcome], Awaitable[bool]]
 # an approval of the kind closed without running: the user said no, or it lapsed ("rejected" | "expired");
 # called with the approval's id, so its follow-up is told once per approval however many paths close it
 Closed = Callable[[str, dict[str, Any], str], Awaitable[None]]
+# what the card of an approval that holds several acts adds to its detail (`events`: a space's new events)
+Detail = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+# an approval of the kind answered only on its card, never by a spoken or a notification yes: the refusal's
+# line in the approval's language, or None when any yes counts (a space's many events, or after outside text)
+CardOnly = Callable[[dict[str, Any], str], str | None]
 # Google's own approval prompt (a send's): answered by the person on the phone, never by a spoken yes
 PROVIDER_PROMPT = "google"
+# a tap or a notification's yes to a card newer than 2.12 from a device whose app hasn't connected since the
+# process started (its contract unknown): refused, never let through
+OPEN_THE_APP = {
+    "it-IT": "Apri pisa per approvarla.",
+    "en-US": "Open pisa to approve it.",
+}
 ON_THE_PHONE = {
     "it-IT": "Alla richiesta di Google si risponde sul telefono, dalla sua scheda.",
     "en-US": "Google's request is answered on the phone, on its card.",
 }
+
+
+def _served_row(row: dict[str, Any], contract: str | None) -> bool:
+    """A client that speaks `contract` may see this approval: its kind is served, and an event of a space's
+    batch (its own approval, kept under the card's yes) only where the card's kind is."""
+    batch = "calendar_create_batch" if (row["payload"] or {}).get("batch") else None
+    return rules.served(row["kind"], contract) and (batch is None or rules.served(batch, contract))
 
 
 class ApprovalsService:
@@ -179,6 +205,8 @@ class ApprovalsService:
         self._verify: dict[str, Verify] = {}
         self._closed: dict[str, Closed] = {}
         self._settle: dict[str, Settle] = {}
+        self._detail: dict[str, Detail] = {}
+        self._card_only: dict[str, CardOnly] = {}
 
     def later(self, job: Awaitable[None]) -> None:
         """Run `job` in the background (kept alive until it ends; a failure is logged)."""
@@ -209,8 +237,14 @@ class ApprovalsService:
         verify: Verify | None = None,
         closed: Closed | None = None,
         settle: Settle | None = None,
+        detail: Detail | None = None,
+        card_only: CardOnly | None = None,
     ) -> None:
         self._execute[kind] = execute
+        if card_only is not None:
+            self._card_only[kind] = card_only
+        if detail is not None:
+            self._detail[kind] = detail
         if settle is not None:
             self._settle[kind] = settle
         if undo is not None:
@@ -255,7 +289,7 @@ class ApprovalsService:
         approval_id = approval_id or uuid.uuid4()
         # the card names the part only outside text gave ("L'indirizzo viene dalla mail
         # di Marco Rossi"), whichever act asks
-        details = [*details, *(line for line in carried_lines(lang) if line not in details)]
+        sources = [line for line in carried_lines(lang) if line not in details]  # never dropped
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (locks.APPROVALS_CREATE,))
             # the same
@@ -289,7 +323,7 @@ class ApprovalsService:
             ).fetchone()  # fmt: skip
             if same is None and held is None:
                 await self._insert(conn, approval_id, kind, summary, details, payload, requires_biometric,
-                                   device_id, lang, now, origin, latch)  # fmt: skip
+                                   device_id, lang, now, origin, latch, sources)  # fmt: skip
         if same is not None:
             _log.info("approval_repeated", approval_id=str(same[0]), kind=kind)
             return await self._seen(await self._row(same[0]))
@@ -316,7 +350,7 @@ class ApprovalsService:
     async def _insert(
         self, conn: AsyncConnection, approval_id: uuid.UUID, kind: rules.Kind, summary: str,
         details: list[str], payload: dict[str, Any], requires_biometric: bool, device_id: uuid.UUID | None,
-        lang: str, now: datetime, origin: rules.Origin, latch: str,
+        lang: str, now: datetime, origin: rules.Origin, latch: str, sources: list[str],
     ) -> None:  # fmt: skip
         row = await (
             await conn.execute(
@@ -338,7 +372,7 @@ class ApprovalsService:
             "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 approval_id, kind, rules.fit(summary, rules.SUMMARY_MAX),
-                Jsonb(rules.fit_details(details)), Jsonb(payload),
+                Jsonb(rules.fit_details(details, sources)), Jsonb(payload),
                 yescard.needs_face_id(action, requires_biometric), rules.UNDO_MINUTES[kind], device_id, lang,
                 now, now + rules.EXPIRES_AFTER, origin, action.hash, action.tier,
                 Jsonb(marks["field_provenance"]), marks["via"], marks["plan_id"], marks["after_outside"],
@@ -414,6 +448,63 @@ class ApprovalsService:
             return await self._seen(await self._row(approval_id))
         return await self.done_said(approval_id)
 
+    async def done_part(
+        self,
+        parent: uuid.UUID,
+        approval_id: uuid.UUID,
+        kind: rules.Kind,
+        summary: str,
+        details: list[str],
+        payload: dict[str, Any],
+        *,
+        result: str,
+        undo: dict[str, Any] | None,
+        field_provenance: dict[str, Any],
+        unknown: bool = False,
+    ) -> None:
+        """One act of an approval that holds several (a space's new events on one card), done under that
+        approval's yes: a row of its own, `done`, decided as its parent was (when, how, under which policy,
+        from which device), with its own Undo for its kind's window. Its marks are the parent's for it.
+        `unknown`: nobody knows whether it happened; the row is `failed` with `outcome_unknown` and no Undo,
+        and a later outcome for the same act replaces it. Done again for an act already done: nothing
+        changes (a settle, a retry)."""
+        now = self._clock()
+        status, end, code = ("failed", "failed", "outcome_unknown") if unknown else ("done", "done", None)
+        kept = None if unknown else undo
+        async with self._pool.connection() as conn:
+            action = await self._action(conn, kind, payload)
+            await conn.execute(
+                "INSERT INTO approvals (id, kind, summary, details, payload, status, result, "
+                "requires_biometric, undo_minutes, undo, undo_until, device_id, lang, created_at, "
+                "expires_at, decided_at, decided_auth, decided_key_kind, decided_policy, decided_origin, "
+                "executed_at, origin, action_hash, tier, field_provenance, via, plan_id, after_outside, "
+                "latch, end_state, failure_code) "
+                "SELECT %s, %s, %s, %s, %s, %s, %s, false, %s, %s, %s, p.device_id, p.lang, "
+                "p.created_at, p.expires_at, p.decided_at, p.decided_auth, p.decided_key_kind, "
+                "p.decided_policy, p.decided_origin, %s, p.origin, %s, %s, %s, p.via, p.plan_id, "
+                "p.after_outside, %s, %s, %s "
+                "FROM approvals p WHERE p.id = %s "
+                "ON CONFLICT (id) DO UPDATE SET summary = EXCLUDED.summary, details = EXCLUDED.details, "
+                "payload = EXCLUDED.payload, status = EXCLUDED.status, result = EXCLUDED.result, "
+                "undo = EXCLUDED.undo, undo_until = EXCLUDED.undo_until, created_at = EXCLUDED.created_at, "
+                "expires_at = EXCLUDED.expires_at, decided_at = EXCLUDED.decided_at, "
+                "decided_auth = EXCLUDED.decided_auth, decided_key_kind = EXCLUDED.decided_key_kind, "
+                "decided_policy = EXCLUDED.decided_policy, decided_origin = EXCLUDED.decided_origin, "
+                "executed_at = EXCLUDED.executed_at, action_hash = EXCLUDED.action_hash, "
+                "field_provenance = EXCLUDED.field_provenance, latch = EXCLUDED.latch, "
+                "end_state = EXCLUDED.end_state, failure_code = EXCLUDED.failure_code "
+                "WHERE approvals.failure_code = 'outcome_unknown' AND approvals.kind = EXCLUDED.kind",
+                (
+                    approval_id, kind, rules.fit(summary, rules.SUMMARY_MAX),
+                    Jsonb(rules.fit_details(details)), Jsonb(payload), status, result,
+                    rules.UNDO_MINUTES[kind], Jsonb(kept) if kept else None,
+                    rules.undo_until(kind, now) if kept else None, now, action.hash, action.tier,
+                    Jsonb(field_provenance), await self._latch(conn, kind, payload), end, code, parent,
+                ),
+            )  # fmt: skip
+        _log.info("approval_part_done", approval_id=str(approval_id), parent=str(parent), kind=kind,
+                  unknown=unknown)  # fmt: skip
+
     async def done_said(self, approval_id: uuid.UUID) -> dict[str, Any]:
         """After a change ran on the user's word or spoken yes: `action_done` to their device, and
         the approval as it is now."""
@@ -427,16 +518,16 @@ class ApprovalsService:
                 _log.exception("action_done_failed", approval_id=str(approval_id))
         return await self._seen(row)
 
-    async def supersede(self, approval_id: str) -> None:
+    async def supersede(self, approval_id: str, result: str | None = None) -> None:
         """An email's approval replaced by the read-back of a newer version (a later "sì" answers
-        only the latest)."""
+        only the latest); a space's events' card whose drafts changed (`result`: what the card says)."""
         key = _parse(approval_id)
         async with self._pool.connection() as conn:
             found = await (
                 await conn.execute(
-                    "UPDATE approvals SET status = 'superseded' WHERE id = %s AND status = 'pending' "
-                    "RETURNING device_id",
-                    (key,),
+                    "UPDATE approvals SET status = 'superseded', result = coalesce(%s, result) "
+                    "WHERE id = %s AND status = 'pending' RETURNING device_id",
+                    (result, key),
                 )
             ).fetchone()
         if found is not None:
@@ -508,7 +599,9 @@ class ApprovalsService:
 
     # --- read ---------------------------------------------------------------------------------------------
 
-    async def list(self, status: str = "pending") -> list[dict[str, Any]]:
+    async def list(self, status: str, contract: str | None) -> list[dict[str, Any]]:
+        """Pending (or the last 30 days'), for a client that speaks `contract`: a kind newer than it is left
+        out (`rules.served`), and so is each event of a space's batch (`_served_row`)."""
         if status not in ("pending", "all"):
             raise PisaError("validation_failed", "The status must be pending or all.", "Fix the request")
         now = self._clock()
@@ -525,7 +618,7 @@ class ApprovalsService:
                     f"SELECT {_COLUMNS} FROM approvals WHERE created_at > %s ORDER BY created_at DESC",  # noqa: S608
                     (now - timedelta(days=rules.LIST_ALL_DAYS),),
                 )
-            rows = await cur.fetchall()
+            rows = [r for r in await cur.fetchall() if _served_row(r, contract)]
             why = await decision_log.why(conn, [str(r["id"]) for r in rows])
             lang = str((await self._owner.settings(conn))["language"])
             drafts = await draft_links(conn, rows)
@@ -549,10 +642,13 @@ class ApprovalsService:
             drafts = await draft_links(conn, [row])
         return rules.view(row, self._clock(), self._owner.tz, drafts.get(str(row["id"])))
 
-    async def detail(self, approval_id: str) -> dict[str, Any]:
+    async def detail(self, approval_id: str, contract: str | None) -> dict[str, Any]:
         """One approval, with `preview`: an email's whole text (`email_send` only), for the app to show before
-        the yes. Never in a push or a log."""
+        the yes. Never in a push or a log. A kind newer than the client's `contract` is none for it
+        (`not_found`, as the list leaves it out)."""
         row = await self._row(_parse(approval_id))
+        if not _served_row(row, contract):
+            raise PisaError("not_found", f"There is no approval {approval_id}.", "Refresh the Approvals list")
         preview = None
         if row["kind"] == "email_send" and row["payload"].get("draft_id"):
             async with self._pool.connection() as conn:
@@ -570,6 +666,8 @@ class ApprovalsService:
             action, row["summary"], list(row["details"] or []), verified=row["verified"], lang=row["lang"]
         ) | {"action_hash": row["action_hash"] or action.hash}  # the hash the yes is bound to
         view = await self._seen(row) | {"preview": preview, "card": card}
+        if (more := self._detail.get(row["kind"])) is not None:
+            view |= await more(row)
         return view | {
             "payload": signed["payload"],
             "recipients": signed["recipients"],
@@ -815,6 +913,8 @@ class ApprovalsService:
         by: str | None = None,
         key_kind: str | None = None,
         device: uuid.UUID | None = None,
+        rest: bool = False,
+        contract: str | None = None,
     ) -> dict[str, Any]:
         """The user's answer. Approve runs the action now: the returned approval is `done` or `failed`.
         `spoken` False: their yes was typed in the conversation: the voice's 10 s and 120 s
@@ -832,7 +932,11 @@ class ApprovalsService:
         signing key's kind of a signed yes (`auth` `signed`), recorded beside it (SG-1b). `device`: the device
         that decides (SG-5): an unsigned approve counts only when it holds a key of at least the kind the
         signing policy asks for the approval's class (`send`, or `money`), read in this transaction; else 403
-        `signature_kind_required` with `required` and nothing runs. With no device, only at `device`."""
+        `signature_kind_required` with `required` and nothing runs. With no device, only at `device`. An
+        approve from a device whose app negotiated a contract below the kind's (`rules.served`) is
+        `not_found`; `rest`: a REST call, whose own `contract` (its `X-Pisa-Contract`, None when absent) must
+        serve it too. A kind answered only on its card (`register(card_only=)`) refuses a spoken yes and a
+        notification's yes (`by` "notification") with `biometric_required` and its line."""
         key = _parse(approval_id)
         if decision not in ("approve", "reject") or auth not in ("tap", "voice", "biometric", "signed"):
             raise PisaError(
@@ -872,6 +976,21 @@ class ApprovalsService:
                     "approval_decided",
                     f"This approval was already answered: it is {row['status']}.",
                     "Nothing to do; ask Pisa again for a new one",
+                )
+            elif (
+                decision == "approve"
+                and (served := self._served_to(row["kind"], device)) is None
+                and ((auth != "voice" and not rest) or by == "notification")
+            ):  # a tap or a notification's yes from an app not seen since the start: never let through
+                _log.info("approval_refused", approval_id=approval_id, why="app not seen since the start")
+                raise OwnLine(OPEN_THE_APP["en-US" if row["lang"] == "en-US" else "it-IT"], "Open pisa")
+            elif decision == "approve" and not (
+                served is not False and (not rest or _served_row(row, contract))
+            ):
+                # a card newer than the deciding device's app is none for it, as in its list (2.13)
+                _log.info("approval_refused", approval_id=approval_id, why="kind newer than the app")
+                raise PisaError(
+                    "not_found", f"There is no approval {approval_id}.", "Refresh the Approvals list"
                 )
             elif changed2:  # a contract 2 resume: what the phone saw is not what would run; nothing runs
                 _log.info("approval_refused", approval_id=approval_id, why="changed after it was shown")
@@ -932,6 +1051,13 @@ class ApprovalsService:
                 # the card's device opens its signing sheet now (as `sign_now`), then the 403 as before
                 await self._state(key, row["device_id"], "signature_needed", "server", required=required)
                 raise signing_policy.kind_required(required)
+            elif (
+                decision == "approve"
+                and (auth == "voice" or by == "notification")
+                and (line := self._card_only_line(row)) is not None
+            ):  # he hasn't seen the whole card: only the card itself approves it; nothing runs
+                _log.info("approval_refused", approval_id=approval_id, why="card only")
+                raise OwnLine(line, "Open its card in pisa")
             else:
                 status = "approved" if decision == "approve" else "rejected"
                 # PK-2: what justified the yes (the verified kind, or `device` for an unsigned one, which
@@ -994,6 +1120,8 @@ class ApprovalsService:
         interrupt_id: str,
         verify: Callable[[dict[str, str], str, str, str], Awaitable[str]],
         by: str | None = None,
+        rest: bool = False,
+        contract: str | None = None,
     ) -> dict[str, Any]:
         """A contract 2 resume (CONTRACT-2 §6.4): the decision `payload` (`$defs/ApprovalResume`) checked in
         order against the row as it is now (decided, expired, a reject, the digest, the signature), then the
@@ -1004,13 +1132,17 @@ class ApprovalsService:
         or `policy_changed`), then decided as every answer is (`decide`), recorded as `signed` with that
         kind. Returns the approval, `done`
         or `failed` when it ran. Raises `approval_decided`, `approval_expired`, `approval_changed` or
-        `biometric_required` when nothing ran."""
+        `biometric_required` when nothing ran. `rest`, `contract`: a REST call's own contract (`decide`);
+        an approve of a kind it isn't served is `not_found` before anything is checked."""
         key = _parse(approval_id)
         if approval_sign.approval_of_interrupt(interrupt_id) != str(key):
             raise PisaError(
                 "not_found", f"There is no interrupt {interrupt_id[:80]!r}.", "Refresh the approvals"
             )
         row = await self._row(key)
+        if rest and payload.get("decision") == "approve" and not _served_row(row, contract):
+            _log.info("approval_resume_refused", approval_id=str(key), code="not_found")
+            raise PisaError("not_found", f"There is no approval {approval_id}.", "Refresh the Approvals list")
         now = self._clock()
         async with self._pool.connection() as conn:
             signed = await self.signed(conn, row)
@@ -1068,7 +1200,25 @@ class ApprovalsService:
             digest2=signed["digest"] if decision == "approve" else None,
             by=by,
             device=device_id,
+            rest=rest,
+            contract=contract,
         )
+
+    def _served_to(self, kind: str, device: uuid.UUID | None) -> bool | None:
+        """The deciding device's app may be served cards of `kind` (`rules.served`), by the contract it last
+        negotiated; None for a kind newer than 2.12 when the device's app hasn't connected since the process
+        started (its contract unknown): a REST call is judged by its own contract, a tap or a notification's
+        yes is refused (`OPEN_THE_APP`)."""
+        if device is None or rules.served(kind, None):
+            return True
+        live = self._live()
+        contract = live.contract_of(device) if isinstance(live, AppContracts) else None
+        return None if contract is None else rules.served(kind, contract)
+
+    def _card_only_line(self, row: dict[str, Any]) -> str | None:
+        """Why this approval is answered only on its card (its kind's rule), or None."""
+        rule = self._card_only.get(row["kind"])
+        return rule(row["payload"], row["lang"] or self._owner.tag) if rule is not None else None
 
     async def _required(self, conn: AsyncConnection, money: bool, now: datetime) -> signing.Kind:
         """The kind the signing policy asks now for an approval's class (`money`, else `send`)."""
@@ -1608,6 +1758,9 @@ class ApprovalsService:
                         )
                     if not backgrounded or companion:
                         continue
+                contract = live.contract_of(device_id) if isinstance(live, AppContracts) else None
+                if not rules.served(outgoing.kind, contract):  # a card newer than this device's app (2.13)
+                    continue
                 category = "APPROVAL_BIOMETRIC" if outgoing.requires_biometric else "APPROVAL"
                 interruption = "passive" if silent else wrist.APPROVAL_LEVEL
                 body = rules.push_body(outgoing.summary, outgoing.details)

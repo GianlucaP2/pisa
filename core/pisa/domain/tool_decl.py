@@ -55,7 +55,14 @@ from pisa.domain.tool_output import TEXT
 
 Effect = Literal["read", "own_write", "proposal", "outward", "spend"]
 Tier = Literal["voice", "always", "deferred"]
-ApprovalKind = Literal["calendar_create", "calendar_move", "calendar_cancel", "email_send", "setting_change"]
+ApprovalKind = Literal[
+    "calendar_create",
+    "calendar_move",
+    "calendar_cancel",
+    "email_send",
+    "setting_change",
+    "calendar_create_batch",
+]
 Grounding = Literal[
     "option", "skip", "done", "dismiss", "delete", "reschedule", "start", "priority", "add", "stop"
 ]  # fmt: skip

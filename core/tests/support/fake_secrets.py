@@ -55,6 +55,11 @@ def tavily_key(*body: str) -> str:
     return _join("tv", "ly-", *body)
 
 
+def ticketmaster_key(*body: str) -> str:
+    """A Ticketmaster Discovery consumer key: 32 letters and digits (the body given, padded)."""
+    return _join(*body).ljust(32, "0")[:32]
+
+
 def _b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 

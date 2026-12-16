@@ -22,7 +22,17 @@ from zoneinfo import ZoneInfo
 from pisa.domain import errands
 
 Family = Literal[
-    "messages", "places", "mail", "money", "records", "memory", "health", "voice", "learn", "perception"
+    "messages",
+    "places",
+    "mail",
+    "money",
+    "records",
+    "memory",
+    "health",
+    "voice",
+    "learn",
+    "perception",
+    "spaces",
 ]
 FAMILY_NAMES: tuple[Family, ...] = get_args(Family)
 Kind = Literal["at", "day"]
@@ -85,12 +95,14 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
         # what their words said to the storylines (a turn's chunks and events cascade)
         Part("source_item", "m.recorded_at < %s", where="m.source = 'chat'"),
     ),
-    # places and GPS: the phone's points and visits, the stays, their notes on places, the residency and trips
+    # places and GPS: the phone's points and visits, the stays, their notes on places, the cities looked up
+    # where they were, the residency and trips
     "places": (
         Part("device_locations", "m.measured_at < %s"),
         Part("device_visits", "m.arrived_at < %s"),
         Part("stays", "m.arrived_at < %s"),
         Part("place_notes", "m.created_at < %s"),
+        Part("place_cities", "m.looked_up_at < %s"),  # the city at each ~1 km cell where they were
         Part("residency_days", "m.day < %s", DAY),
         # a trip goes once it ended (back home, or STAY_MAX after its arrival): never one in progress
         Part("trips", "coalesce(m.back_at, m.arrive_at + interval '90 days') < %s"),
@@ -210,6 +222,18 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
         Part("owner_instructions", "m.created_at < %s"),  # Memoria: their standing instructions
         Part("owner_notes", "m.created_at < %s"),  # Memoria: their notes
         Part("profile_claims", "m.created_at < %s"),  # what Pisa knows about them (evidence cascades)
+        # the recipes pisa drafted over its own tools (the skill index follows the rows), their
+        # runs, the gaps pisa couldn't fill, and the night's consolidation log. A run of a recipe that goes
+        # too goes with it (a cascade, counted once, as its child); the part takes the other old runs only
+        Part(
+            "recipe_runs",
+            "m.id IN (SELECT x.id FROM recipe_runs x CROSS JOIN (SELECT %s::timestamptz AS cut) c "
+            "WHERE x.at < c.cut AND NOT EXISTS (SELECT 1 FROM recipes r WHERE r.name = x.recipe "
+            "AND r.created_at < c.cut))",
+        ),
+        Part("recipes", "m.created_at < %s"),
+        Part("recipe_gaps", "m.at < %s"),
+        Part("consolidation_changes", "m.at < %s"),
     ),
     # their health and sport days (derived numbers only)
     "health": (Part("health_days", "m.day < %s", DAY),),
@@ -231,6 +255,16 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
         # what they told Pisa about its own work (a correction, a sender rule): theirs until they erase it
         Part("assertion", "m.recorded_at < %s", where="m.source = 'owner'"),
     ),
+    # his spaces, last changed before the day (their blocks and their history cascade); a space still in use
+    # loses the changes made before the day (each op with its inverse: a removed block's words)
+    "spaces": (
+        Part("spaces", "m.updated_at < %s"),
+        Part(
+            "space_ops",
+            "EXISTS (SELECT 1 FROM spaces s, (SELECT %s::timestamptz) c (cut) "
+            "WHERE s.id = m.space_id AND m.at < c.cut AND s.updated_at >= c.cut)",
+        ),
+    ),
 }
 
 
@@ -242,6 +276,7 @@ PROVENANCE: dict[Family, tuple[Provenance, ...]] = {
 }
 # the family's name where the app shows one the server adds (the others are the app's own)
 UI_NAMES: dict[Family, dict[str, str]] = {
+    "spaces": {"en": "Your spaces", "it": "I tuoi spazi"},
     "perception": {
         "en": "What pisa worked out from your mail",
         "it": "Ciò che pisa ha ricavato dalla tua posta",

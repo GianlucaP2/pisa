@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pisa.domain.tools import REGISTRY
 
 LINE_MAX = 60
-# TODO(A1 wording): the line above the catalog, model-input text (a plain draft)
+# the line above the catalog (model-read)
 HEADER = "\nOther tools, loaded with search_tools (name: what it does):\n"
 _SENTENCE = re.compile(r"(?<=[.!?])\s|\n\s*\n|:\s")
 

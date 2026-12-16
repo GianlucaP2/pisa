@@ -27,6 +27,7 @@ OVERRIDES: dict[str, dict[str, Any]] = {
     "pisa_owner_reports": {"week": "2016-W44"},
     "pisa_skills": {"kind": "tool"},
     "pisa_views": {"provenance": "said"},
+    "space_ops": {"actor": "pisa", "inverse": Jsonb([])},  # an op's inverse is a list of ops
     "place_notes": {"radius_m": 100},
     "plan_adjustments": {"event_id": "e1"},
     "profile_off_limits": {"topic": "x"},

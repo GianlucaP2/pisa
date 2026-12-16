@@ -35,7 +35,9 @@ from pisa.catalog.models import (
     ADAPTER_METHODS,
     CLOUD_ORDER,
     FILTER_SENSE,
+    LOADED,
     NEW,
+    RECIPE_SOURCE,
     ActionKindDecl,
     AsClass,
     BaseKind,
@@ -56,7 +58,11 @@ from pisa.catalog.tiers import FIXED_ROWS
 BUILTIN_ROOT = Path(__file__).resolve().parent
 
 # The `pisa.*` keys a skill's `metadata` may carry. Any other `pisa.` key is refused.
-_PISA_KEYS = frozenset({"pisa.status", "pisa.tools", "pisa.pin", "pisa.title", "pisa.source"})
+_RECIPE_PREFIX = "pisa.recipe."
+# a recipe's own keys (`pisa.source: "recipe"`): the gap it answers, its hosts (always empty), the run it was
+# drafted from, when its checks passed
+_RECIPE_KEYS = frozenset(f"{_RECIPE_PREFIX}{k}" for k in ("gap", "hosts", "from", "kept_at"))
+_PISA_KEYS = frozenset({"pisa.status", "pisa.tools", "pisa.pin", "pisa.title", "pisa.source"}) | _RECIPE_KEYS
 _CODE = re.compile(r"^[a-z][a-z0-9_]*$")
 _LOCALE = re.compile(r"[a-z]{2,3}(-[A-Za-z0-9]{2,8})*")  # a locale file's name: `en`, `it`, `pt-BR`
 
@@ -89,7 +95,9 @@ class Catalog:
 
     playbooks: Mapping[str, Playbook]
     sources: Mapping[str, Source]
-    skills: Mapping[str, Skill]  # reviewed skills only: a draft is simply not loaded
+    skills: Mapping[
+        str, Skill
+    ]  # reviewed skills only: a draft is not loaded, and a recipe file is refused (recipes are his rows)
     tools: Mapping[str, ToolDecl]
     tiers: Tiers
     vocabulary: Vocabulary
@@ -191,6 +199,66 @@ def _skill(folder: Path, file: str, problems: _Problems) -> Skill | None:
     raw = _read(folder / "SKILL.md", file, problems)
     if raw is None:
         return None
+    ok = True
+    references: dict[str, str] = {}
+    refs = folder / "references"
+    for entry in sorted(folder.iterdir()):
+        if entry.name == "SKILL.md":
+            continue
+        if entry.name == "scripts":
+            problems.add(f"{file[: -len('SKILL.md')]}scripts", "", "skill_scripts_refused")
+            ok = False
+        elif entry != refs:
+            problems.add(f"{file[: -len('SKILL.md')]}{entry.name}", "", "unexpected_entry")
+            ok = False
+    if refs.is_dir():
+        for ref in sorted(refs.iterdir()):
+            rel = f"{file[: -len('SKILL.md')]}references/{ref.name}"
+            if not (ref.is_file() and ref.suffix == ".md"):
+                problems.add(rel, "", "unexpected_entry")
+                ok = False
+            elif (text := _read(ref, rel, problems)) is not None:
+                references[ref.name] = _nfc(text).strip()
+            else:
+                ok = False
+    skill = _skill_text(raw, file, problems, references)
+    return skill if ok else None
+
+
+def _recipe_keys(
+    file: str, status: str, source: object, pisa: Mapping[str, str], problems: _Problems
+) -> bool:
+    """A recipe (`pisa.source: "recipe"`) carries every `pisa.recipe.*` key, a status of its own (draft, kept,
+    removed) and an empty hosts list (a recipe adds no egress); no other skill carries any of them, or those
+    statuses."""
+    ok = True
+    if source == RECIPE_SOURCE:
+        for key in sorted(_RECIPE_KEYS - pisa.keys()):
+            problems.add(file, f"metadata.{key}", "missing")
+            ok = False
+        if status == "reviewed":
+            problems.add(file, "metadata.pisa.status", "bad_value")
+            ok = False
+        if pisa.get("pisa.recipe.hosts", "").strip():
+            problems.add(file, "metadata.pisa.recipe.hosts", "recipe_hosts_not_empty")
+            ok = False
+        if "pisa.pin" in pisa:
+            problems.add(file, "metadata.pisa.pin", "recipe_pinned")
+            ok = False
+    else:
+        for key in sorted(_RECIPE_KEYS & pisa.keys()):
+            problems.add(file, f"metadata.{key}", "recipe_key_outside_recipe")
+            ok = False
+        if status in ("kept", "removed"):
+            problems.add(file, "metadata.pisa.status", "bad_value")
+            ok = False
+    return ok
+
+
+def _skill_text(
+    raw: str, file: str, problems: _Problems, references: Mapping[str, str] | None = None
+) -> Skill | None:
+    """A `SKILL.md`'s text as the catalog holds it, or None with its problems added."""
     match = re.match(r"^---\n(.*?)\n---[ \t]*(?:\n(.*))?$", raw.replace("\r\n", "\n"), re.DOTALL)
     if not match:
         problems.add(file, "", "no_front_matter")
@@ -219,27 +287,8 @@ def _skill(folder: Path, file: str, problems: _Problems) -> Skill | None:
     if "" in tools:
         problems.add(file, "metadata.pisa.tools", "bad_value")
         ok = False
-    references: dict[str, str] = {}
-    refs = folder / "references"
-    for entry in sorted(folder.iterdir()):
-        if entry.name == "SKILL.md":
-            continue
-        if entry.name == "scripts":
-            problems.add(f"{file[: -len('SKILL.md')]}scripts", "", "skill_scripts_refused")
-            ok = False
-        elif entry != refs:
-            problems.add(f"{file[: -len('SKILL.md')]}{entry.name}", "", "unexpected_entry")
-            ok = False
-    if refs.is_dir():
-        for ref in sorted(refs.iterdir()):
-            rel = f"{file[: -len('SKILL.md')]}references/{ref.name}"
-            if not (ref.is_file() and ref.suffix == ".md"):
-                problems.add(rel, "", "unexpected_entry")
-                ok = False
-            elif (text := _read(ref, rel, problems)) is not None:
-                references[ref.name] = _nfc(text).strip()
-            else:
-                ok = False
+    if not _recipe_keys(file, pisa.get("pisa.status", ""), pisa.get("pisa.source"), pisa, problems):
+        ok = False
     if not ok:
         return None
     return _check(
@@ -256,11 +305,20 @@ def _skill(folder: Path, file: str, problems: _Problems) -> Skill | None:
             "pin": pisa.get("pisa.pin"),
             "source": pisa.get("pisa.source"),
             "body": _nfc(match.group(2) or "").strip(),
-            "references": references,
+            "references": dict(references or {}),
+            "recipe": {k.removeprefix(_RECIPE_PREFIX): v for k, v in pisa.items() if k in _RECIPE_KEYS},
         },
         file,
         problems,
     )
+
+
+def skill_from_text(text: str, file: str = "SKILL.md") -> tuple[Skill | None, tuple[Problem, ...]]:
+    """One `SKILL.md`'s text, checked as the loader checks a skill's file (its shape and its `pisa.*` keys, a
+    recipe's own included): the skill, or None and every problem found. No folder, no references."""
+    problems = _Problems()
+    skill = _skill_text(text, file, problems)
+    return (skill if not problems else None), tuple(sorted(set(problems.found)))
 
 
 def _adapter_methods(path: Path, cls: str) -> set[str] | None:
@@ -371,6 +429,9 @@ def _read_roots(roots: Sequence[Path], problems: _Problems) -> _Parsed:
                     continue
                 skill = _skill(folder, file, problems)
                 if skill is None:
+                    continue
+                if skill.source == RECIPE_SOURCE:  # a recipe is his row, loaded by `recipes.loadable` only
+                    problems.add(file, "metadata.pisa.source", "recipe_in_catalog")
                     continue
                 if skill.name != folder.name:
                     problems.add(file, "name", "name_not_folder")
@@ -558,7 +619,7 @@ def _pass_references(
                     problems.add(file, f"emits.{i}.kind", "undeclared_kind")
     if tools is not None:
         for file, skill in parsed.skills.values():
-            for name in skill.tools if skill.status == "reviewed" else ():
+            for name in skill.tools if skill.status in LOADED else ():
                 if name not in tools:
                     problems.add(file, "metadata.pisa.tools", "undeclared_tool")
     assert parsed.retention is not None
@@ -740,7 +801,7 @@ def load(roots: Sequence[Path] | None = None, *, tools: Iterable[ToolDecl] | Non
     assert parsed.tiers is not None and parsed.vocabulary is not None
     playbooks = {n: pb for n, (_, pb) in sorted(parsed.playbooks.items())}
     sources = {n: s for n, (_, s) in sorted(parsed.sources.items())}
-    skills = {n: s for n, (_, s) in sorted(parsed.skills.items()) if s.status == "reviewed"}
+    skills = {n: s for n, (_, s) in sorted(parsed.skills.items()) if s.status in LOADED}
     tool_map = dict(sorted((declared or {}).items()))
     kinds: dict[str, BaseKind] = dict(parsed.vocabulary[1].kinds)
     for pb in playbooks.values():
@@ -795,4 +856,4 @@ def load(roots: Sequence[Path] | None = None, *, tools: Iterable[ToolDecl] | Non
     )
 
 
-__all__ = ["BUILTIN_ROOT", "Catalog", "CatalogError", "Problem", "load"]
+__all__ = ["BUILTIN_ROOT", "Catalog", "CatalogError", "Problem", "load", "skill_from_text"]

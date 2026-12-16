@@ -397,6 +397,11 @@ async def _not_open() -> tuple[str, bool]:
     return "", False
 
 
+# what a talk shows that stays when it ends: on the talk's channel for its screen, and as the usual `present`
+# on the app's live session too (the main page and the live thread); the rest goes with the talk
+LASTING = frozenset({"space", "places", "place"})
+
+
 class TalkScreen:
     """While a talk is open, the talk's data channel is the screen Pisa shows on
     (present_tools.Device), never the WebSocket too. There is no acknowledgment: the talk's phone is in
@@ -423,6 +428,9 @@ class TalkScreen:
         self._latest: dict[str, str] = {}  # object id → its latest show id
         self._answered: set[str] = set()  # object ids whose choice a tap answered
         self.in_turn = 0  # objects shown since `turn()`: Pisa's voice then says one line for them
+        # what a lasting kind (LASTING) shown here also becomes on the app's live session (`/v2/live`'s
+        # conversation thread): it stays on the main page when the talk ends (set by the turn's senders)
+        self.lasting: Callable[[dict[str, Any]], bool] | None = None
 
     def turn(self) -> None:
         self.in_turn = 0
@@ -459,6 +467,8 @@ class TalkScreen:
         until = datetime.fromisoformat(str(expires)) if expires else None
         self._send(str(message["present_id"]), dict(message["object"]), message.get("purpose"),
                    message.get("focus"), until)  # fmt: skip
+        if self.lasting is not None and message["object"].get("kind") in LASTING:
+            self.lasting(message)
         return ("shown", "phone")
 
     async def focus(self, present_id: str, object_id: str, highlight: str | None) -> tuple[str, str] | None:
@@ -2548,7 +2558,7 @@ class Opening:
     route: str | None = None
     line: str = ""
     ask_id: uuid.UUID | None = None
-    kinds: frozenset[str] = frozenset(OBJECT_KINDS) - {"sheet", "drawing"}
+    kinds: frozenset[str] = frozenset(OBJECT_KINDS) - {"sheet", "drawing", "space"}
     glyph_matrix: bool = False  # the phone negotiated core:4 on its live session
     blocks: frozenset[str] | None = None  # the drawing blocks the phone draws (its WebSocket hello's)
     contract: str | None = None  # the contract its live session negotiated (None: no live session)

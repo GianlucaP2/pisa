@@ -274,10 +274,9 @@ class PlaceAssistantData:
             place_id,
         )
 
-    async def google_link(self, place_id: str, lang: str) -> tuple[str, str] | None:
-        """(the label pisa may show, the Google Maps link by place_id) of a Google place; else None."""
-        label, link = await self._places.unread(PlacesService.parse_id(place_id), lang)
-        return (label, link) if link else None
+    async def directions_link(self, place_id: str, lang: str, mode: str) -> tuple[str, str] | None:
+        """(the label pisa may show, Google's directions to it by place_id) of a Google place; else None."""
+        return await self._places.directions(PlacesService.parse_id(place_id), lang, mode)
 
     async def _mode(self, mode: str | None) -> Mode:
         if mode is None:

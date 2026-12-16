@@ -18,6 +18,7 @@ from pisa.domain import talk as form
 from pisa.domain.errors import PisaError
 from pisa.domain.whisper import Kind
 from pisa.logging import get_logger
+from pisa.services.approvals import OwnLine
 from pisa.services.runtime import Runtime
 from pisa.services.session import DeviceSession
 from pisa.services.session_registry import SessionRegistry
@@ -163,6 +164,7 @@ def turn_senders(live: Any, run: TalkRun | None) -> dict[str, Any]:
         senders = live.turn_senders(None)
     if run is not None and run.screen is not None:
         senders["device"] = run.screen
+        run.screen.lasting = live.lasting if live is not None else None
         if not run.screen.glyph_matrix and live is not None:  # core:4 may appear mid-talk, never go away
             run.screen.glyph_matrix = protocol_versions.A2UI_CATALOG_V4_ID in live.negotiated.catalogs
         senders["glyph_matrix"] = run.screen.show_glyph_matrix if run.screen.glyph_matrix else None
@@ -241,6 +243,8 @@ async def tap_decision(
         )
     except PisaError as err:
         if err.code == "biometric_required" and err.action == "Unlock the phone":  # locked
+            return err.message, False
+        if isinstance(err, OwnLine):  # open the app, open the card: its own line says what to do
             return err.message, False
         if err.code in ("biometric_required", "signature_kind_required"):  # SG-5: or this device's keys
             return form.TAP_FACE_ID.get(lang, form.TAP_FACE_ID["en-US"]), False

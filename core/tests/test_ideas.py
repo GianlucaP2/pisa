@@ -250,7 +250,10 @@ def test_a_night_incubates_validates_and_readies_at_most_three_with_everything_l
 
 def test_the_steps_run_after_n9_in_the_frame() -> None:
     assert night_rules.STEPS[7:10] == ("n9_score", "n8_replay", "n9_predict")
-    assert night_rules.STEPS[10:15] == ("i1_prepare", "i3_incubate", "i7_select", "i9_validate", "i10_choose")
+    i = night_rules.STEPS.index("i1_prepare")  # after the n9 frame and 0.1.20's consolidation (k1-k3)
+    assert i > night_rules.STEPS.index("n9_predict")
+    ideas = ("i1_prepare", "i3_incubate", "i7_select", "i9_validate", "i10_choose")
+    assert night_rules.STEPS[i : i + 5] == ideas
 
 
 # --- shadow: the prompt is byte-identical; nothing but the ideas read their tables

@@ -46,6 +46,11 @@ STEPS = (
     "n9_score",
     "n8_replay",
     "n9_predict",
+    # the consolidation (its own €0.03): the day's tastes and exclusions kept, memory tidied, recipes drafted
+    # from good runs and judged by their checks
+    "k1_tastes",
+    "k2_tidy",
+    "k3_recipes",
     "i1_prepare",
     "i3_incubate",
     "i7_select",

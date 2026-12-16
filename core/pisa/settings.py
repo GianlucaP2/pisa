@@ -182,6 +182,9 @@ class Settings(CatalogSettings):
     # app's bundle id in Google Cloud, and given only to a paired device (`GET /v1/app/config`).
     google_maps_server_key: SecretStr | None = None
     google_maps_ios_key: SecretStr | None = None
+    # Ticketmaster Discovery's consumer key (the operator's, from the environment; never in the repo, never
+    # logged): events by place, dates and kind, from the official source. Empty: pisa finds no events.
+    ticketmaster_key: SecretStr | None = None
     # OpenStreetMap, the places fallback after the phone and Google (`pisa/connectors/osm.py`): free, no key.
     # Off: no OSM service is ever called. The geocoder answers place searches (photon or nominatim); each
     # backend's base URL can be the operator's own instance. Overpass answers "a pharmacy near me".
@@ -327,7 +330,7 @@ class Settings(CatalogSettings):
         """PISA_TRUSTED_PROXIES as networks (empty: no proxy is trusted)."""
         return tuple(ipaddress.ip_network(p, strict=False) for p in _parts(self.trusted_proxies))
 
-    @field_validator("google_maps_server_key", "google_maps_ios_key", mode="after")
+    @field_validator("google_maps_server_key", "google_maps_ios_key", "ticketmaster_key", mode="after")
     @classmethod
     def _maps_key(cls, value: SecretStr | None) -> SecretStr | None:
         """An empty variable (the .env.example line) is no key."""

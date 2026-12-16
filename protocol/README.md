@@ -395,6 +395,15 @@ later).
   server's. An email's question replaced by a newer read-back reads `expired` (its `result` says it was
   replaced); a decision on it answers 409 `approval_decided`. The list is the app's
   "Changes" screen: pending first, then what was done in the last 24 h.
+- **A space's new events on one card** (`kind` `calendar_create_batch`; REST fixture
+  `fixtures/rest/create_events_card.json`). Up to 12 new events, one yes for them all: `payload.drafts` is the
+  canonical list of the events in order (each its space `item_id` and the exact Google body its create sends), so
+  the digest, and one signature, cover every one. It signs as a new event's own card does (class `send`, never a
+  lower floor). Any change to a draft voids the card (it reads `expired`, its `result` says why): a new card is
+  needed, never a partial yes. After the yes each event is created in order, and `GET /v1/approvals/{id}`
+  gives `events[{item_id, title, status: created|failed|null, event_id, approval_id}]`: a created event is its
+  own `calendar_create` approval, done, and its Undo (`POST /v1/approvals/{approval_id}/undo`) takes back that
+  event alone. The card itself has no Undo (`undo_until` null).
 - **A spoken yes or no is a normal utterance; the card is the one question** (contract 2.8, feature
   `approvals.one_yes`). Pisa's own words never ask for a yes: the approval's card is the question. The device sends
   "sì", "ok", "vai", "mandala", "no", "lascia stare" as an `utterance`; when exactly one approval waits for that
@@ -673,8 +682,10 @@ Voice by xAI, or Gemini Live), Pisa's brain whispering to it; `economy` is today
     per owner final.
 - **Teardown:** the server ends the session when the peer is `failed` or `closed` (the phone vanished) and after
   30 s with nobody speaking (`idle`), besides the DELETE.
-- The phone's WebSocket stays open and carries cards and approvals; what Pisa shows while it talks
-  comes on the data channel (`talk.present`), never also on the WebSocket. A spoken yes or no to the card Pisa's
+- The phone's WebSocket stays open and carries cards and approvals. What pisa shows while it talks comes on the
+  data channel (`talk.present`) for the talk's screen, and also, for the lasting kinds (`space`, `places`,
+  `place`), as the usual `present` and `space.changed` on the WebSocket and in the live thread: they stay when
+  the talk ends (fixture `fixtures/rest/talk_present_lasting.json`). The other kinds are the talk's. A spoken yes or no to the card Pisa's
   turn made is decided by the server's code only right after Pisa said that turn's words aloud (10 s), when the
   talker took it as said to Pisa, and never when it may be Pisa's own word heard back (a sentence of Pisa's line
   opened with it); otherwise the model reads it, asks nothing, and the card decides.
@@ -2381,3 +2392,25 @@ archive and will go in a later version:
 - `POST /v1/profile/note/restore` `{version}` → `Note`: an earlier version written again as the newest of the
   archive, read by no turn. Unknown version: 404 `not_found`.
 
+## Spaces
+
+A space is a lasting surface pisa composes for one topic or task (a trip, a project, a week of meetings). pisa
+chooses its blocks, their order and groups; code checks the contract and the facts.
+
+- **`present` kind `space`** (fixture `present_space`): `ref {space_id, revision}`. The app reads the space with
+  `GET /v1/spaces/{space_id}` (fixtures `fixtures/rest/space_florence_day.json`, `space_project.json`,
+  `space_weekend_events.json`). Only to a client of the contract that brings spaces.
+- **`space.changed`** `{space_id, revision}` (fixture `space_changed`): after any change (pisa's turn, an app's
+  ops, an undo), to every device that shows spaces. Ids only.
+- **`space.ask`** `{space_id, block_id, item_id?, label}` (fixture `space_ask`): "ask pisa about this" on a block
+  or one of its items. It becomes his turn, read-only and with the label quarantined, as `drawing.ask`.
+- **REST:** `GET /v1/spaces`, `GET /v1/spaces/{id}`, `POST /v1/spaces/{id}/ops` `{base_revision, ops[]}` (ops
+  `add`, `update`, `move`, `remove`, `tick`; actor owner; a stale base is 409 `space_conflict` with `revision`),
+  `POST /v1/spaces/{id}/undo`, `GET /v1/spaces/{id}/history`, `DELETE /v1/spaces/{id}`, and
+  `GET /v1/spaces/{id}/pdf`, the manifest the app typesets (fixture `space_pdf_manifest.json`): times, his own
+  words and one Google Maps link a place, no Places name or address.
+- **The blocks:** today's sheet blocks plus `checklist`, `timeline` (lanes, `depends_on`), `schedule`
+  (`label_by_owner`, `hours` open, closed or unknown filled by code on read, `event_id`), `events`
+  (`tm_event_id` only, Ticketmaster's content filled on read), `map` (pins, event pins, legs whose minutes,
+  metres and line code fills on read, `here`), `places`, `progress`, `sources` and `drawing`. At most 24 blocks
+  a group. A place is pisa's id of a Google place (`space_place_unknown` otherwise).

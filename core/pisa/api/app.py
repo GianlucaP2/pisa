@@ -55,10 +55,12 @@ from pisa.api import pairing as pairing_api
 from pisa.api import people as people_api
 from pisa.api import perception as perception_api
 from pisa.api import public as public_api
+from pisa.api import recipes as recipes_api
 from pisa.api import rituals as rituals_api
 from pisa.api import server as server_api
 from pisa.api import settings as settings_api
 from pisa.api import signing as signing_api
+from pisa.api import spaces as spaces_api
 from pisa.api import trips as trips_api
 from pisa.api import views as views_api
 from pisa.api import voice_id as voice_id_api
@@ -200,6 +202,8 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
         )
         app.state.sessions.outbox = dispatcher  # what the sockets release at a breakpoint or put off
         dispatcher.ask = runtime.talk.may_ask  # Pisa speaks first with Pisa closed (TALK_ASK)
+        # a space changed (pisa's turn, his app, an undo): every connected app reads it again
+        runtime.spaces.changed = app.state.sessions.space_changed
 
         async def tell_disclosure() -> None:  # a slot or model server changed, in this process or another
             async with runtime.pool.connection() as conn:
@@ -282,8 +286,10 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
         note_api.router, dependencies=[feature("note")]
     )  # their note, before /v1/profile's own paths
     app.include_router(memoria_api.router, dependencies=[feature("note")])  # Settings → Memoria
+    app.include_router(recipes_api.router)  # his recipes, the gaps, the night's consolidation
     app.include_router(profile.router, dependencies=[feature("profile")])
     app.include_router(views_api.router, dependencies=[feature("views")])
+    app.include_router(spaces_api.router)  # his spaces
     app.include_router(trips_api.router, dependencies=[feature("trips")])
     app.include_router(public_api.router, dependencies=[feature("public")])
     app.include_router(people_api.router, dependencies=[feature("people")])

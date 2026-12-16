@@ -248,6 +248,20 @@ Over 2.11 (2.9 to 2.11 changed REST only: `protocol/openapi.json`). The schema's
 Fixtures: `fixtures/gaps/{valid,invalid}/directions_*` (gap `directions.url`); the kit's
 `test_the_phone_s_maps_are_gone_and_a_google_place_s_directions_are_its_link_in_contract_2_12`.
 
+## Contract 2.13: a places card's pick, and one surface for places and their findings
+
+Over 2.12, additive. The schema's `x-pisa-contract` is `2.13`.
+
+| Change | Where | |
+|---|---|---|
+| `pisa.pick` (optional, a placeId) on a places surface | `/v2/live`, `$defs/A2UISurfaceActivity` | the one place pisa recommends in this answer (the model's own pick); absent when it recommends none |
+| `pisa.findings {surfaceId}` (optional) on a places surface | `/v2/live`, `$defs/A2UISurfaceActivity` | a turn that shows places and the findings about them sends one surface in front, the card: the findings go first with focus `quiet` (kept, a tap on them grounded) and the app opens them from the card |
+| `pick` (boolean, on at most one place) and `findings {object_id}` | v1 frames: each place of `places` and `card`; the `places` object's data | the same two, for the frame-shaped clients and a turn's kept frames (`GET /v1/conversations/{id}/turns`) |
+
+Only to a client at 2.13 or later. An older one gets neither, and the turn's two surfaces as in 2.12 (the card
+offered, the findings in front). Fixtures: `fixtures/gaps/{valid,invalid}/places_*` (gap `places.pick`); v1
+`fixtures/valid/present_places_pick_findings.json`, `fixtures/invalid/present_places_*`.
+
 ## Regenerate and check
 
 ```sh

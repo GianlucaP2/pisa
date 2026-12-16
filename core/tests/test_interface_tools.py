@@ -398,12 +398,11 @@ def test_every_turn_offers_the_same_tools_in_the_same_order(db, secrets_key) -> 
 
     run(go)
     assert len(offered) == 2 and offered[0] == offered[1]
-    # the tier `voice` is loaded on every turn (D-184 §7), whatever was said: the presentation tools that need
-    # no service here (the places and the web need the places service: `test_no_word_list_offers`); the sheet
-    # is behind the catalog (the 20,000-token budget of D-185)
-    for name in ("show_place", "compare_places"):
+    # the tier `voice` is loaded on every turn (D-184 §7), whatever was said; the sheet is behind the catalog,
+    # and show_place and compare_places load once a place search found places (the 20,000-token budget)
+    for name in ("show_plan", "show_note", "ask_choice"):
         assert name in offered[0], name
-    assert "show_sheet" not in offered[0]
+    assert not {"show_sheet", "show_place", "compare_places"} & set(offered[0])
 
 
 # --- The presentation toolset --------------------------------------------------------------
@@ -486,19 +485,22 @@ def test_the_presentation_tools_are_always_loaded_in_one_order() -> None:
 
     names = [t.name for t in ev.tool_definitions()]
     order = [
-        "show_plan", "show_place", "compare_places", "show_item", "show_changes", "show_setting", "show_note",
-        "ask_choice", "focus_object", "close_object",
+        "show_plan", "show_item", "show_changes", "show_setting", "show_note", "ask_choice", "focus_object",
+        "close_object",
     ]  # fmt: skip
     assert [n for n in names if n in order] == order and "show_places" in names
     # The sheet is deferred; show_findings (research_tools), on research words;
-    # show_drawing (drawing_tools), on drawing words
+    # show_drawing (drawing_tools), on drawing words; show_place and compare_places once places were found
     assert {
         *order,
+        "show_place",
+        "compare_places",
         "show_places",
         "show_sheet",
         "show_findings",
         "show_drawing",
         "show_glyph_matrix",
+        "open_space",  # it opens a space and shows it (spaces)
     } == PRESENTATION
     assert "ask_to_look" not in names  # Batch D
 
@@ -511,9 +513,7 @@ def test_showing_never_changes_the_owner_s_data(client, db, secrets_key, fake_mo
     ).fetchone()[0]
     every = [
         ("show_plan", {"purpose": "il piano", "focus": "take"}),
-        ("show_place", {"place": "Osteria sul Ponte"}),
         ("show_places", {"title": "x", "request": "y", "places": []}),
-        ("compare_places", {"place_ids": ["a", "b"], "criteria": ["distanza"]}),
         ("show_item", {"ref": f"task:{task}", "purpose": "il compito"}),
         ("show_changes", {"purpose": "cosa ho cambiato"}),
         ("show_setting", {"section": "places_modes", "highlight": "walk_max_min"}),
@@ -549,7 +549,7 @@ def test_showing_never_changes_the_owner_s_data(client, db, secrets_key, fake_mo
         "note",
         "plan",
         "setting",
-    ]  # the 3 place tools: nothing found
+    ]  # show_places: nothing found (show_place and compare_places load only once a search found places)
     assert [f["type"] for f in frames if f["type"] in ("focus", "close")] == ["focus", "close"]
     moves = dict(db.execute("SELECT tool, outcome FROM pisa_decisions WHERE move = 'show'").fetchall())
     shown = [
@@ -586,7 +586,7 @@ def test_a_show_without_words_and_a_refused_show_go_back_to_the_model(
     fake_models.default = model
     _, (frames,) = _phone(client, db, secrets_key, ["il piano?"])
     assert len(model.seen) == 2 and _said(frames) == "Ecco il piano."  # it hadn't spoken: it speaks now
-    refused = _calls(("Te lo mostro. ", [("show_place", {"place": "nessuno"})]), "Non l'ho trovato.")
+    refused = _calls(("Te lo mostro. ", [("show_item", {"ref": "nessuno"})]), "Non l'ho trovato.")
     fake_models.default = refused
     _, (frames,) = _phone(client, db, secrets_key, ["fammelo vedere"])
     assert len(refused.seen) == 2 and "Not shown" in _returned(refused.seen[1])

@@ -789,6 +789,9 @@ def test_in_a_talk_pisa_shows_on_the_talk_channel_never_on_the_websocket_too() -
         def in_talk(self, screen: Any) -> Any:
             return ("on the talk's channel", screen)
 
+        def lasting(self, present: dict[str, Any]) -> bool:  # a space or places: on the main page too
+            return True
+
     run, _, link, _ = _run()
     assert turn_senders(Live(), None)["device"] == "the WebSocket's screen"  # no talk: as today
     run.screen = TalkScreen(link, Opening().kinds, "it-IT")
@@ -797,4 +800,5 @@ def test_in_a_talk_pisa_shows_on_the_talk_channel_never_on_the_websocket_too() -
     assert senders["device"] is run.screen and run.screen.in_turn == 0  # this turn's shows counted afresh
     # what the turn shows beside its words goes on the talk's channel too, never on the WebSocket
     assert senders["card"] == ("the talk's card", ("on the talk's channel", run.screen))
+    assert run.screen.lasting is not None  # only the lasting kinds reach the WebSocket too (spaces)
     assert turn_senders(None, run)["device"] is run.screen  # a talk with no live socket still shows

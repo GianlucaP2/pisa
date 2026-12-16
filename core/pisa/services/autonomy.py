@@ -28,6 +28,7 @@ from pisa.services.stop import stopped_now
 
 _log = get_logger("pisa.autonomy")
 PROPOSAL_ASKED = timedelta(minutes=10)  # Pisa's reply that put the proposal, for a plain "sì" right after
+BATCH = "calendar_create_batch"  # a space's events on one card: counted once, as one calendar_create
 _LEVEL_WORDS = {
     "it-IT": {
         "ask": "ti chiedo prima",
@@ -97,11 +98,16 @@ class AutonomyService:
         now = self._clock()
         since = now - rules.EVIDENCE
         out: dict[str, list[tuple[datetime, bool, str | None]]] = {t: [] for t in rules.TYPES}
+        # a batch of a space's events (one card, each event its own row) is one outcome, of its card: undone
+        # when any of its events was
         rows = await (
             await conn.execute(
                 "SELECT kind, executed_at, undone_at IS NOT NULL, summary FROM approvals "
-                "WHERE status = 'done' AND executed_at >= %s",
-                (since,),
+                "WHERE status = 'done' AND executed_at >= %s AND NOT payload ? 'batch' "
+                "UNION ALL SELECT 'calendar_create', max(c.executed_at), bool_or(c.undone_at IS NOT NULL), "
+                "p.summary FROM approvals c JOIN approvals p ON p.id::text = c.payload->>'batch' "
+                "WHERE c.status = 'done' AND c.executed_at >= %s GROUP BY p.id, p.summary",
+                (since, since),
             )
         ).fetchall()
         rows += [
@@ -252,22 +258,31 @@ class AutonomyService:
         """The week's three metrics: the undo rate per type per rung (with the bound), the rubber-stamp rate
         (their yeses to Pisa's asks given in under 3 s), the surprise rate (undos of what Pisa did silently,
         per 100)."""
+        # a batch of a space's events counts once, as in `outcomes`: one `calendar_create` of its card's
+        # decision, undone when any of its events was; its events' rows (which copy the card's decision) and
+        # the card's own row are not counted again
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
                     "SELECT kind, CASE WHEN decided_auth LIKE 'autonomy:%%' THEN "
-                    "split_part(decided_auth, ':', 2) ELSE 'ask' END, count(*) FILTER (WHERE undone_at IS "
-                    "NULL), count(*) FILTER (WHERE undone_at IS NOT NULL) FROM approvals "
+                    "split_part(decided_auth, ':', 2) ELSE 'ask' END, count(*) FILTER (WHERE NOT undone), "
+                    "count(*) FILTER (WHERE undone) FROM ("
+                    "SELECT kind, decided_auth, undone_at IS NOT NULL AS undone FROM approvals "
                     "WHERE status = 'done' AND executed_at >= %s AND executed_at < %s "
-                    "GROUP BY 1, 2 ORDER BY 1, 2",
-                    (start, end),
+                    "AND NOT payload ? 'batch' AND kind <> %s "
+                    "UNION ALL SELECT 'calendar_create', p.decided_auth, bool_or(c.undone_at IS NOT NULL) "
+                    "FROM approvals c JOIN approvals p ON p.id::text = c.payload->>'batch' "
+                    "WHERE c.status = 'done' GROUP BY p.id, p.decided_auth "
+                    "HAVING max(c.executed_at) >= %s AND max(c.executed_at) < %s"
+                    ") a GROUP BY 1, 2 ORDER BY 1, 2",
+                    (start, end, BATCH, start, end),
                 )
             ).fetchall()
             fast, asked = await (
                 await conn.execute(
                     "SELECT count(*) FILTER (WHERE decided_at - created_at < %s), count(*) FROM approvals "
                     "WHERE decided_auth IN ('tap', 'voice', 'words', 'signed') AND status IN ('approved', "
-                    "'done', 'failed') AND decided_at >= %s AND decided_at < %s",
+                    "'done', 'failed') AND decided_at >= %s AND decided_at < %s AND NOT payload ? 'batch'",
                     (rules.RUBBER_STAMP, start, end),
                 )
             ).fetchone() or (0, 0)

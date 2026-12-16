@@ -35,7 +35,7 @@ FIXTURES = Path(__file__).resolve().parents[2] / "protocol" / "fixtures"
 # what the app's frames become (the session's messages a device sends), never written by `/v2/live`
 FROM_DEVICE = frozenset(
     {"device_context", "utterance", "location", "cancel", "presence", "presented", "object_event",
-     "place_enter", "handoff_opened", "drawing.ask"}
+     "place_enter", "handoff_opened", "drawing.ask", "space.ask"}
 )  # fmt: skip
 DEVICE = "00000000-0000-4000-8000-0000000000d1"
 FULL = Negotiated([a2ui.CATALOG_ID], [0, 1, 2], True, dict(EXTENSIONS), ["aac_adts"])  # every extension

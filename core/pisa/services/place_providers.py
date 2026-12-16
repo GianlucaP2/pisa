@@ -40,7 +40,8 @@ time, so the first and last hours of a month may count on the other side.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
@@ -65,7 +66,7 @@ from pisa.infra.fx import usd_to_eur
 from pisa.infra.hard_limit import HardLimits
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
-from pisa.ports.places import PlaceProviderError, Usage
+from pisa.ports.places import Meter, PlaceProviderError, Usage
 from pisa.services.notifications import enqueue
 
 Job = Literal["routes", "search", "details", "web"]
@@ -223,7 +224,8 @@ class PlaceProviderService:
         self._hard = hard_limits
         self._owner = owner
         self._clock = clock
-        self._adapters: dict[str, tuple[Any, Any]] = {}  # provider → (version, adapter): rebuilt on a new key
+        # provider → (version, adapter, its key): rebuilt on a new key
+        self._adapters: dict[str, tuple[Any, Any, str]] = {}
 
     # --- metering ----------------------------------------------------------------------------------------
 
@@ -240,6 +242,28 @@ class PlaceProviderService:
             await self.meter(provider, usage, ok, budget)
 
         return meter
+
+    @asynccontextmanager
+    async def held(self, provider: str, usage: Usage) -> AsyncIterator[Meter]:
+        """One direct call to `provider` outside `choose` (a space's legs), under the same cap: its units are
+        reserved first, and the meter it yields records the call in place_calls. Past the user's cap (or the
+        provider's own, or the hard limit) it raises `places_cap_reached` and no call is made."""
+        async with self._pool.connection() as conn:
+            settings = await self._owner.settings(conn)
+        cap = float(settings["places"]["monthly_cap_eur"])
+        over, reservation = await self._reserve(provider, usage, cap)
+        if over is not None:
+            if over == "cap":
+                await self._cap_reached(cap, settings["language"])
+            raise PisaError(
+                "places_cap_reached",
+                f"The monthly cap for maps and web research is reached ({provider}).",
+                "Raise the cap in Settings → Places, or wait for next month",
+            )
+        try:
+            yield self._meter_for(provider)
+        finally:
+            await asyncio.shield(self._release(reservation))
 
     def _month_start(self) -> datetime:
         local = self._owner.local(self._clock())
@@ -532,7 +556,7 @@ class PlaceProviderService:
                 self._http, "", self._meter_for(provider, budget), **self._options.get(provider, {})
             )
             if budget == "owner":
-                self._adapters[provider] = (None, built)
+                self._adapters[provider] = (None, built, "")
             return built
         async with self._pool.connection() as conn:
             row = await (
@@ -560,8 +584,25 @@ class PlaceProviderService:
                 self._http, secret, self._meter_for(provider, budget), **self._options.get(provider, {})
             )
             if budget == "owner":
-                self._adapters[provider] = (version, built)
+                self._adapters[provider] = (version, built, secret)
             return built
+
+    async def google_key(self, job: Job) -> str | None:
+        """The key a direct Google call for `job` carries (a space's legs): the one Google's adapter uses (his
+        own when he set one, else the operator's), while Google is the provider `choose` would use first for
+        the job. None otherwise: not in his order for it, not set up, waiting for his paid OK, review mode."""
+        async with self._pool.connection() as conn:
+            settings = await self._owner.settings(conn)
+        for provider in self.order_for(job, settings["places"][job]):
+            try:
+                adapter = await self.adapter(provider)
+            except PisaError:  # waiting for the paid OK, or a key that no longer decrypts: passed over
+                continue
+            if adapter is None:
+                continue
+            cached = self._adapters.get(provider)
+            return cached[2] if provider == "google" and cached is not None else None
+        return None
 
     async def choose[T](
         self,
@@ -702,6 +743,29 @@ class PlaceProviderService:
             "Add a key in Settings → Places",
             detail=reason,  # provider_not_configured: no provider has a key (`failed_block` says it plainly)
         )
+
+    async def not_called(
+        self, job: Job, usage: Callable[[Any], Usage]
+    ) -> Literal["review", "off", "cap"] | None:
+        """Why no provider would be called for `job` now, known without calling one: review mode (`review`),
+        his order for it empty or none of it set up (`off`), or each set up past his monthly cap (`cap`).
+        None: one would be called (it may still fail)."""
+        if self.disabled:
+            return "review"
+        async with self._pool.connection() as conn:
+            settings = await self._owner.settings(conn)
+        capped = False
+        for provider in self.order_for(job, settings["places"][job]):
+            try:
+                adapter = await self.adapter(provider)
+            except PisaError:  # its key no longer opens, or it waits for the paid OK: not called
+                continue
+            if adapter is None:
+                continue
+            if not await self._over_cap(usage(adapter), settings["places"]["monthly_cap_eur"]):
+                return None
+            capped = True
+        return "cap" if capped else "off"
 
     def order_for(self, job: Job, users: list[str]) -> list[str]:
         """The providers asked for `job`, in order: the user's order, then each free fallback for the job

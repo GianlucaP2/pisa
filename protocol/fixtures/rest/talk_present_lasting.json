@@ -1,0 +1,12 @@
+{
+  "type": "talk.present",
+  "id": "00000000-0000-4000-8000-000000052401",
+  "object": {
+    "object_id": "space:00000000-0000-4000-8000-000000052301",
+    "kind": "space",
+    "revision": 4,
+    "ref": {"space_id": "00000000-0000-4000-8000-000000052301", "revision": 4}
+  },
+  "purpose": "La tua giornata a Firenze",
+  "focus": "take"
+}

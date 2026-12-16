@@ -5,6 +5,7 @@ turn."""
 
 import asyncio
 import json
+import re
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
@@ -230,7 +231,7 @@ def test_directions_to_a_google_place_send_no_frame_but_its_google_maps_card(  #
     """Google terms 3.2.3(e): Google content is never put on a non-Google map. Below contract 2.12 no
     `pisa.directions` frame, no Google lat/lon sent: the place's card, its Google Maps link by place_id,
     credited "Google Maps"."""
-    from pisa.domain.places import GOOGLE_ATTRIBUTION, google_maps_link
+    from pisa.domain.places import GOOGLE_ATTRIBUTION, google_directions_link
 
     bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
     with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
@@ -245,7 +246,7 @@ def test_directions_to_a_google_place_send_no_frame_but_its_google_maps_card(  #
     (card,) = cards
     assert str(GOOGLE_BAR[0]) not in str(card) and str(GOOGLE_BAR[1]) not in str(card)
     (link,) = card["sources"]
-    assert link["url"] == google_maps_link("Bar Esempio", "ChIJbarEsempio0001")
+    assert link["url"] == google_directions_link("Bar Esempio", "ChIJbarEsempio0001", "walk")
     assert link["title"] == GOOGLE_ATTRIBUTION == "Google Maps"
 
 
@@ -254,7 +255,7 @@ def test_directions_to_a_google_place_at_2_12_are_its_google_maps_link_without_c
 ) -> None:
     """Contract 2.12: a Google place's `pisa.directions` carries its Google Maps link by place_id as `url` and
     no lat/lon (Google terms 3.2.3(e)); no card, and the result says nothing of one."""
-    from pisa.domain.places import google_maps_link
+    from pisa.domain.places import google_directions_link
 
     bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
     with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
@@ -266,9 +267,34 @@ def test_directions_to_a_google_place_at_2_12_are_its_google_maps_link_without_c
     )  # fmt: skip
     assert said == "Opening it in Google Maps." and cards == []
     (target,) = sent
-    assert target["url"] == google_maps_link("Bar Esempio", "ChIJbarEsempio0001")
+    # Google's directions URL (the owner's build 79: a search link opened the place, no route)
+    assert (
+        target["url"]
+        == google_directions_link("Bar Esempio", "ChIJbarEsempio0001", "walk")
+        == (
+            "https://www.google.com/maps/dir/?api=1&destination=Bar%20Esempio"
+            "&destination_place_id=ChIJbarEsempio0001&travelmode=walking"
+        )
+    )
     assert "lat" not in target and "lon" not in target and target["mode"] == "walk"
     assert str(GOOGLE_BAR[0]) not in str(target) and str(GOOGLE_BAR[1]) not in str(target)
+
+
+@pytest.mark.parametrize(
+    ("mode", "travel"),
+    [("walk", "walking"), ("transit", "transit"), ("drive", "driving"), ("bike", "bicycling")],
+)
+def test_the_directions_link_is_google_s_route_by_place_id(mode: str, travel: str) -> None:
+    """Google Maps URLs' directions action: the destination is the place's label, its place_id from Google's
+    own result, the mode in Google's words; no origin (Google takes the phone's place), no dir_action (no one
+    asked to start turn-by-turn)."""
+    from pisa.domain.places import google_directions_link
+    from pisa.services.session_messages import GOOGLE_MAPS_URL
+
+    url = google_directions_link("Caffè & Co", "ChIJbarEsempio0001", mode)  # type: ignore[arg-type]
+    assert url.startswith("https://www.google.com/maps/dir/?api=1&destination=Caff%C3%A8%20%26%20Co&")
+    assert url.endswith(f"&destination_place_id=ChIJbarEsempio0001&travelmode={travel}")
+    assert "dir_action" not in url and "origin" not in url and re.match(GOOGLE_MAPS_URL, url)
 
 
 def navigates_then_says(reply: str) -> Any:
@@ -336,6 +362,69 @@ def test_an_opened_claim_is_pisa_s_own_act_never_an_instruction_or_a_negation() 
         "Il bar chiude alle 19.",
         OPENED,
     )
+
+
+# The owner's talk on build 79: before anything opened, "ho attivato il percorso sul tuo schermo". Every way
+# of saying the route is running or on the screen is the same claim as "opened".
+STARTED = (
+    "Ho attivato il percorso sul tuo schermo.",
+    "Ti ho attivato la navigazione.",
+    "Ho avviato la navigazione verso il bar.",
+    "Ti ho messo il percorso sullo schermo.",
+    "Ti ho mostrato il percorso su Google Maps.",
+    "Ho impostato il percorso.",
+    "Il percorso è sul tuo schermo.",
+    "La navigazione è partita.",
+    "Avvio la navigazione.",
+    "Sto avviando il navigatore.",
+    "I've started the route on your screen.",
+    "I activated the directions.",
+    "I've put the route on your screen.",
+    "Starting navigation now.",
+    "The route is on your screen.",
+    "Navigation has started.",
+)
+
+
+def test_a_started_or_shown_route_is_the_same_claim_as_opened() -> None:
+    from pisa.domain import claims
+
+    for said in STARTED:
+        assert claims.opens_directions(said), said
+    for said in ("Il percorso dura 12 minuti a piedi.", "Non ho ancora avviato la navigazione.",
+                 "Vuoi che avvii la navigazione?", "Se vuoi, avvio la navigazione.",
+                 "Hai attivato tu la navigazione.", "Il percorso più breve passa dal centro.",
+                 "The route takes 12 minutes on foot.", "I haven't started the route.",
+                 "If you like, I'll start navigation.", "You started the route earlier.",
+                 "The bar is on your route.", "You can open it from the card.",
+                 "Puoi aprire il percorso dalla scheda.",
+                 "You can start the route from the card."):  # fmt: skip
+        assert not claims.opens_directions(said), said
+
+
+def says_only(reply: str) -> Any:
+    """A model that claims the route without calling any tool (nothing went to the phone)."""
+
+    async def model(messages, info):  # type: ignore[no-untyped-def]
+        yield reply
+
+    return model
+
+
+@pytest.mark.parametrize("claim", [STARTED[0], STARTED[10]], ids=["it", "en"])
+@pytest.mark.parametrize("voice", [True, False], ids=["talk", "typed"])
+def test_a_route_claimed_before_anything_opened_is_cut(  # type: ignore[no-untyped-def]
+    db, secrets_key, day, voice, claim
+) -> None:
+    """The owner's turn: the reply said the route was on the screen, and no directions frame had gone. The
+    claim is cut from what is said and stored; the rest of the answer stays."""
+    heard: list[str] = []
+    said = ask(db, secrets_key, "start_navigation", {}, model=says_only(f"{claim} {CLOSES}"), directions=[],
+               cards=[], said="portami al Bar Esempio", contract="2.12", voice=voice, spoken=voice,
+               heard=heard)  # fmt: skip
+    for word in ("attivato", "started", "schermo", "screen"):
+        assert word not in said and word not in "".join(heard), (word, said, heard)
+    assert CLOSES in said
 
 
 @pytest.mark.parametrize("voice", [True, False], ids=["talk", "typed"])

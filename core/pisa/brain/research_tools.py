@@ -17,6 +17,7 @@ call.
 
 import asyncio
 import re
+import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
@@ -154,7 +155,7 @@ class Check(BaseModel):
 
 
 class ShownPlace(BaseModel):
-    place_id: str = Field(description="the id from map_search")
+    place_id: str  # an id from map_search (show_places' `places` says it)
     why: Annotated[str, StringConstraints(min_length=1, max_length=200), _cut(200)]
     checks: Annotated[list[Check], _keep(CHECKS_MAX)] = Field(default_factory=list, max_length=CHECKS_MAX)
     sources: Annotated[list[str], _keep(8)] = Field(
@@ -317,7 +318,8 @@ def add_research_tools(
             what += "; the distance limit wasn't applied: with no position to measure from, these may be far"
         return research.seen(block("map-results", "\n".join(lines), what))
 
-    @tool(agent, "read", tier="voice", slow=True, output=TEXT)
+    # loaded once a place search found places in the turn (or the last research's are kept)
+    @tool(agent, "read", slow=True, output=TEXT)
     async def place_details(place: str, reviews: bool = False, saying: str | None = None) -> str:
         """One place in depth: hours (open now, the week), phone, website, rating, price, and with
         reviews=true Google's attributes and the latest reviews (what people say: the view, the noise, the
@@ -356,7 +358,8 @@ def add_research_tools(
         text += f"\nPlace id: {card['id']}"
         return research.seen(block("place", text, "facts and reviews about the place, from the map"))
 
-    @tool(agent, "read", tier="voice", output=TEXT)
+    # loaded once a place search found places in the turn (or the last research's are kept)
+    @tool(agent, "read", output=TEXT)
     async def open_at(place: str, time: str) -> str:
         """Whether a place is open at a time, from its hours ("is it open at 21:30?", "on Saturday at 10:00":
         give the date, not the day's name).
@@ -444,7 +447,8 @@ def add_research_tools(
             lines.append(f"{i}. {r['title']}\n   {r['url']}\n   {r['snippet']}")
         return research.seen(block("web-results", "\n".join(lines), "web search results"))
 
-    @tool(agent, "read", outside="web-page", tier="voice", slow=True, output=TEXT)
+    # loaded once web_search answered in the turn
+    @tool(agent, "read", outside="web-page", slow=True, output=TEXT)
     async def read_page(url: str, saying: str | None = None) -> str:
         """Read one web page (its text, trimmed): a guide, an article, a menu, an event page. Only urls from
         web_search or ones the user gave.
@@ -531,26 +535,31 @@ def add_research_tools(
     @tool(agent, "read", tier="voice", shows=True, output=TEXT)
     @purposeful(None)
     async def show_places(
-        title: str, request: str, places: list[ShownPlace], focus: Literal["take", "offer", "quiet"] = "take"
+        title: str,
+        request: str,
+        places: list[ShownPlace],
+        focus: Literal["take", "offer", "quiet"] = "take",
+        pick: str = "",
     ) -> str:
         """Show the user your answer on the phone: the best 1 to 3 places, each with why it fits, every
-        requirement checked (verified / likely / unknown / no, with its source) and the pages you read. Then
-        say the best one first, in a sentence or two (the card shows the rest).
+        requirement checked with its source, and the pages you read. Then say the best one first, in a
+        sentence or two (the card shows the rest).
 
         Args:
             title: a short title ("Terrazze sul fiume, aperte ora").
             request: what the user asked, in a few words.
             places: the places, best first (ids from map_search).
             focus: take (in front now), offer (a chip one tap away), quiet (into the history only).
+            pick: the one place you recommend now, its id in `places`; omit for none.
         """
         if len(places) > 1 and not research.pick and research_rules.quick(research.said):
             places = places[:1]  # a quick one stays quick: the first place's card alone
         if research.pick and len(places) > 1:
             # a pick shows the research sheet; the card stays for one named place
             chosen = [Finding(place_id=p.place_id, why=p.why) for p in places]
-            pick = places[0].place_id if places else ""
-            return await _findings(research, title, request, [], pick, chosen, focus, "", data, places)
-        return await _show(research, title, request, places, focus)
+            first = pick.strip() or (places[0].place_id if places else "")
+            return await _findings(research, title, request, [], first, chosen, focus, "", data, places)
+        return await _show(research, title, request, places, focus, pick=pick)
 
 
 def _is_web(url: str) -> bool:
@@ -844,12 +853,25 @@ async def _findings(
         }) for p in card_places if p.place_id.strip() in by_id]  # fmt: skip
         top = top or [ShownPlace(place_id=r["place_id"], why=r["why"][:200] or r["name"][:200])
                       for r in rows[: answer.TOP]]  # fmt: skip
-    card = await _show(research, title, request, top, "offer" if focus == "take" else focus)
-    if research.show_sheet is None:
-        status = "unavailable"
-        presented(research.loop, "show_findings", status)
+    on_card = pick.strip() if any(p.place_id.strip() == pick.strip() for p in top) else ""
+    purpose = decisions.intended() or ""
+    if research.links and research.show_sheet is not None and research.show is not None:
+        # contract 2.13: one surface, the card. The findings go first, quiet (kept on the phone, and here so a
+        # tap on them is grounded), then the card in front, which opens them
+        sheet_id = f"sheet:{uuid.uuid4()}"
+        sheet = await research.show_sheet(data, "quiet", purpose, sheet_id)
+        link = sheet_id if sheet not in UNSHOWN else None
+        card, status = await _card(research, title, request, top, focus, pick=on_card, findings=link)
+        if link is None:  # the findings never reached the phone: as without the link
+            status = sheet
     else:
-        status = await research.show_sheet(data, focus, decisions.intended() or "")
+        card, _ = await _card(research, title, request, top, "offer" if focus == "take" else focus,
+                              pick=on_card)  # fmt: skip
+        if research.show_sheet is None:
+            status = "unavailable"
+            presented(research.loop, "show_findings", status)
+        else:
+            status = await research.show_sheet(data, focus, purpose)
     research.shown = research.shown or status in TERMINAL
     if status in TERMINAL and research.on_shown is not None:
         research.on_shown()  # the spoken lead counts from here
@@ -868,9 +890,32 @@ async def _findings(
 
 
 async def _show(
-    research: ResearchTurn, title: str, request: str, chosen: list[ShownPlace], focus: str = "take"
+    research: ResearchTurn,
+    title: str,
+    request: str,
+    chosen: list[ShownPlace],
+    focus: str = "take",
+    *,
+    pick: str = "",
 ) -> str:
-    """The `places` card from what this turn found: only places it saw, only sources it read."""
+    """The `places` card from what this turn found: only places it saw, only sources it read. `pick`: the
+    place pisa recommends (the model's own argument), marked on that one place alone, for a client that takes
+    it (`research.picks`, contract 2.13)."""
+    return (await _card(research, title, request, chosen, focus, pick=pick))[0]
+
+
+async def _card(
+    research: ResearchTurn,
+    title: str,
+    request: str,
+    chosen: list[ShownPlace],
+    focus: str = "take",
+    *,
+    pick: str = "",
+    findings: str | None = None,
+) -> tuple[str, str]:
+    """`_show`'s card, with `findings`: the object id of the findings sheet it opens (contract 2.13). (What
+    the model reads, the device's status.)"""
     notes: list[str] = []
     shown: list[dict[str, Any]] = []
     for item in chosen:
@@ -957,13 +1002,21 @@ async def _show(
             **({"provider": facts["provider"]} if facts.get("provider") else {}),  # the map it may go on
         })  # fmt: skip
     if not shown:
-        return "Nothing shown: " + " ".join(notes) + " Use ids from map_search."
+        return "Nothing shown: " + " ".join(notes) + " Use ids from map_search.", "unavailable"
+    if pick := pick.strip():
+        picked = next((p for p in shown if p["place_id"] == pick), None)  # one place, by code
+        if picked is None:
+            notes.append(NOT_ON_THE_CARD.format(pick=pick[:40]))
+        elif research.picks:
+            picked["pick"] = True
     card = {
         "title": " ".join(title.split())[:120] or "Places",
         "request": " ".join(request.split())[:200],
         "places": shown,
         "lines": [f"{p['name']}: {p['why']}"[:200] for p in shown],
     }
+    if findings is not None:
+        card["findings"] = {"object_id": findings}
     if research.show is None:
         presented(research.loop, "show_places", "unavailable")
         status = "unavailable"
@@ -975,8 +1028,13 @@ async def _show(
         "queued": "The card waits on the phone: it is there when the user opens pisa.",
         "deferred": "The card waits on the phone with an unseen dot.",
     }.get(status, "The card isn't on a screen the user sees: say the places.")
-    return " ".join([f"Shown: {', '.join(p['name'] for p in shown)}.", said, *notes])
+    return " ".join([f"Shown: {', '.join(p['name'] for p in shown)}.", said, *notes]), status
 
+
+# what the model reads when its pick is not one of the card's places
+NOT_ON_THE_CARD = "{pick} is not one of this card's places: no pick is marked."
+
+UNSHOWN = frozenset({"unavailable", "unsupported"})  # statuses of an object no phone holds
 
 _FIT_STOP = {w[:5] for w in FIT_STOP}
 

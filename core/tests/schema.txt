@@ -24,6 +24,7 @@ index CREATE INDEX calendar_events_place ON public.calendar_events USING btree (
 index CREATE INDEX calendar_events_starts ON public.calendar_events USING btree (starts_at)
 index CREATE INDEX check_ins_created ON public.check_ins USING btree (created_at)
 index CREATE INDEX check_ins_day ON public.check_ins USING btree (day, created_at)
+index CREATE INDEX consolidation_changes_at ON public.consolidation_changes USING btree (at)
 index CREATE INDEX conversations_device_last ON public.conversations USING btree (device_id, last_message_at DESC)
 index CREATE INDEX device_app_events_device ON public.device_app_events USING btree (device_id, received_at)
 index CREATE INDEX device_app_events_event_at ON public.device_app_events USING btree (event, at)
@@ -159,6 +160,8 @@ index CREATE INDEX profile_evidence_subject ON public.profile_evidence USING btr
 index CREATE INDEX profile_extractions_night ON public.profile_extractions USING btree (night)
 index CREATE INDEX profile_weekly_week ON public.profile_weekly USING btree (week)
 index CREATE INDEX purchases_item ON public.purchases USING btree (item_key, ordered_on)
+index CREATE INDEX recipe_gaps_at ON public.recipe_gaps USING btree (at)
+index CREATE INDEX recipe_runs_at ON public.recipe_runs USING btree (at)
 index CREATE INDEX recommendation_outcomes_card ON public.recommendation_outcomes USING btree (card_id, action)
 index CREATE INDEX recommendation_outcomes_created ON public.recommendation_outcomes USING btree (created_at)
 index CREATE INDEX recommendation_outcomes_place ON public.recommendation_outcomes USING btree (place_id) WHERE (place_id IS NOT NULL)
@@ -170,6 +173,7 @@ index CREATE INDEX session_nonces_address ON public.session_nonces USING btree (
 index CREATE INDEX session_nonces_device ON public.session_nonces USING btree (device_id, expires_at) WHERE (device_id IS NOT NULL)
 index CREATE INDEX source_item_purge ON public.source_item USING btree (purge_at)
 index CREATE INDEX source_item_thread ON public.source_item USING btree (source, thread_ref)
+index CREATE INDEX spaces_updated_at_idx ON public.spaces USING btree (updated_at DESC)
 index CREATE INDEX stays_arrived ON public.stays USING btree (arrived_at)
 index CREATE INDEX stays_device ON public.stays USING btree (device_id, arrived_at)
 index CREATE INDEX stays_place ON public.stays USING btree (place_id) WHERE (place_id IS NOT NULL)
@@ -211,6 +215,9 @@ index CREATE UNIQUE INDEX pisa_prove_week ON public.pisa_prove USING btree (week
 index CREATE UNIQUE INDEX pisa_stops_one_open ON public.pisa_stops USING btree ((true)) WHERE (resumed_at IS NULL)
 index CREATE UNIQUE INDEX pisa_swarm_asks_held ON public.pisa_swarm_asks USING btree (idea_id) WHERE (state = 'held'::text)
 index CREATE UNIQUE INDEX profile_evidence_once ON public.profile_evidence USING btree (signal, ref, subject_key) WHERE (subject_key IS NOT NULL)
+index CREATE UNIQUE INDEX recipe_gaps_once ON public.recipe_gaps USING btree (message_id, reason) WHERE (message_id IS NOT NULL)
+index CREATE UNIQUE INDEX recipe_gaps_recipe ON public.recipe_gaps USING btree (recipe, reason) WHERE (message_id IS NULL)
+index CREATE UNIQUE INDEX recipe_runs_once ON public.recipe_runs USING btree (recipe, message_id)
 index CREATE UNIQUE INDEX recommendation_outcomes_once ON public.recommendation_outcomes USING btree (card_id, place_id, action) WHERE (place_id IS NOT NULL)
 index CREATE UNIQUE INDEX ritual_asks_idea_once ON public.ritual_asks USING btree (idea_key) WHERE (idea_key IS NOT NULL)
 index CREATE UNIQUE INDEX ritual_sheets_once ON public.ritual_sheets USING btree (ritual, day)
@@ -308,7 +315,7 @@ table approvals constraint approvals_end_state_check CHECK ((end_state = ANY (AR
 table approvals constraint approvals_failure_code_check CHECK ((failure_code = ANY (ARRAY['not_done'::text, 'auth'::text, 'changed'::text, 'outcome_unknown'::text])))
 table approvals constraint approvals_failure_code_iff_failed CHECK (((end_state = 'failed'::text) = (failure_code IS NOT NULL)))
 table approvals constraint approvals_field_provenance_check CHECK ((jsonb_typeof(field_provenance) = 'object'::text))
-table approvals constraint approvals_kind_check CHECK ((kind = ANY (ARRAY['calendar_create'::text, 'calendar_move'::text, 'calendar_cancel'::text, 'email_send'::text, 'setting_change'::text])))
+table approvals constraint approvals_kind_check CHECK ((kind = ANY (ARRAY['calendar_create'::text, 'calendar_move'::text, 'calendar_cancel'::text, 'email_send'::text, 'setting_change'::text, 'calendar_create_batch'::text])))
 table approvals constraint approvals_origin_check CHECK ((origin = ANY (ARRAY['words'::text, 'proposal'::text, 'held'::text])))
 table approvals constraint approvals_pkey PRIMARY KEY (id)
 table approvals constraint approvals_plan_id_iff_code CHECK (((via = 'code'::text) = (plan_id IS NOT NULL)))
@@ -581,6 +588,15 @@ table connectors constraint connectors_message_check CHECK ((char_length(message
 table connectors constraint connectors_pkey PRIMARY KEY (id)
 table connectors constraint connectors_provider_check CHECK (((char_length(provider) >= 1) AND (char_length(provider) <= 40)))
 table connectors constraint connectors_state_check CHECK ((state = ANY (ARRAY['off'::text, 'on'::text, 'needs_owner'::text, 'error'::text])))
+table consolidation_changes column at timestamp with time zone not null
+table consolidation_changes column before jsonb not null
+table consolidation_changes column id uuid not null
+table consolidation_changes column kind text not null
+table consolidation_changes column night date not null
+table consolidation_changes column ref text not null
+table consolidation_changes column undone_at timestamp with time zone
+table consolidation_changes constraint consolidation_changes_kind_check CHECK ((kind = ANY (ARRAY['taste_kept'::text, 'exclusion_kept'::text, 'memory_merged'::text, 'recipe_drafted'::text, 'recipe_kept'::text, 'recipe_removed'::text])))
+table consolidation_changes constraint consolidation_changes_pkey PRIMARY KEY (id)
 table conversations column device_id uuid not null
 table conversations column id uuid not null
 table conversations column last_message_at timestamp with time zone not null default now()
@@ -2935,6 +2951,47 @@ table purchases constraint purchases_region_check CHECK ((region = ANY (ARRAY['E
 table purchases constraint purchases_seller_check CHECK ((char_length(seller) <= 120))
 table purchases constraint purchases_source_check CHECK ((source = ANY (ARRAY['email'::text, 'said'::text, 'app'::text])))
 table purchases constraint purchases_source_email_id_item_key_key UNIQUE (source_email_id, item_key)
+table recipe_gaps column at timestamp with time zone not null
+table recipe_gaps column filled_at timestamp with time zone
+table recipe_gaps column id uuid not null
+table recipe_gaps column kind text not null
+table recipe_gaps column message_id bigint
+table recipe_gaps column reason text not null
+table recipe_gaps column recipe text
+table recipe_gaps constraint recipe_gaps_kind_check CHECK ((kind ~ '^[a-z][a-z0-9_]{0,63}$'::text))
+table recipe_gaps constraint recipe_gaps_message_id_fkey FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL
+table recipe_gaps constraint recipe_gaps_pkey PRIMARY KEY (id)
+table recipe_gaps constraint recipe_gaps_reason_check CHECK ((reason = ANY (ARRAY['no_skill'::text, 'needs_tool'::text, 'needs_source'::text, 'needs_key'::text, 'needs_egress'::text])))
+table recipe_runs column at timestamp with time zone not null
+table recipe_runs column calls jsonb not null
+table recipe_runs column checks jsonb not null default '[]'::jsonb
+table recipe_runs column dry boolean not null default false
+table recipe_runs column events jsonb not null default '[]'::jsonb
+table recipe_runs column id uuid not null
+table recipe_runs column judged_at timestamp with time zone
+table recipe_runs column message_id bigint
+table recipe_runs column recipe text not null
+table recipe_runs constraint recipe_runs_message_id_fkey FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE SET NULL
+table recipe_runs constraint recipe_runs_pkey PRIMARY KEY (id)
+table recipe_runs constraint recipe_runs_recipe_fkey FOREIGN KEY (recipe) REFERENCES recipes(name) ON DELETE CASCADE
+table recipes column created_at timestamp with time zone not null
+table recipes column failed text[] not null default '{}'::text[]
+table recipes column kept_at timestamp with time zone
+table recipes column name text not null
+table recipes column removed_at timestamp with time zone
+table recipes column removed_by text
+table recipes column status text not null
+table recipes column text text not null
+table recipes column told_at timestamp with time zone
+table recipes column tools text[] not null
+table recipes column updated_at timestamp with time zone not null
+table recipes constraint recipes_check CHECK (((status <> 'kept'::text) OR (kept_at IS NOT NULL)))
+table recipes constraint recipes_check1 CHECK (((status <> 'removed'::text) OR ((removed_at IS NOT NULL) AND (removed_by IS NOT NULL))))
+table recipes constraint recipes_name_check CHECK (((name ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text) AND (char_length(name) <= 64)))
+table recipes constraint recipes_pkey PRIMARY KEY (name)
+table recipes constraint recipes_removed_by_check CHECK ((removed_by = ANY (ARRAY['owner'::text, 'check'::text])))
+table recipes constraint recipes_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'kept'::text, 'removed'::text])))
+table recipes constraint recipes_text_check CHECK ((char_length(text) <= 8000))
 table recommendation_outcomes column action text not null
 table recommendation_outcomes column card_id uuid
 table recommendation_outcomes column created_at timestamp with time zone not null
@@ -3098,6 +3155,45 @@ table source_item constraint source_item_pkey PRIMARY KEY (id)
 table source_item constraint source_item_source_check CHECK ((source ~ '^[a-z][a-z0-9_]{1,31}$'::text))
 table source_item constraint source_item_source_source_ref_key UNIQUE (source, source_ref)
 table source_item constraint source_item_trust_check CHECK ((trust = ANY (ARRAY['owner'::text, 'known'::text, 'unknown'::text, 'lookalike'::text])))
+table space_blocks column block_id text not null
+table space_blocks column body jsonb not null
+table space_blocks column grp text
+table space_blocks column position integer not null
+table space_blocks column space_id uuid not null
+table space_blocks constraint space_blocks_block_id_check CHECK (((length(block_id) >= 1) AND (length(block_id) <= 40)))
+table space_blocks constraint space_blocks_body_check CHECK ((jsonb_typeof(body) = 'object'::text))
+table space_blocks constraint space_blocks_grp_check CHECK (((grp IS NULL) OR ((length(grp) >= 1) AND (length(grp) <= 40))))
+table space_blocks constraint space_blocks_pkey PRIMARY KEY (space_id, block_id)
+table space_blocks constraint space_blocks_position_check CHECK (("position" >= 0))
+table space_blocks constraint space_blocks_space_id_fkey FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE
+table space_ops column actor text not null
+table space_ops column at timestamp with time zone not null
+table space_ops column inverse jsonb not null
+table space_ops column n smallint not null
+table space_ops column op jsonb not null
+table space_ops column revision integer not null
+table space_ops column space_id uuid not null
+table space_ops column turn_id text
+table space_ops column undo boolean not null default false
+table space_ops column undone boolean not null default false
+table space_ops constraint space_ops_actor_check CHECK ((actor = ANY (ARRAY['pisa'::text, 'owner'::text])))
+table space_ops constraint space_ops_inverse_check CHECK ((jsonb_typeof(inverse) = 'array'::text))
+table space_ops constraint space_ops_n_check CHECK ((n >= 0))
+table space_ops constraint space_ops_op_check CHECK ((jsonb_typeof(op) = 'object'::text))
+table space_ops constraint space_ops_pkey PRIMARY KEY (space_id, revision, n)
+table space_ops constraint space_ops_revision_check CHECK ((revision >= 1))
+table space_ops constraint space_ops_space_id_fkey FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE
+table space_ops constraint space_ops_turn_id_check CHECK (((turn_id IS NULL) OR ((length(turn_id) >= 1) AND (length(turn_id) <= 64))))
+table spaces column ai_label text not null
+table spaces column created_at timestamp with time zone not null
+table spaces column id uuid not null
+table spaces column revision integer not null default 0
+table spaces column title text not null
+table spaces column updated_at timestamp with time zone not null
+table spaces constraint spaces_ai_label_check CHECK (((length(ai_label) >= 1) AND (length(ai_label) <= 120)))
+table spaces constraint spaces_pkey PRIMARY KEY (id)
+table spaces constraint spaces_revision_check CHECK ((revision >= 0))
+table spaces constraint spaces_title_check CHECK (((length(title) >= 1) AND (length(title) <= 120)))
 table stays column accuracy_m double precision not null
 table stays column arrived_at timestamp with time zone not null
 table stays column departed_at timestamp with time zone

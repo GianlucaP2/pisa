@@ -14,7 +14,7 @@ import json
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from pisa.brain.spoken import Round
@@ -85,8 +85,16 @@ Grow = Callable[[int], Awaitable[None]]
 SayNow = Callable[[str], Awaitable[None]]
 ShowPlaces = Callable[[dict[str, Any], str, str], Awaitable[str]]
 """Show the `places` object (card, focus, purpose): the device's status (present_tools.Ack.status)."""
-ShowSheet = Callable[[dict[str, Any], str, str], Awaitable[str]]
-"""Show a `sheet` (data, focus, purpose): the device's status."""
+
+
+class ShowSheet(Protocol):
+    """Show a `sheet` (data, focus, purpose, its object id: a fresh one when None): the device's status."""
+
+    def __call__(
+        self, data: dict[str, Any], focus: str, purpose: str, object_id: str | None = None, /
+    ) -> Awaitable[str]: ...
+
+
 SaveMenu = Callable[[str, str, list[str]], Awaitable[None]]
 """Keep a menu pisa read this turn: (place id, page url, dishes)."""
 
@@ -146,6 +154,10 @@ class ResearchTurn:
     avoid: list[str] = field(default_factory=list)  # dislikes, hard limits: named only negated
     different_allowed: bool = False  # this card may show one "something different" place (~1 in 5)
     shown: bool = False
+    # the client takes a card's `pick` (contract PICK_FROM) and its link to the findings, one surface
+    # (FINDINGS_LINK_FROM); False: the card without them and the findings as their own surface
+    picks: bool = False
+    links: bool = False
     # the research guide joins the turn's instructions once a research tool is called
     # (or from the start, in a follow-up to a research turn), never by the user's words.
     researched: bool = False

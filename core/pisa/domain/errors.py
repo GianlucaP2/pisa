@@ -91,6 +91,12 @@ RestOnlyErrorCode = Literal[
     # server side is not released yet (501)
     "phone_key_taken",
     "not_implemented",
+    # spaces: a change made on a revision that is no longer the space's (`revision` names the current one); a
+    # place id this turn did not find, or not a Google place's
+    "space_conflict",
+    "space_place_unknown",
+    # the night's change he changed since (deleted, edited or retired the claim): its undo changes nothing
+    "change_superseded",
 ]
 ErrorCode = ProtocolErrorCode | RestOnlyErrorCode
 
@@ -160,6 +166,9 @@ _HTTP_STATUS: dict[str, int] = {
     "try_again": 503,
     "phone_key_taken": 409,
     "not_implemented": 501,
+    "space_conflict": 409,
+    "space_place_unknown": 400,
+    "change_superseded": 409,
 }
 
 # Contract 2's approval resume (`POST /v1/approvals/{id}/resume`, protocol/v2/openapi-v2-delta.json) answers a

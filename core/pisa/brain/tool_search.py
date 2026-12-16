@@ -30,14 +30,21 @@ ALWAYS = named(lambda t: t.tier in ("voice", "always"))
 # tool list is most of a spoken turn's input, the cards the largest).
 VOICE_ALWAYS = named(lambda t: t.tier == "voice")
 MAX_RESULTS = 5
-# TODO(A1 wording): the places and the web tools are loaded now (tier `voice`), so they are no longer found
-# here; only those two items left the list ("places and travel, the web" -> "travel")
+# the tools that act on a result: loaded once that result is in the turn (its state, never its words), else
+# found in the catalog like any other
+ON_A_SPACE = frozenset({"change_space", "create_events"})  # once open_space or read_space returned a space
+ON_PLACES = frozenset({"place_details", "show_place", "compare_places", "open_at"})  # once places were found
+ON_PAGES = frozenset({"read_page"})  # once web_search answered
+ON_RESULTS = ON_A_SPACE | ON_PLACES | ON_PAGES
+# search_tools' own description (model-read)
 DESCRIPTION = (
-    "Load more of pisa's tools (only the common ones are offered). Every other tool the instructions name "
-    "(task edits, travel, email, messages and calls, plan options, quiet mode, the "
-    "profile, documents and bills, pisa's autonomy) is "
-    "found here: search its name or what it does, in English (['set_task_priority'], ['map search']), then "
-    "call it. Nothing found: do without it."
+    "Load any other tool of pisa's (the catalog in the instructions names them): search its name or what it "
+    "does, in English (['set_task_priority']), then call it. Nothing found: do without it."
+)
+# the search's one argument (Pydantic AI's own text is three sentences)
+QUERIES_DOC = (
+    "Tool names, or a few English words for what you need done. Each query is matched on its own: send "
+    "one per need."
 )
 _TOKEN = re.compile(r"[a-z0-9]+")
 

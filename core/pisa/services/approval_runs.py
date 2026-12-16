@@ -165,9 +165,12 @@ def payload_of(raw: Any) -> dict[str, Any]:
 
 
 async def decide(
-    runtime: Runtime, approval_id: str, payload: dict[str, Any], device_id: uuid.UUID, by: str | None = None
-) -> dict[str, Any]:
-    """The decision, checked and run (`ApprovalsService.resume`); raises the refusal when nothing ran."""
+    runtime: Runtime, approval_id: str, payload: dict[str, Any], device_id: uuid.UUID, by: str | None = None,
+    *, rest: bool = False, contract: str | None = None,
+) -> dict[str, Any]:  # fmt: skip
+    """The decision, checked and run (`ApprovalsService.resume`); raises the refusal when nothing ran.
+    `rest`: a REST call, whose own `contract` (`X-Pisa-Contract`, None when absent) must serve the approval's
+    kind; a socket's resume isn't one (its device's negotiated contract is checked)."""
     return await runtime.approvals.resume(
         approval_id,
         payload,
@@ -175,6 +178,8 @@ async def decide(
         interrupt_id=approval_sign.interrupt_id_for(approval_id.lower()),
         verify=runtime.autopilot.keys.verify_approval,
         by=by,
+        rest=rest,
+        contract=contract,
     )
 
 

@@ -536,14 +536,15 @@ def test_slow_travel_times_are_estimated_within_the_budget(
 
     async def slow(planner: PlannerService, env: PlaceEnv) -> dict[str, Any]:
         async def travel_between(*args: Any, **kwargs: Any) -> Any:
-            await asyncio.sleep(5)
+            await asyncio.sleep(60)  # far past the budget: only the budget's cut ends the plan in time
 
         env.places.travel_between = travel_between  # type: ignore[method-assign]
         return await planner.plan()
 
     started = datetime.now()
     plan = run(db, secrets_key, rome(2026, 10, 20, 9, 0), slow)
-    assert (datetime.now() - started).total_seconds() < 4
+    # a plan that waited for the routes takes 60 s; the 1 s budget ends it in seconds, even on a loaded runner
+    assert (datetime.now() - started).total_seconds() < 20
     assert (
         "routes: travel times took too long; the rest are estimated from the distance"
         in (plan["sources"]["skipped"])

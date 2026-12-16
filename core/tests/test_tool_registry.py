@@ -25,7 +25,7 @@ def test_each_approval_kind_is_one_tool_s() -> None:
     assert sorted(kinds) == sorted(approvals.KINDS)
     assert approvals.UNDO_MINUTES == {
         "calendar_create": 1440, "calendar_move": 1440, "calendar_cancel": 1440, "email_send": None,
-        "setting_change": 1440,
+        "setting_change": 1440, "calendar_create_batch": None,  # the batch's Undo is each event's own
     }  # fmt: skip
     assert approvals.TOOL_OF["email_send"] == "send_draft"
 

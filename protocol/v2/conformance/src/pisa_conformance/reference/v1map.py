@@ -123,9 +123,16 @@ def map_server(msg: dict[str, Any], session: LiveSession | None = None) -> list[
     if t == "card":
         op, fb = card_to_surface(msg, f"card:{msg['card_id']}")
         return run_with(convo, lambda w: w.surface(f"card:{msg['card_id']}", [op], {"focus": "offer", "fallbackText": fb or msg["title"]}))
+    if t == "space.changed":
+        return run_with(notices, lambda w: w.custom("pisa.space.changed", {"spaceId": msg["space_id"], "revision": msg["revision"]}))
     if t == "present":
         obj = msg["object"]
         sid = obj["object_id"]
+        if obj["kind"] == "space":  # the app reads the space by REST; it acks surfaceId space:<id>
+            v = {"spaceId": obj["ref"]["space_id"], "revision": obj["ref"]["revision"], "focus": msg["focus"], "purpose": msg["purpose"]}
+            if msg.get("reply_to"):
+                v["replyTo"] = msg["reply_to"]
+            return run_with(convo, lambda w: w.custom("pisa.space.changed", v))
         if obj["kind"] == "drawing":
             content = mcp_app_from_drawing(obj["data"], msg["focus"])
             if msg.get("expires_at"):
@@ -137,6 +144,13 @@ def map_server(msg: dict[str, Any], session: LiveSession | None = None) -> list[
             pisa["replyTo"] = msg["reply_to"]
         if msg.get("expires_at"):
             pisa["expiresAt"] = msg["expires_at"]  # G6
+        if obj["kind"] == "places":  # contract 2.13: the card's pick and the findings surface it opens
+            data = obj["data"]
+            pick = next((p["place_id"] for p in data["places"] if p.get("pick")), None)
+            if pick:
+                pisa["pick"] = pick
+            if data.get("findings"):
+                pisa["findings"] = {"surfaceId": data["findings"]["object_id"]}
         return run_with(convo, lambda w: w.surface(sid, [op], pisa))
     if t == "focus":
         return run_with(convo, lambda w: w.custom("pisa.surface.focus", {"surfaceId": msg["object_id"], "mode": "take", **({"highlight": msg["highlight"]} if msg.get("highlight") else {})}))
@@ -211,6 +225,13 @@ def map_client(msg: dict[str, Any]) -> list[dict[str, Any]]:
         return [{"op": "run", "input": {"threadId": "thread-conversation", "runId": f"run-{msg['id']}",
                                         "messages": [{"id": msg["id"], "role": "user", "content": "Tell me more about this."}],
                                         "forwardedProps": {"pisa": {"ask": {"source": "mcp-apps", "surfaceId": f"ui://pisa/drawing/{msg['drawing_id']}", "label": msg["label"]}}}}}]
+    if t == "space.ask":
+        ask = {"source": "space", "surfaceId": f"space:{msg['space_id']}", "elementId": msg["block_id"], "label": msg["label"]}
+        if msg.get("item_id"):
+            ask["itemId"] = msg["item_id"]
+        return [{"op": "run", "input": {"threadId": "thread-conversation", "runId": f"run-{msg['id']}",
+                                        "messages": [{"id": msg["id"], "role": "user", "content": "Tell me more about this."}],
+                                        "forwardedProps": {"pisa": {"ask": ask}}}}]
     if t == "handoff_opened":
         return [{"op": "a2ui", "message": {"version": "1.0", "action": {"name": "pisa.handoff_opened", "surfaceId": msg["object_id"], "sourceComponentId": msg["handoff_id"][:8],
                                                                        "timestamp": msg["ts"], "context": {"handoffId": msg["handoff_id"]}}}}]
@@ -218,9 +239,9 @@ def map_client(msg: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 SERVER_TYPES = {"welcome", "pong", "error", "say", "say_audio", "turn_hint", "understood", "notify", "talk.ask_to_open", "directions",
-                "call", "compose", "action_done", "approval_request", "card", "present", "focus", "close"}
+                "call", "compose", "action_done", "approval_request", "card", "present", "focus", "close", "space.changed"}
 CLIENT_TYPES = {"hello", "utterance", "approval_response", "cancel", "ping", "presence", "location", "place_enter", "device_context",
-                "presented", "object_event", "drawing.ask", "handoff_opened"}
+                "presented", "object_event", "drawing.ask", "handoff_opened", "space.ask"}
 
 
 # ---------- the talk data channel (CONV-1 / VOICE-ID-1): the gaps G2, G4, G5 ----------

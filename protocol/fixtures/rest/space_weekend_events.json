@@ -1,0 +1,20 @@
+{
+  "space_id": "00000000-0000-4000-8000-000000052303",
+  "title": "Weekend a Roma",
+  "revision": 2,
+  "ai_label": "Composto da pisa (IA)",
+  "created_at": "2026-12-11T19:00:00+01:00",
+  "updated_at": "2026-12-11T19:02:00+01:00",
+  "blocks": [
+    {"block_id": "b21", "type": "events", "title": "Concerti", "items": [
+      {"tm_event_id": "Z698xZ0000Fake1", "event": {"tm_event_id": "Z698xZ0000Fake1", "name": "Quartetto Fittizio",
+       "date": "2026-12-12T21:00:00+01:00", "buy_url": "https://www.ticketmaster.example/event/Z698xZ0000Fake1"}},
+      {"tm_event_id": "Z698xZ0000Fake2"}
+    ]},
+    {"block_id": "b22", "type": "map", "pins": [], "legs": [], "here": false,
+     "event_pins": [{"tm_event_id": "Z698xZ0000Fake1"}, {"tm_event_id": "Z698xZ0000Fake2"}]},
+    {"block_id": "b23", "type": "sources", "links": [
+      {"url": "https://www.ticketmaster.example/discover/roma", "title": "Eventi a Roma", "attribution": "Ticketmaster"}
+    ]}
+  ]
+}

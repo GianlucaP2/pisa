@@ -30,6 +30,7 @@ from pisa.infra.fx import usd_to_eur
 from pisa.infra.hard_limit import HardLimits
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
+from pisa.services import recipes
 
 SLOT = "memory.embed"
 InputType = Literal["query", "document"]
@@ -62,12 +63,40 @@ def _library() -> Library:
     return _LIBRARY[0][1]
 
 
+def _with(base: Library, rows: Sequence[Any]) -> Library:
+    """The catalog's skills plus the kept recipes (a recipe never takes a catalog skill's name)."""
+    names = {s.name for s in base.skills}
+    added = [
+        Skill(
+            name=r.name, title=r.title, description=r.description, status=r.status, body=r.body, tools=r.tools
+        )
+        for r in rows
+        if r.name not in names
+    ]
+    return Library([*base.skills, *added]) if added else base
+
+
 class SkillsService:
     def __init__(self, pool: AsyncConnectionPool, embed: Embed | None = None) -> None:
         self._pool = pool
         self._embed = embed
         self.library = _library()
         self._previous: dict[uuid.UUID, list[str]] = {}
+        # the catalog's skills and this database's kept recipes: (the files' index, the recipes' revision)
+        # and the index built from them, this instance's own (another pool's recipes are never its)
+        self._with_recipes: tuple[tuple[int, Any], Library] | None = None
+
+    async def current(self) -> Library:
+        """The index a turn reads now: the catalog's skills and the kept recipes, which live only in the
+        database (`pisa.services.recipes`); built again when a skill file or the recipes table changed (a row
+        kept, removed or erased)."""
+        base = _library()
+        async with self._pool.connection() as conn:
+            stamp = (id(base), await recipes.revision(conn))
+            if self._with_recipes is None or self._with_recipes[0] != stamp:
+                self._with_recipes = (stamp, _with(base, await recipes.loadable(conn)))
+        self.library = self._with_recipes[1]
+        return self.library
 
     async def find(
         self,
@@ -81,6 +110,7 @@ class SkillsService:
     ) -> list[tuple[float, Skill]]:
         """The skills for this turn: by embeddings when there is a model, else by trigrams; plus the pins
         (the night, research) and, for a short follow-up, the previous turn's."""
+        await self.current()
         ranked = await self._ranked(words)
         found = self.library.search(
             words,

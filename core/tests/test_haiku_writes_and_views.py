@@ -56,7 +56,7 @@ def every_tool(without: frozenset[str] = frozenset()) -> list[str]:
 
 # The writes whose results Pisa builds itself (`results.done` / `needs_yes`); every other write gets the receipt.
 OWN_LINE = frozenset(
-    {"create_event", "move_event", "cancel_event", "answer_proposal", "undo_last_change", "send_draft",
+    {"create_event", "create_events", "move_event", "cancel_event", "answer_proposal", "undo_last_change", "send_draft",
      "add_task", "complete_task", "delete_task", "run_plan"}
 )  # fmt: skip
 WRITE, PROPOSAL, READ = "write", "proposal", "read"

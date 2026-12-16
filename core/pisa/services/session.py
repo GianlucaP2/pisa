@@ -44,6 +44,7 @@ from pisa.db.errors import UNREACHABLE, database_unreachable
 from pisa.degrade import degrades, failed, unreachable
 from pisa.domain import app_actions as app_action_rules
 from pisa.domain import app_map as app_map_rules
+from pisa.domain import approvals as approval_rules
 from pisa.domain import disclosure as disclosure_rules
 from pisa.domain import locale, sheet, turn, visual
 from pisa.domain import notice as notice_rules
@@ -88,6 +89,8 @@ from pisa.services.session_messages import (
     SayAudio,
     ShownPlace,
     SourceLink,
+    SpaceAsk,
+    SpaceChanged,
     TalkAskToOpen,
     TurnHint,
     Understood,
@@ -343,6 +346,7 @@ class DeviceSession:
         # the only `pisa.*` events it sends (RunWriter); None when no hello negotiated them (HTTP): all go
         live.extensions = None if negotiated.extensions is None else frozenset(negotiated.extensions)
         live.catalogs = frozenset(negotiated.catalogs)
+        live.contract = negotiated.contract
         self.session_id = live.session_id
         # the voice formats Pisa's speaker may stream to it (none: the device speaks the text itself)
         self.audio_formats = frozenset(negotiated.audio_formats)
@@ -352,6 +356,8 @@ class DeviceSession:
         kinds = (OBJECT_KINDS if negotiated.ring1 else frozenset()) | (
             {"drawing"} if negotiated.mcp_apps else frozenset()
         )
+        if not live.grants("pisa.space.changed"):  # a space only to an app that picked `pisa.space`
+            kinds -= {"space"}
         self.screen = SessionScreen(
             self,
             frozenset(kinds),
@@ -671,6 +677,8 @@ class DeviceSession:
                 _background.start(self._object_event(message))
             case DrawingAsk():  # "ask Pisa about this", a tap in a drawing
                 _background.start(self._drawing_ask(message))
+            case SpaceAsk():  # the same, a tap on a space's block
+                _background.start(self._space_ask(message))
             case DeviceContext():  # a landing, a settings change
                 # the last known zone stays; the session goes on
                 with degrades(_log, "device_context", device_id=str(self.device.id)):
@@ -792,6 +800,30 @@ class DeviceSession:
         said = await self.runtime.conversations.drawing_ask(self.device.id, message.drawing_id, message.label)
         if said is None:
             gone = PisaError("invalid_message", "That drawing is no longer open: tell Pisa instead.")
+            await self.send(Error.from_error(gone, reply_to=message.id))
+            return
+        words, lang = said
+        tap = Utterance(id=message.id, text=words, lang=lang, final=True, source="typed", wake="tap")  # type: ignore[arg-type]
+        self._tap_turn(tap)
+
+    async def _space_ask(self, message: SpaceAsk) -> None:
+        """A tap on a space's block (or item) is their turn marked `origin: drawing` ("Sullo spazio «…»:
+        <label>"), as a drawing's: read-only, whatever the label says; one every DRAWING_ASK_EVERY_S, shared
+        with the drawings'. Ids and counts only in the logs."""
+        _log.info("space_ask", device_id=str(self.device.id), chars=len(message.label))
+        now = time.monotonic()
+        if now - self._asked_at < DRAWING_ASK_EVERY_S:
+            soon = PisaError("invalid_message", "One question at a time: tap again in a moment.")
+            await self.send(Error.from_error(soon, reply_to=message.id))
+            return
+        self._asked_at = now
+        said = await self.runtime.conversations.space_ask(
+            self.device.id, message.space_id, message.block_id, message.item_id, message.label
+        )
+        if said is None:
+            gone = PisaError(
+                "invalid_message", "That part of the space is no longer there: tell Pisa instead."
+            )
             await self.send(Error.from_error(gone, reply_to=message.id))
             return
         words, lang = said
@@ -1364,8 +1396,8 @@ class DeviceSession:
     # --- approvals ----------------------------------------------------------------------------------
     async def approval(self, approval: OutgoingApproval) -> bool:
         """An approval to answer: a run on its own thread that ends with its interrupt (CONTRACT-2 §6.1)."""
-        if self.closed:
-            return False
+        if self.closed or not approval_rules.served(approval.kind, self.negotiated.contract):
+            return False  # a kind newer than this client's contract (a 2.13 card) is left out for it
         interrupt = approval_runs.interrupt_of(approval)
         if interrupt is None:
             _log.warning("approval_without_digest", approval_id=approval.id)
@@ -1460,6 +1492,10 @@ class DeviceSession:
         self._said_by_pisa(message)
         if self.closed:
             return False
+        if isinstance(message, ActionDone) and not approval_rules.served(
+            message.kind, self.negotiated.contract
+        ):
+            return False  # a kind newer than this client's contract (a 2.13 card): never sent to it
         try:
             sent = self._write_message(message)
         except Exception:
@@ -1512,6 +1548,10 @@ class DeviceSession:
                 return True
             case Present():
                 return self._present(message)
+            case SpaceChanged():  # Ring 0: every app that shows the space reads it again
+                changed = {"spaceId": message.space_id.lower(), "revision": message.revision}
+                self._once(self.live.notice_thread(), lambda w: w.custom("pisa.space.changed", changed))
+                return True
             case Card():
                 event = self._turn_event(message)
                 if event is None:
@@ -1774,6 +1814,10 @@ class DeviceSession:
         body = present.model_dump(mode="json", by_alias=True)
         body["reply_to"] = self._app_id(present.reply_to)
         obj = body["object"]
+        if obj["kind"] == "space":  # the app reads it (GET /v1/spaces/{id}); it acks `space:<id>`
+            surface_id, value = a2ui.space_present(body)
+            self._remember(surface_id, obj["object_id"], present.present_id)
+            return self._in_turn(lambda w: w.custom("pisa.space.changed", value))
         if obj["kind"] == "drawing":
             if not self.negotiated.mcp_apps:
                 return False
@@ -1789,6 +1833,35 @@ class DeviceSession:
             return False
         self._remember(surface_id, obj["object_id"], present.present_id)
         return self._in_turn(lambda w: w.surface(surface_id, content))
+
+    def lasting(self, present: dict[str, Any]) -> bool:
+        """What a talk showed of a lasting kind (`LASTING`: a space, places, a place) goes on `/v2/live`
+        too, in the conversation's thread, so it stays on the main page when the talk ends and a reconnect
+        replays it (the talk's screen showed it already: no ack is awaited here). True when it was written."""
+        if self.closed:
+            return False
+        try:
+            frame = Present.model_validate_json(json.dumps(present))
+        except ValidationError:
+            _log.warning("lasting_invalid", kind=str((present.get("object") or {}).get("kind")))
+            return False
+        body = frame.model_dump(mode="json", by_alias=True)
+        body["reply_to"] = None
+        obj = body["object"]
+        if obj["kind"] == "space":
+            if "space" not in self.screen.kinds:
+                return False
+            _, value = a2ui.space_present(body)
+            self._once(self.thread, lambda w: w.custom("pisa.space.changed", value))
+            return True
+        if not self.negotiated.ring1 or obj["kind"] not in self.screen.kinds:
+            return False
+        surface_id = a2ui.surface_id_for(obj["object_id"])
+        content = a2ui.present_content(body, surface_id)
+        if content is None:
+            return False
+        self._once(self.thread, lambda w: w.surface(surface_id, content))
+        return True
 
     def _remember(self, surface_id: str, object_id: str, present_id: str) -> None:
         self._objects[surface_id] = object_id
@@ -1899,11 +1972,21 @@ class DeviceSession:
         await self._handled(message)
 
     def _ask(self, reply_to: str, ask: dict[str, Any]) -> BaseModel:
-        """ "Ask about this" (CONTRACT-2 §8.2): a drawing's view, or a native diagram's element."""
+        """ "Ask about this" (CONTRACT-2 §8.2): a drawing's view, a native diagram's element, or a space's
+        block (`source` space: `space:<id>`, the block as `elementId`, its item as `itemId`)."""
         surface_id, label = str(ask.get("surfaceId") or ""), ask.get("label")
         if ask.get("source") == "mcp-apps":
             drawing_id = surface_id.removeprefix("ui://pisa/drawing/")
             return _message(DrawingAsk, {"id": reply_to, "drawing_id": drawing_id, "label": label})
+        if ask.get("source") == "space":
+            body = {
+                "id": reply_to,
+                "space_id": surface_id.removeprefix("space:"),
+                "block_id": ask.get("elementId"),
+                "item_id": ask.get("itemId"),
+                "label": label,
+            }
+            return _message(SpaceAsk, {k: v for k, v in body.items() if v is not None})
         return _message(
             ObjectEvent,
             {

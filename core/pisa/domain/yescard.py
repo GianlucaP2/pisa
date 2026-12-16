@@ -58,6 +58,8 @@ KINDS: dict[str, Spec] = {
     "calendar_cancel": Spec("cancel_event", 1, True),
     "email_send": Spec("send_draft", 1, False),
     "setting_change": Spec("propose_setting_change", 1, True),  # one of Pisa's own settings, undone
+    # a space's new events, one card for all of them; each event is undone on its own (`calendar_batch`)
+    "calendar_create_batch": Spec("create_events", 1, True),
 }
 # Tier 2 by its payload, whatever the kind: money that leaves them, or Pisa's own code changed.
 MONEY_KEYS = ("amount", "price", "cost")

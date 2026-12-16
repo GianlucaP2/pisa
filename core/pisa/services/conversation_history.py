@@ -22,8 +22,11 @@ from psycopg import AsyncConnection
 from pisa.brain.findings import facts_cells
 from pisa.brain.present_tools import compare_cell, compare_criterion
 from pisa.domain.errors import PisaError
+from pisa.domain.events import price_words
 from pisa.domain.places import FACT_MARK, MARKED_PLACE, ON_THE_CARD, mark_place, unread_label
+from pisa.domain.spaces import MARKED_EVENT, event_word, mark_event
 from pisa.domain.visual import FINDINGS_COLUMNS
+from pisa.services import events as events_service
 
 if TYPE_CHECKING:
     from pisa.ports.places import ProviderPlace
@@ -43,11 +46,31 @@ KEPT_RESULT = (
     "Read one again with place_details."
 )
 KEPT_NONE = "{tool}: Google's results aren't kept."
+# the tools whose results are Ticketmaster's content: kept as the events' ids only (for the session only)
+EVENT_TOOLS = frozenset({"find_events"})
+# what the model reads of an events result in a later turn
+KEPT_EVENTS = "{tool}: Ticketmaster's results aren't kept. The events it gave, in order: {events}."
+_TM_LINE = re.compile(r"^\d+\. (?P<line>.+) \(tm_event_id (?P<id>[A-Za-z0-9_-]{1,64})\)$", re.MULTILINE)
+# a find_events line's name and venue, when the session no longer holds its event (a name with no date
+# after it is the line's first part)
+_TM_NAME = re.compile(
+    r"^(.+?), \d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2})?(?:, (?P<venue>[^,(]+?)(?: \([^)]*\))?(?:,|$))?"
+)
+_TM_PRICE = re.compile(r", (\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))? ([A-Z]{3})(?:,|$)")
+_CURRENCY_SIGNS = {"EUR": "\u20ac", "GBP": "\u00a3", "USD": "$"}
 # a places card's facts that are Google's: kept as null (photo_count as 0), read again when shown
 _PLACE_FACTS = ("rating", "rating_count", "open_now", "price_level", "closes_at", "opens_at", "lat", "lon")
 _GOOGLE_CRITERIA = ("open", "price", "rating")  # a comparison's cells that are Google's facts
 _TABLE_FACTS = {2: "rating", 3: "open", 4: "price"}  # the findings table's Google columns
 _SOURCES_MAX = 4  # a places card's sources (the protocol's)
+
+
+MARKED = _MARKED
+
+
+def walk(value: Any, change: Callable[[str], str]) -> Any:
+    """`value` with `change` applied to every string in it."""
+    return _walk(value, change)
 
 
 def _walk(value: Any, change: Callable[[str], str]) -> Any:
@@ -88,13 +111,17 @@ def _is_table_of_facts(block: dict[str, Any]) -> bool:
 
 
 async def keepable(
-    conn: AsyncConnection, frames: list[dict[str, Any]], names: dict[str, str]
+    conn: AsyncConnection,
+    frames: list[dict[str, Any]],
+    names: dict[str, str],
+    places: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """The turn's frames as the server keeps them: of every place Google gave (a place with a Google
     place_id), no Google name, rating, hours, price, photos or coordinates. `names`: this turn's place names
-    by place id (what its tools found), besides those the frames carry."""
+    by place id (what its tools found), besides those the frames carry. `places`: these places instead of
+    Google's (the phone's and Apple's, `apple_legacy`)."""
     named = turn_names(names, frames)
-    google = await google_places(conn, named)
+    google = places if places is not None else await google_places(conn, named)
     if not google:
         return frames
     kept = _walk(copy.deepcopy(frames), _unnamer(named, google))
@@ -166,10 +193,12 @@ async def keepable_text(
 
 class Values(NamedTuple):
     """The literal values a turn's Google results carried: `literals` (address, phone, rating, review count,
-    times) and `hours` (the bare hours of the times that are on the hour)."""
+    times) and `hours` (the bare hours of the times that are on the hour); and `events`, what its
+    Ticketmaster results carried (an event's name, venue and price), each with its event mark."""
 
     literals: frozenset[str]
     hours: frozenset[str]
+    events: tuple[tuple[str, str], ...] = ()
 
 
 NO_VALUES = Values(frozenset(), frozenset())
@@ -212,23 +241,33 @@ def _map_address(line: str, name: str | None) -> list[str]:
     return [rest, ", ".join(parts[1:])] if len(parts) >= 2 else []
 
 
-async def turn_values(conn: AsyncConnection, messages: list[Any] | None, names: dict[str, str]) -> Values:
+async def turn_values(
+    conn: AsyncConnection,
+    messages: list[Any] | None,
+    names: dict[str, str],
+    places: set[str] | None = None,
+) -> Values:
     """The values of this turn's Google results (`messages`: the turn's model messages, as JSON; a result
     about a Google place): the formatted address, phone, rating, review count and opening and closing
-    times, as the result wrote them. A result is read in the formats pisa's own tools give it."""
+    times, as the result wrote them. A result is read in the formats pisa's own tools give it. `places`:
+    the results about these places instead (the phone's and Apple's, `apple_legacy`)."""
     results: list[tuple[str, str, set[str]]] = []
     calls: dict[str, str] = {}
+    ticketmaster: list[str] = []
     for message in messages or []:
         for part in message.get("parts") or [] if isinstance(message, dict) else []:
             if not isinstance(part, dict):
                 continue
             if part.get("part_kind") == "tool-call":
                 calls[str(part.get("tool_call_id"))] = _text_of(part.get("args"))
+            elif part.get("part_kind") == "tool-return" and str(part.get("tool_name") or "") in EVENT_TOOLS:
+                ticketmaster.append(_text_of(part.get("content")))
             elif part.get("part_kind") == "tool-return" and str(part.get("tool_name") or "") in GOOGLE_TOOLS:
                 text = _text_of(part.get("content"))
                 asked = _text_of(calls.get(str(part.get("tool_call_id")), ""))
                 results.append((str(part["tool_name"]), text, set(_UUID.findall(f"{text} {asked}"))))
-    google = await google_places(conn, set().union(*(r[2] for r in results)) if results else set())
+    asked = set().union(*(r[2] for r in results)) if results else set()
+    google = places if places is not None else await google_places(conn, asked)
     found: set[str] = set()
     hours: set[str] = set()
     for tool, text, pids in results:
@@ -251,7 +290,55 @@ async def turn_values(conn: AsyncConnection, messages: list[Any] | None, names: 
         elif tool == "open_at":
             for until in _UNTIL.findall(text):
                 _times(found, hours, until)
-    return Values(frozenset(v for v in found if v), frozenset(hours))
+    return Values(frozenset(v for v in found if v), frozenset(hours), event_values(ticketmaster))
+
+
+def _prices(price: dict[str, Any] | None) -> list[str]:
+    """An event's price as a reply may write it: the range as pisa's tool gave it, each bound with its
+    currency's code or sign."""
+    said = price_words(price)
+    if not price or said is None:
+        return []
+    out = [said]
+    code = str(price.get("currency") or "")
+    sign = _CURRENCY_SIGNS.get(code)
+    for v in (price.get("min"), price.get("max")):
+        if v is not None:
+            out += [f"{v:g} {code}"] if code else []
+            out += [f"{sign}{v:g}", f"{sign} {v:g}", f"{v:g}{sign}", f"{v:g} {sign}"] if sign else []
+    return out
+
+
+def event_values(results: list[str]) -> tuple[tuple[str, str], ...]:
+    """What these Ticketmaster results (`find_events`'s, as the model read them) carried, each with its
+    event mark, longest first: an event's name and venue (the session's copy, else as the line wrote the
+    name) and its price."""
+    lines = [(m["id"], m["line"]) for text in results for m in _TM_LINE.finditer(text)]
+    held = events_service.held_events([i for i, _ in lines])
+    marks: dict[str, str] = {}
+    for tm_id, line in lines:
+        event = held.get(tm_id) or {}
+        named = _TM_NAME.match(line)
+        name = str(event.get("name") or (named.group(1) if named else line.split(", ")[0]))
+        venue = str(
+            (event.get("venue") or {}).get("name") or (named["venue"] if named and not event else "") or ""
+        )
+        price = event.get("price")
+        if price is None and (found := _TM_PRICE.search(line)):
+            low, high = float(found[1]), float(found[2]) if found[2] else None
+            price = {"min": low, "max": high, "currency": found[3]}
+        for text, part in [(name, "name"), (venue, "venue"), *((p, "price") for p in _prices(price))]:
+            if len(text.strip()) >= 2:
+                marks.setdefault(text.strip(), mark_event(tm_id, part))
+    return tuple(sorted(marks.items(), key=lambda m: (-len(m[0]), m[0])))
+
+
+async def reads_values(conn: AsyncConnection, reads: list[tuple[str, str]], names: dict[str, str]) -> Values:
+    """`turn_values` over a running turn's reads ((tool, result) in order, as the model read them), before
+    the turn's messages are kept: what another store must not keep of this turn's Google results."""
+    parts = [{"part_kind": "tool-return", "tool_name": tool, "tool_call_id": str(n), "content": text}
+             for n, (tool, text) in enumerate(reads)]  # fmt: skip
+    return await turn_values(conn, [{"parts": parts}], names)
 
 
 def read_values(places: "Iterable[ProviderPlace]") -> Values:
@@ -296,12 +383,25 @@ def _valued(values: Values) -> Callable[[str], str]:
         else None
     )
 
+    events = [(_whole(v), mark) for v, mark in values.events]
+
     def valued(text: str) -> str:
+        for pattern, mark in events:
+            text = pattern.sub(mark, text)
         for pattern in literals:
             text = pattern.sub(FACT_MARK, text)
         return bare.sub(FACT_MARK, text) if bare else text
 
     return valued
+
+
+def _whole(value: str) -> re.Pattern[str]:
+    """`value` as a whole word or phrase (not inside a longer word)."""
+    return re.compile(
+        (r"(?<!\w)" if value[0].isalnum() else "")
+        + re.escape(value)
+        + (r"(?!\w)" if value[-1].isalnum() else "")
+    )
 
 
 def _alt(hours: frozenset[str]) -> str:
@@ -337,17 +437,23 @@ async def keepable_model(
     place by its id (a travel time, where the user is: Google's when Google answered) is its receipt
     (`KEPT_NONE`); every other text has each Google place's name as its mark. The full results lived only in
     the running turn: a later turn reads a place again with place_details (or calls the tool again). The
-    model's own text parts also hold none of the turn's Google values (`values`, see `turn_values`)."""
+    model's own text parts also hold none of the turn's Google values (`values`, see `turn_values`), and
+    they and the events results none of Ticketmaster's words: his message and the arguments stay as given."""
     found: dict[str, None] = dict.fromkeys(names)
     unplaced = False  # a GOOGLE_TOOLS result that names no place by its id
+    evented = bool(values is not None and values.events)  # Ticketmaster's words to mark
     for message in messages:
         for part in message.get("parts") or [] if isinstance(message, dict) else []:
             if isinstance(part, dict) and part.get("part_kind") == "tool-return":
-                pids = _UUID.findall(_text_of(part.get("content")))
+                text = _text_of(part.get("content"))
+                pids = _UUID.findall(text)
                 found |= dict.fromkeys(pids)
                 unplaced = unplaced or (not pids and str(part.get("tool_name") or "") in GOOGLE_TOOLS)
+                evented = evented or (
+                    str(part.get("tool_name") or "") in EVENT_TOOLS and "tm_event_id" in text
+                )
     google = await google_places(conn, found)
-    if not google and not unplaced:
+    if not google and not unplaced and not evented:
         return messages
     unnamed = _unnamer(names, google)
     names_of = [n for pid, n in names.items() if pid in google and len(n.strip()) >= 2]
@@ -358,6 +464,12 @@ async def keepable_model(
                 continue
             tool = str(part.get("tool_name") or "")
             text = _text_of(part.get("content"))
+            if tool in EVENT_TOOLS and (
+                tm_ids := list(dict.fromkeys(m["id"] for m in _TM_LINE.finditer(text)))
+            ):
+                kept = "; ".join(f"{i}. tm_event_id {tm_id}" for i, tm_id in enumerate(tm_ids, start=1))
+                part["content"] = KEPT_EVENTS.format(tool=tool, events=kept)
+                continue
             if tool not in GOOGLE_TOOLS:
                 continue
             pids = _UUID.findall(text)
@@ -367,16 +479,19 @@ async def keepable_model(
                 part["content"] = (KEPT_RESULT.format(tool=tool, places=places) if ids
                                    else KEPT_NONE.format(tool=tool))  # fmt: skip
     out = _walk(out, unnamed)
-    if values is not None:
+    if values is not None:  # pisa's words and Ticketmaster's results; never his message or his arguments
         valued = _valued(values)
+        evented_only = _valued(Values(frozenset(), frozenset(), values.events))
         for message in out:
             for part in message.get("parts") or [] if isinstance(message, dict) else []:
-                if (
-                    isinstance(part, dict)
-                    and part.get("part_kind") == "text"
-                    and isinstance(part.get("content"), str)
-                ):
+                if not isinstance(part, dict):
+                    continue
+                if part.get("part_kind") == "text" and isinstance(part.get("content"), str):
                     part["content"] = valued(part["content"])
+                elif (
+                    part.get("part_kind") == "tool-return" and str(part.get("tool_name") or "") in EVENT_TOOLS
+                ):
+                    part["content"] = _walk(part.get("content"), evented_only)
     return out
 
 
@@ -390,16 +505,17 @@ _SEEN_FACTS = ("rating", "rating_count", "open_now", "price_level")
 
 
 async def keepable_findings(
-    conn: AsyncConnection, found: dict[str, Any], names: dict[str, str]
+    conn: AsyncConnection, found: dict[str, Any], names: dict[str, str], places: set[str] | None = None
 ) -> dict[str, Any]:
     """A research turn's findings (`brain.findings.kept`) as the server keeps them (D-183): pisa's own text
     (its why, pros and cons, checks, the pages and guides it read); of a Google place its id, never Google's
-    name, rating, hours, price or review text."""
+    name, rating, hours, price or review text. `places`: these places instead of Google's (the phone's and
+    Apple's, `apple_legacy`)."""
     named = dict(names)
     for row in [*(found.get("shown") or []), *(found.get("seen") or [])]:
         if isinstance(row, dict) and row.get("place_id") and row.get("name"):
             named.setdefault(str(row["place_id"]), str(row["name"]))
-    google = await google_places(conn, named)
+    google = places if places is not None else await google_places(conn, named)
     if not google:
         return found
     kept = copy.deepcopy(found)
@@ -457,6 +573,58 @@ async def _names_again(
     return names, links
 
 
+def unnamed(value: Any, named: dict[str, str], google: set[str]) -> Any:
+    """`value` (text, or JSON of it) with each Google place's name this turn knew (`named`, of the ids in
+    `google`) as its place's mark, as a kept reply has it (D-183): what another store keeps of pisa's
+    words."""
+    return _walk(value, _unnamer(named, google)) if google else value
+
+
+def marked_ids(value: Any) -> list[str]:
+    """The place ids the marks in `value` (text, or JSON of it) name, in order."""
+    found: dict[str, None] = {}
+    _walk(value, lambda t: found.update(dict.fromkeys(_MARKED.findall(t))) or t)
+    return list(found)
+
+
+Hydrate = Callable[[list[str]], Any]  # `services.events.hydrate`'s shape
+
+
+async def named_again(
+    value: Any, places: "PlacesService | None", lang: str, hydrate: Hydrate | None = None
+) -> Any:
+    """`value` (text, or JSON of it) with each place's mark named again from a fresh read (else its label),
+    and each event's mark from a fresh Ticketmaster read (`hydrate`, else the runtime's; else the fixed
+    word), as a kept reply is read back."""
+    pids = marked_ids(value)
+    if pids:
+        names, _ = await _names_again(pids, places, lang, {})
+        value = _walk(value, lambda t: _named_again(t, names))
+    return await events_again(value, lang, hydrate)
+
+
+async def events_again(value: Any, lang: str, hydrate: Hydrate | None = None) -> Any:
+    """`value` (text, or JSON of it) with each event's mark as Ticketmaster says it now (`hydrate`, else the
+    runtime's `services.events.hydrate`), else the fixed word (an event gone, or not read)."""
+    found: dict[str, None] = {}
+    _walk(value, lambda t: found.update(dict.fromkeys(m[0] for m in MARKED_EVENT.findall(t))) or t)
+    if not found:
+        return value
+    try:
+        read = await (hydrate or events_service.hydrate)(list(found))
+        now = {str(e.get("tm_event_id")): e for e in read if e.get("available")}
+    except Exception:  # not read: the fixed word
+        now = {}
+
+    def again(m: re.Match[str]) -> str:
+        event, part = now.get(m.group(1)) or {}, m.group(2) or "name"
+        said = {"name": event.get("name"), "venue": (event.get("venue") or {}).get("name"),
+                "price": price_words(event.get("price"))}[part]  # fmt: skip
+        return str(said) if said else event_word(part, lang)
+
+    return _walk(value, lambda t: MARKED_EVENT.sub(again, t))
+
+
 def _named_again(text: str, names: dict[str, str]) -> str:
     return _MARKED.sub(lambda m: names.get(m.group(1), m.group(0)), text)
 
@@ -467,6 +635,7 @@ async def _text_again(text: str, places: "PlacesService | None", lang: str, read
     if pids:
         names, _ = await _names_again(pids, places, lang, read)
         text = _named_again(text, names)
+    text = await events_again(text, lang)
     return text.replace(FACT_MARK, ON_THE_CARD.get(lang, ON_THE_CARD["en-US"]))
 
 

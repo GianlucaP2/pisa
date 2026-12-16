@@ -24,10 +24,17 @@ welcome, the talk data channel and the AG-UI and A2UI frames all read them here.
 # localises, and the named show-ack refusal codes; 2.12: the past-days read of perception, its own signed act
 # (`POST /v1/perception/backfill`, `/stop`, `GET /v1/perception/backfill-preview`), `GET
 # /v1/perception/matters`, a Google place's `pisa.directions` with a `url` and no coordinates, no Apple place
-# data in the API; and, not additive, the phone's own maps removed (three frames, an extension, a feature).
+# data in the API; and, not additive, the phone's own maps removed (three frames, an extension, a feature);
+# 2.13 (additive): a places card's `pick` (the one place pisa recommends in that answer, on at most one place)
+# and its `findings {object_id}`: a turn that shows places and the findings about them sends one surface, the
+# card, which opens the findings (the sheet goes `quiet`, kept, not a second surface); the same two on the
+# contract-2 surface's `pisa` block. A client below 2.13 gets neither, and the two surfaces as before. Also
+# 2.13: spaces (the `pisa.space` extension and `pisa.space.changed`, the `space` ask source and object kind,
+# the v1 `space.changed` and `space.ask`, the spaces routes) and a space's new events on one card (the
+# `calendar_create_batch` approval kind, `ApprovalDetail.events`).
 # `negotiated_at_least` is how a route or a frame gates on a minor: the `/v2/live` welcome's `contract` is the
 # latest minor the app and this server share (`api/live.negotiate`), `services/session.Negotiated.contract`
-CONTRACT = "2.12"
+CONTRACT = "2.13"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -42,6 +49,7 @@ CONTRACTS = (
     "2.10",
     "2.11",
     "2.12",
+    "2.13",
 )  # every minor of it this server speaks: an app that lists any of them is served
 
 
