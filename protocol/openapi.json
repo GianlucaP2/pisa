@@ -4797,7 +4797,7 @@
         "additionalProperties": false,
         "properties": {
           "versions": {
-            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config (the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals. 2.12: the past-days read of perception and its preview, the open matters, a Google place's directions as a Google Maps link; the phone-maps frames and feature removed. 2.13: a places card's pick and its link to the findings, one surface for an answer that shows both; spaces (their routes, the space surface and its changes, a tap in a space asking pisa); several calendar events on one card",
+            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config (the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals. 2.12: the past-days read of perception and its preview, the open matters, a Google place's directions as a Google Maps link; the phone-maps frames and feature removed. 2.13: a places card's pick and its link to the findings, one surface for an answer that shows both; spaces (their routes, the space surface and its changes, a tap in a space asking pisa); several calendar events on one card. 2.14: a findings surface names its rows about a place; a Google place's directions card names the place by pisa's id",
             "items": {
               "type": "string"
             },
@@ -19423,7 +19423,8 @@
                 "2.10",
                 "2.11",
                 "2.12",
-                "2.13"
+                "2.13",
+                "2.14"
               ]
             },
             "features": [
@@ -25321,7 +25322,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.20"
+    "version": "0.1.21"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -31,10 +31,13 @@ welcome, the talk data channel and the AG-UI and A2UI frames all read them here.
 # contract-2 surface's `pisa` block. A client below 2.13 gets neither, and the two surfaces as before. Also
 # 2.13: spaces (the `pisa.space` extension and `pisa.space.changed`, the `space` ask source and object kind,
 # the v1 `space.changed` and `space.ask`, the spaces routes) and a space's new events on one card (the
-# `calendar_create_batch` approval kind, `ApprovalDetail.events`).
+# `calendar_create_batch` approval kind, `ApprovalDetail.events`); 2.14 (additive): a findings surface's
+# `pisa.places` (each row about a place, by its Card's component id: `placeId`, `provider`), and a Google
+# place's directions card (the client takes no `pisa.directions` frame for it) names the place by pisa's id:
+# the v1 card's `place_id`, the surface's `Ref` to it. A client below 2.14 gets neither, as in 2.13.
 # `negotiated_at_least` is how a route or a frame gates on a minor: the `/v2/live` welcome's `contract` is the
 # latest minor the app and this server share (`api/live.negotiate`), `services/session.Negotiated.contract`
-CONTRACT = "2.13"
+CONTRACT = "2.14"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -50,6 +53,7 @@ CONTRACTS = (
     "2.11",
     "2.12",
     "2.13",
+    "2.14",
 )  # every minor of it this server speaks: an app that lists any of them is served
 
 

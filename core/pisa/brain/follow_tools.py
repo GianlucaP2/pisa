@@ -29,7 +29,12 @@ from pisa.domain import protocol_versions as versions
 from pisa.domain.actions import names_item
 from pisa.domain.decisions import Provenance
 from pisa.domain.errors import PisaError
-from pisa.domain.places import GOOGLE_ATTRIBUTION, GOOGLE_DIRECTIONS_FROM
+from pisa.domain.places import (
+    DIRECTIONS_CARD_PLACE_FROM,
+    GOOGLE_ATTRIBUTION,
+    GOOGLE_DIRECTIONS_FROM,
+    travel_mode,
+)
 from pisa.domain.reminders import fire_time
 from pisa.domain.tool_output import RESULT, TEXT
 from pisa.ports.assistant import AssistantData, PlaceData
@@ -633,7 +638,7 @@ def add_follow_tools(
             )
         try:
             (lat, lon), name, place_id = await places.resolve(place)
-            chosen = mode or await data.default_mode()
+            chosen = travel_mode(mode or await data.default_mode())
         except PisaError as err:
             return _failed("No directions", err)
         google = await places.directions_link(place_id, lang(), chosen) if place_id else None
@@ -658,6 +663,12 @@ def add_follow_tools(
                 "lines": [f"{label} · {GOOGLE_ATTRIBUTION}"[:200]],
                 "sources": [{"title": GOOGLE_ATTRIBUTION, "url": link, "host": "www.google.com"}],
             }
+            if (
+                place_id
+                and client is not None
+                and versions.negotiated_at_least(client, DIRECTIONS_CARD_PLACE_FROM)
+            ):
+                shown["place_id"] = place_id.lower()  # the place by pisa's id, as a place card names it
             if card is None or not await card(shown):
                 return "Not sent: the phone isn't connected now, so the directions couldn't go."
             return _block(OPEN_IN_GOOGLE.get(lang(), OPEN_IN_GOOGLE["en-US"]), "where the directions go")

@@ -151,7 +151,8 @@ class DiscoveryContract(_Discovery):
         "directions as a Google Maps link; the phone-maps frames and feature removed. 2.13: a places card's "
         "pick and its link to the findings, one surface for an answer that shows both; spaces (their routes, "
         "the space surface and its changes, a tap in a space asking pisa); several calendar events on one "
-        "card",
+        "card. 2.14: a findings surface names its rows about a place; a Google place's directions card names "
+        "the place by pisa's id",
     )
 
 

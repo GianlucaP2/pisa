@@ -5,6 +5,7 @@ from typing import Any, Protocol
 
 from pisa.domain.chat_turn import ChatEvent
 from pisa.domain.mail import EmailHit
+from pisa.domain.places import Mode
 from pisa.domain.quarantine import Fields
 from pisa.domain.tasks import Task
 
@@ -296,7 +297,7 @@ class PlaceData(Protocol):
         """(position, name, place id) of "here", a place, an event or task title, or an address."""
         ...
 
-    async def directions_link(self, place_id: str, lang: str, mode: str) -> tuple[str, str] | None:
+    async def directions_link(self, place_id: str, lang: str, mode: Mode) -> tuple[str, str] | None:
         """(the label pisa may show, Google's directions to the place by its place_id, in the mode) for a
         place of Google's; None for any other place (Google's content is never put on a non-Google map)."""
         ...

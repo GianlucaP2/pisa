@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -31,6 +32,7 @@ from tests.test_perception_copass import TYPES, run
 from tests.test_perception_expectations import order_mail, order_plan
 
 TZ = "Europe/Rome"
+ROME = ZoneInfo(TZ)  # the erase's dates are the owner's days, never the machine's
 NOW = datetime.now(UTC)
 
 
@@ -112,7 +114,7 @@ def test_the_family_table_names_perception_and_gives_mail_its_provenance_part() 
 
 def test_a_provenance_part_has_the_cutoff_of_the_table_parts() -> None:
     part = rules.PROVENANCE["mail"][0]
-    today = NOW.astimezone().date()
+    today = NOW.astimezone(ROME).date()
     assert rules.at(part, today + timedelta(days=1), TZ, NOW) == NOW + rules.ASKED
     assert rules.at(part, today, TZ, NOW) == rules.cutoff(today, TZ)
 
@@ -124,7 +126,7 @@ def test_the_mail_family_counts_and_erases_perception_s_copy_by_age(
     url: str, db: psycopg.Connection, blobs: BlobStore, kit: Perception
 ) -> None:
     old, new = two_mails(db, blobs)
-    before = (NOW - timedelta(days=10)).astimezone().date()
+    before = (NOW - timedelta(days=10)).astimezone(ROME).date()
 
     async def preview(conn: Any) -> Any:
         return await erase.count(conn, "mail", before, TZ, NOW, perception=kit)
@@ -149,7 +151,7 @@ def test_the_perception_family_erases_what_perception_holds_and_leaves_email_mes
     url: str, db: psycopg.Connection, blobs: BlobStore, kit: Perception
 ) -> None:
     two_mails(db, blobs)
-    tomorrow = NOW.astimezone().date() + timedelta(days=1)
+    tomorrow = NOW.astimezone(ROME).date() + timedelta(days=1)
 
     async def delete(conn: Any) -> Any:
         return await erase.delete(conn, "perception", tomorrow, TZ, NOW, perception=kit)
@@ -165,7 +167,7 @@ def test_the_perception_family_by_age_keeps_the_journal_and_the_newer(
     url: str, db: psycopg.Connection, blobs: BlobStore, kit: Perception
 ) -> None:
     two_mails(db, blobs)
-    before = (NOW - timedelta(days=10)).astimezone().date()
+    before = (NOW - timedelta(days=10)).astimezone(ROME).date()
 
     async def delete(conn: Any) -> Any:
         return await erase.delete(conn, "perception", before, TZ, NOW, perception=kit)
@@ -191,7 +193,7 @@ def test_perception_rows_with_no_eraser_wired_are_refused_not_skipped(
     two_mails(db, blobs)
 
     async def delete(conn: Any) -> Any:
-        return await erase.delete(conn, "mail", NOW.astimezone().date() + timedelta(days=1), TZ, NOW)
+        return await erase.delete(conn, "mail", NOW.astimezone(ROME).date() + timedelta(days=1), TZ, NOW)
 
     with pytest.raises(erase.EraseIncomplete, match="perception"):
         go(url, delete)
@@ -202,7 +204,7 @@ def test_a_server_with_no_perception_schema_erases_as_before(db: psycopg.Connect
     db.execute("DROP SCHEMA perception CASCADE")
 
     async def delete(conn: Any) -> Any:
-        return await erase.delete(conn, "mail", NOW.astimezone().date() + timedelta(days=1), TZ, NOW)
+        return await erase.delete(conn, "mail", NOW.astimezone(ROME).date() + timedelta(days=1), TZ, NOW)
 
     tables, _ = go(url, delete)
     assert "perception.observation" not in tables
@@ -232,7 +234,7 @@ def test_the_job_counts_then_erases_and_writes_its_counts_with_each_batch(
     url: str, db: psycopg.Connection, blobs: BlobStore, kit: Perception
 ) -> None:
     two_mails(db, blobs)
-    erase_id = job(db, "perception", NOW.astimezone().date() + timedelta(days=1))
+    erase_id = job(db, "perception", NOW.astimezone(ROME).date() + timedelta(days=1))
     asyncio.run(erase.run(url, erase_id, _clock, perception=kit))
     done = state(db, erase_id)
     assert done["state"] == "done" and done["tables"]["perception.observation"] == 2
@@ -244,7 +246,7 @@ def test_a_resumed_job_counts_each_row_once(
     url: str, db: psycopg.Connection, blobs: BlobStore, kit: Perception, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     two_mails(db, blobs)
-    tomorrow = NOW.astimezone().date() + timedelta(days=1)
+    tomorrow = NOW.astimezone(ROME).date() + timedelta(days=1)
     clean = go(url, lambda c: erase.count(c, "perception", tomorrow, TZ, NOW, perception=kit))
     clean_total = sum(clean[0].values()) + sum(clean[1].values())
     monkeypatch.setattr(retention_rules, "BATCH", 1)  # one observation a batch
@@ -276,7 +278,7 @@ def test_a_failed_erase_job_keeps_the_class_and_no_text(
     url: str, db: psycopg.Connection, blobs: BlobStore, kit: Perception, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     two_mails(db, blobs)
-    erase_id = job(db, "perception", NOW.astimezone().date() + timedelta(days=1))
+    erase_id = job(db, "perception", NOW.astimezone(ROME).date() + timedelta(days=1))
 
     def boom(*_: Any, **__: Any) -> Any:
         raise eraser.Unreachable("reachable:support.edge")
@@ -309,9 +311,9 @@ def test_a_blob_error_in_the_perception_step_keeps_the_mail_and_a_retry_complete
         (address, old),
     )
     before = (
-        NOW.astimezone().date() + timedelta(days=1)
+        NOW.astimezone(ROME).date() + timedelta(days=1)
         if family == "perception"
-        else (NOW - timedelta(days=10)).astimezone().date()
+        else (NOW - timedelta(days=10)).astimezone(ROME).date()
     )
     erase_id = job(db, family, before)
     real, calls = BlobStore.destroy, {"n": 0}
@@ -362,7 +364,7 @@ def test_the_provenance_parts_go_before_the_family_s_own_tables(
         return real(*args, **kwargs)
 
     monkeypatch.setattr(eraser, "sweep", watching)
-    before = (NOW - timedelta(days=10)).astimezone().date()
+    before = (NOW - timedelta(days=10)).astimezone(ROME).date()
     tables, _ = go(url, lambda c: erase.delete(c, "mail", before, TZ, NOW, perception=kit))
     assert seen == [2] and tables["email_messages"] == 1 and tables["perception.observation"] == 1
 
@@ -386,7 +388,7 @@ def test_the_preview_of_the_perception_family_counts_without_deleting(
         pool, svc = service(url, kit)
         await pool.open()
         try:
-            return await svc.preview("perception", NOW.astimezone().date() + timedelta(days=1))
+            return await svc.preview("perception", NOW.astimezone(ROME).date() + timedelta(days=1))
         finally:
             await pool.close()
 
@@ -417,7 +419,7 @@ def test_turn_off_and_delete_turns_off_first_then_erases_the_perception_family_u
 
     started, again, finished = asyncio.run(main())
     assert order[0] == "off:2" and started["family"] == "perception"
-    assert started["before"] == (NOW.astimezone().date() + timedelta(days=1)).isoformat()
+    assert started["before"] == (NOW.astimezone(ROME).date() + timedelta(days=1)).isoformat()
     assert again["erase_id"] == started["erase_id"] or again["state"] == "done"
     assert finished["state"] == "done"
     assert count(db, "observation") == 0 and count(db, "change_log") == 0
@@ -464,7 +466,7 @@ def test_a_job_the_api_without_a_kit_starts_deletes_nothing_and_waits_for_the_wo
     family goes (not `email_messages` before the refusal), the job is never done, and the worker's resume
     (which has the kit) completes it, the blobs' keys with it."""
     two_mails(db, blobs)
-    tomorrow = NOW.astimezone().date() + timedelta(days=1)
+    tomorrow = NOW.astimezone(ROME).date() + timedelta(days=1)
 
     async def api() -> Any:
         pool, svc = api_without_kit(url)
@@ -501,7 +503,7 @@ def test_a_family_that_perception_holds_nothing_for_still_runs_without_a_kit(
         pool, svc = api_without_kit(url)
         await pool.open()
         try:
-            started = await svc.start("mail", NOW.astimezone().date() + timedelta(days=1))
+            started = await svc.start("mail", NOW.astimezone(ROME).date() + timedelta(days=1))
             await svc.settled()
             return await svc.job(started["erase_id"])
         finally:

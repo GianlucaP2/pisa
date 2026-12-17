@@ -157,7 +157,8 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 # After the E1 fixes (2.13, additive): the spaces export's ops carry their `inverse` (SpaceExportedOp); the
 # recipes export carries the runs and the skipped count (RecipeRun, RunCall, RunValue, RunEvent, RunCheck);
 # the approvals descriptions after the batch fixes.
-PUBLISHED_CONTRACT_SHA256 = "429f1054c0ffe870467c9bb3a8e4f71354feab471347d899bc282bf691e2e9cc"
+# 0.1.21 (contract 2.14, additive): the discovery's 2.14 line (DiscoveryContract, ServerDiscovery's example).
+PUBLISHED_CONTRACT_SHA256 = "dfdf04a5e2c9c77c9785b4c19e4947ca44e7752582fc20399195ad957fdfcf18"
 
 
 def _contract(doc: dict[str, object]) -> str:

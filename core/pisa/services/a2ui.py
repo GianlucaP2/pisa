@@ -14,11 +14,11 @@ Ported from the conformance kit's reference emitter
 
 import hashlib
 import re
-from typing import Any
+from typing import Any, get_args
 
 from pisa.brain.glyph_tools import GlyphProgram
 from pisa.domain import protocol_versions as versions
-from pisa.domain.places import OSM_ATTRIBUTION, OSM_ATTRIBUTION_URL
+from pisa.domain.places import FINDINGS_PLACES_FROM, OSM_ATTRIBUTION, OSM_ATTRIBUTION_URL, MapProvider
 
 CATALOG_ID = versions.A2UI_CATALOG_ID
 CATALOG_V2_ID = versions.A2UI_CATALOG_V2_ID
@@ -123,6 +123,8 @@ class SurfaceBuilder:
         self.lang = lang
         self.catalog_id = catalog_id
         self.components: list[dict[str, Any]] = []
+        # contract 2.14: a findings row's component id -> its place (`placeId`, `provider`), for `pisa.places`
+        self.places: dict[str, dict[str, str]] = {}
         self._n = 0
 
     def add(self, component: str, *, id: str | None = None, **props: Any) -> str:
@@ -437,7 +439,13 @@ def _finding_card(b: SurfaceBuilder, row: dict[str, Any]) -> str:
         kids.append(cid)
     if url := _https(row.get("url")):
         kids.append(b.add("Link", url=url, title=cut(row["name"], 120), host=_host(url)[:255]))
-    return b.add("Card", child=b.column(kids))
+    card = b.add("Card", child=b.column(kids))
+    place_id = str(row.get("place_id") or "").lower()
+    if row.get("kind") == "place" and is_uuid(place_id):  # rows about a place only; ids only (D-183)
+        b.places[card] = {"placeId": place_id}
+        if row.get("provider") in get_args(MapProvider):
+            b.places[card]["provider"] = row["provider"]
+    return card
 
 
 def block_to_components(b: SurfaceBuilder, block: dict[str, Any]) -> str | None:
@@ -594,7 +602,10 @@ def _ref_fallback(kind: str, ref: dict[str, Any], lang: str | None) -> str:
 
 
 def object_to_surface(
-    obj: dict[str, Any], surface_id: str, lang: str | None = None
+    obj: dict[str, Any],
+    surface_id: str,
+    lang: str | None = None,
+    places: dict[str, dict[str, str]] | None = None,
 ) -> tuple[dict[str, Any], str] | None:
     """A `present` object (the session's `Present`) -> (createSurface, its fallback text). A drawing returns
     None: it is a Ring 2 view (`mcp_app_from_drawing`)."""
@@ -680,6 +691,8 @@ def object_to_surface(
         return None
     else:
         raise ValueError(f"unmapped object kind {kind}")
+    if places is not None:  # the findings rows about a place (`places`: filled for the caller)
+        places.update(b.places)
     return b.create(), b.fallback_text()
 
 
@@ -709,6 +722,16 @@ def card_to_surface(
         kids.append(cid)
     if kind == "sources" and card.get("sources") and (cid := sources_component(b, card["sources"])):
         kids.append(cid)
+    if kind == "sources" and card.get("place_id"):  # contract 2.14: the place a directions card is for
+        ref = {"place_id": card["place_id"]}
+        kids.append(
+            b.add(
+                "Ref",
+                ref=_ref_string("place", ref),
+                detail="card",
+                fallback=_ref_fallback("place", ref, lang),
+            )
+        )
     b.add("Card", id="root", child=b.column(kids), tone="warning" if kind == "warning" else "plain")
     return b.create(), b.fallback_text()
 
@@ -745,12 +768,15 @@ def glyph_matrix_content(surface_id: str, program: GlyphProgram) -> dict[str, An
     return {"a2ui_operations": [builder.create()], "pisa": surface_pisa(builder.fallback_text())}
 
 
-def present_content(present: dict[str, Any], surface_id: str) -> dict[str, Any] | None:
+def present_content(
+    present: dict[str, Any], surface_id: str, contract: str | None = None
+) -> dict[str, Any] | None:
     """A `present` message (the session's `Present`, as JSON) -> the a2ui-surface activity's content; None
-    for a drawing."""
+    for a drawing. `contract`: the client's minor (None: it named none), which gates `pisa.places`."""
     obj = present["object"]
     lang = present.get("lang")
-    made = object_to_surface(obj, surface_id, lang)
+    places: dict[str, dict[str, str]] = {}
+    made = object_to_surface(obj, surface_id, lang, places)
     if made is None:
         return None
     op, fallback = made
@@ -767,6 +793,8 @@ def present_content(present: dict[str, Any], surface_id: str) -> dict[str, Any] 
     )
     if obj["kind"] == "places":  # contract 2.13: the card's pick, and the findings surface it opens
         pisa |= places_links(data)
+    if places and contract is not None and versions.negotiated_at_least(contract, FINDINGS_PLACES_FROM):
+        pisa["places"] = places  # contract 2.14: the findings rows about a place, by their component
     return {"a2ui_operations": [op], "pisa": pisa}
 
 

@@ -39,8 +39,8 @@ OPENAPI = json.loads((REPO / "protocol" / "openapi.json").read_text(encoding="ut
 
 
 # -- the version ---------------------------------------------------------------------------------------------
-def test_the_server_speaks_2_13_last() -> None:
-    assert versions.CONTRACT == "2.13" and versions.CONTRACTS[-2:] == ("2.12", "2.13")
+def test_the_server_speaks_2_13() -> None:
+    assert versions.CONTRACTS.index("2.13") == versions.CONTRACTS.index("2.12") + 1
     assert versions.negotiated_at_least("2.13", "2.13") and not versions.negotiated_at_least("2.12", "2.13")
 
 
@@ -53,7 +53,7 @@ def test_the_hello_negotiates_2_13_and_a_2_12_app_is_served_2_12() -> None:
 
 
 def test_discovery_lists_and_describes_2_13(client: Any) -> None:
-    assert client.get("/v1/server").json()["contract"]["versions"][-2:] == ["2.12", "2.13"]
+    assert client.get("/v1/server").json()["contract"]["versions"][-3:-1] == ["2.12", "2.13"]
     said = OPENAPI["components"]["schemas"]["DiscoveryContract"]["properties"]["versions"]["description"]
     assert "2.13: a places card's pick" in said
 

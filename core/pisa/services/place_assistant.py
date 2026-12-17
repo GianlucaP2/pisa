@@ -274,7 +274,7 @@ class PlaceAssistantData:
             place_id,
         )
 
-    async def directions_link(self, place_id: str, lang: str, mode: str) -> tuple[str, str] | None:
+    async def directions_link(self, place_id: str, lang: str, mode: Mode) -> tuple[str, str] | None:
         """(the label pisa may show, Google's directions to it by place_id) of a Google place; else None."""
         return await self._places.directions(PlacesService.parse_id(place_id), lang, mode)
 

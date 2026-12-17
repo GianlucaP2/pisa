@@ -3,9 +3,9 @@
   "frozenOn": "2026-11-18",
   "files": {
     "schema/pisa-contract-2.schema.json": {
-      "contract": "2.13",
+      "contract": "2.14",
       "id": "urn:pisa:contract:2:extensions",
-      "sha256": "d2d6f1cc10d8410f10eb9691c6f688328c5c6f0e7352025f3b36fcdf0d214ef7"
+      "sha256": "68fbf2e616580e2a8ac2d09a74f0adcacf31a70efd679f5104cc45cbd3451e6e"
     },
     "catalog/pisa-core.catalog.v1.json": {
       "catalogId": "urn:pisa:a2ui:catalog:core:1",
@@ -124,6 +124,11 @@
       "file": "schema/pisa-contract-2.schema.json",
       "sha256": "abdf93e7f07bcf5e16d8c8134ed96d7932780a52291a543c01f82894fd3e1dfa",
       "why": "contract 2.12, superseded by the minor 2.13 (additive): $defs/A2UISurfaceActivity's pisa block gains the optional pick (a places surface: the placeId of the one place pisa recommends) and findings {surfaceId} (the findings surface the places card opens, sent quiet in the same turn: one surface in front); pisa 0.1.20, 15 Dec"
+    },
+    {
+      "file": "schema/pisa-contract-2.schema.json",
+      "sha256": "d2d6f1cc10d8410f10eb9691c6f688328c5c6f0e7352025f3b36fcdf0d214ef7",
+      "why": "contract 2.13, superseded by the minor 2.14 (additive): $defs/A2UISurfaceActivity's pisa block gains the optional places (a findings surface: each row about a place, by its Card's component id, with placeId and provider); and, outside this schema, a Google place's directions card names the place by pisa's id (the v1 card's place_id, a Ref in its surface); pisa 0.1.21, 16 Dec"
     }
   ]
 }

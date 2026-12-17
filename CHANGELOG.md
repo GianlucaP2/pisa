@@ -7,6 +7,14 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.21
+
+Contract 2.14. No migration. Apps on contract 2.13 keep working; findings that name their places and the directions card that names the place need an app build with contract 2.14.
+
+- **Directions with an unknown travel mode are refused plainly.** If your saved travel mode isn't walking, transit, driving or cycling, pisa says it can't open the directions and asks how you travel, instead of failing.
+- **Findings name their places.** In what pisa found, each row about a place now opens that place in the app.
+- **The directions card names the place.** When your phone can't open a Google place's route by itself, the card with the Google Maps link also opens the place in pisa.
+
 ### 0.1.20
 
 Contract 2.13. Migrations 0052, 0053 and 0054. Apps on contract 2.12 keep working; spaces, the pick, the linked findings card and one-yes calendar events need an app build with contract 2.13.

@@ -358,9 +358,16 @@ PLACES_PICK = dict(UUID, description="Contract 2.13, a places surface only: the 
 PLACES_FINDINGS = obj({"surfaceId": s(80)}, ["surfaceId"], "Contract 2.13, a places surface only: the findings about its "
     "places, a surface sent in the same turn with focus quiet. This card is the turn's one surface in front; the app opens "
     "the findings from it.")
+# contract 2.14 (additive): a findings surface names its rows about a place, by the row's component id. A client
+# below 2.14 never gets it.
+FINDINGS_PLACES = {"type": "object", "minProperties": 1, "propertyNames": s(80),
+    "additionalProperties": obj({"placeId": UUID, "provider": {"type": "string", "enum": ["google", "osm", "user"]}}, ["placeId"]),
+    "description": "Contract 2.14, a findings surface only: each row about a place, keyed by the component id of the row's "
+    "Card, with the place's pisa id (as PlaceSummary's placeId) and its map provider (the map the app may show it on). A row "
+    "with no place has no entry; absent when no row has a place."}
 D["A2UISurfaceActivity"] = obj({"a2ui_operations": {"type": "array", "minItems": 1, "items": {"$ref": "https://a2ui.org/specification/v1_0/agent_to_renderer.json"}},
     "pisa": obj({"purpose": s(120), "focus": {"type": "string", "enum": ["take", "offer", "quiet"]}, "replyTo": s(80), "fallbackText": s(1000), "lang": LANG, "basis": {"type": "string", "enum": ["data", "knowledge"]}, "expiresAt": EXPIRES,
-        "pick": PLACES_PICK, "findings": PLACES_FINDINGS}, ["focus", "fallbackText"])},
+        "pick": PLACES_PICK, "findings": PLACES_FINDINGS, "places": FINDINGS_PLACES}, ["focus", "fallbackText"])},
     ["a2ui_operations", "pisa"], "ACTIVITY_SNAPSHOT/ACTIVITY_DELTA content for activityType a2ui-surface (messageId = the surfaceId).")
 D["McpAppActivity"] = obj({"resourceUri": {"type": "string", "pattern": "^ui://"}, "mimeType": {"const": "text/html;profile=mcp-app"},
     "html": s(204800), "toolInput": {"type": "object", "description": "What the view receives in ui/notifications/tool-input (v1's J_DATA)."},
@@ -447,7 +454,7 @@ D["EnrolClientFrame"] = {"type": "object", "required": ["op", "name", "value"], 
 schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.13", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
+  "x-pisa-contract": "2.14", "x-pisa-required-features": REQUIRED_FEATURES, "x-pisa-approval-error-codes": APPROVAL_ERRORS, "x-pisa-enrol-reasons": ENROL_REASONS,
   "x-pisa-server-events": list(EV), "x-pisa-client-events": list(CEV),
   "x-pisa-enrol-server-events": list(ENROL), "x-pisa-enrol-client-events": list(CENROL), "x-pisa-extensions": EXT_NAMES,
   "$defs": D}

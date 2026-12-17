@@ -26,7 +26,7 @@ from pisa.settings import get_perception_settings
 from tests.conftest import cloned_database
 from tests.perception_examples import FAKE_ROOT_SECRET
 from tests.test_perception_copass import TYPES
-from tests.test_perception_erase_family import NOW, _clock, job, state, two_mails
+from tests.test_perception_erase_family import NOW, ROME, _clock, job, state, two_mails
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ def test_the_erase_job_waits_for_the_perception_lock(
     kit: Perception,
 ) -> None:
     two_mails(db, blobs)
-    erase_id = job(db, "perception", NOW.astimezone().date() + timedelta(days=1))
+    erase_id = job(db, "perception", NOW.astimezone(ROME).date() + timedelta(days=1))
     held, release = threading.Event(), threading.Event()
 
     def holder() -> None:

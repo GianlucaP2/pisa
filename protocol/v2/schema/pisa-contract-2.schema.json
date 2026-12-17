@@ -3,7 +3,7 @@
   "$id": "urn:pisa:contract:2:extensions",
   "title": "PISA contract 2: pisa.* extensions, frames and negotiation",
   "description": "Everything CONTRACT-2 adds around AG-UI 1.0, A2UI 1.0 and MCP Apps 2026-01-26. Apache-2.0. Field names are camelCase like AG-UI.",
-  "x-pisa-contract": "2.13",
+  "x-pisa-contract": "2.14",
   "x-pisa-required-features": [
     "stop",
     "approvals.signed"
@@ -3844,6 +3844,36 @@
               ],
               "additionalProperties": false,
               "description": "Contract 2.13, a places surface only: the findings about its places, a surface sent in the same turn with focus quiet. This card is the turn's one surface in front; the app opens the findings from it."
+            },
+            "places": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "placeId": {
+                    "$ref": "#/$defs/uuid"
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "google",
+                      "osm",
+                      "user"
+                    ]
+                  }
+                },
+                "required": [
+                  "placeId"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Contract 2.14, a findings surface only: each row about a place, keyed by the component id of the row's Card, with the place's pisa id (as PlaceSummary's placeId) and its map provider (the map the app may show it on). A row with no place has no entry; absent when no row has a place."
             }
           },
           "required": [

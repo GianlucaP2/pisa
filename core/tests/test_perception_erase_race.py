@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -24,11 +25,12 @@ from tests.perception_examples import FAKE_ROOT_SECRET
 from tests.test_perception_copass import opens
 from tests.test_perception_live import ME, ZONE, both, on, synced, url_of
 
+ROME = ZoneInfo(ZONE)  # the erase's dates are the owner's days, never the machine's
 NOW = datetime.now(UTC).replace(microsecond=0)
 OLD = NOW - timedelta(days=20)  # before the erase's date
 NEW = NOW - timedelta(hours=1)  # after it
-BEFORE = (NOW - timedelta(days=10)).astimezone().date()
-EVERYTHING = NOW.astimezone().date() + timedelta(days=1)
+BEFORE = (NOW - timedelta(days=10)).astimezone(ROME).date()
+EVERYTHING = NOW.astimezone(ROME).date() + timedelta(days=1)
 DERIVED = ("observation", "support", "node", "model_output", "intake")
 
 

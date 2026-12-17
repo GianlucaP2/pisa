@@ -64,7 +64,9 @@ def ask(
     voice: bool = False,
     spoken: bool = True,
     heard: list[str] | None = None,
+    grant: bool = True,
 ) -> str:
+    """`grant`: whether the phone takes `pisa.directions` frames (else the directions go on a card)."""
     device_id = uuid.UUID(pair(db)[0])
     models = FakeModels()
     models.default = model or calls_tool(tool, args)
@@ -112,7 +114,8 @@ def ask(
                 return True
 
             return await service.respond(
-                device_id, said, "it-IT", emit, trace_id="t", directions=send, sources_card=send_card,
+                device_id, said, "it-IT", emit, trace_id="t", directions=send if grant else None,
+                sources_card=send_card,
                 device=None if contract is None else Phone(contract), voice=voice, spoken=spoken,
             )  # fmt: skip
 
@@ -278,6 +281,55 @@ def test_directions_to_a_google_place_at_2_12_are_its_google_maps_link_without_c
     )
     assert "lat" not in target and "lon" not in target and target["mode"] == "walk"
     assert str(GOOGLE_BAR[0]) not in str(target) and str(GOOGLE_BAR[1]) not in str(target)
+
+
+@pytest.mark.parametrize("contract", ["2.13", "2.14"])
+def test_the_directions_card_names_the_place_from_2_14(db, secrets_key, day, contract) -> None:  # type: ignore[no-untyped-def]
+    """A phone that takes no `pisa.directions` frame gets a Google place's directions on a card. From 2.14
+    the card names the place by pisa's id (as a place card does); below, it is the card of 2.13."""
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    bar_place = place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001")
+    with_place(db, "calendar_events", bar, bar_place)
+    cards: list[dict[str, Any]] = []
+    said = data_of(
+        ask(db, secrets_key, "start_navigation", {"place": "Bar Esempio"}, cards=cards,
+            said="portami al Bar Esempio", contract=contract, grant=False)
+    )  # fmt: skip
+    assert "Aprilo in Google Maps dalla scheda." in said
+    (card,) = cards
+    assert set(card) == ({"title", "lines", "sources", "place_id"} if contract == "2.14" else
+                         {"title", "lines", "sources"})  # fmt: skip
+    if contract == "2.14":
+        assert card["place_id"] == bar_place.lower()
+    assert str(GOOGLE_BAR[0]) not in str(card) and str(GOOGLE_BAR[1]) not in str(card)
+
+
+@pytest.mark.parametrize("contract", [None, "2.12"])
+@pytest.mark.parametrize("google", [True, False], ids=["google", "osm"])
+def test_an_unknown_default_mode_is_refused_with_a_code(  # type: ignore[no-untyped-def]
+    db, secrets_key, day, contract, google
+) -> None:
+    """A settings row written by hand holds a mode outside walk/transit/drive/bike: start_navigation refuses
+    it with a code, before any link is built; no frame, no card, no exception."""
+    from pisa.domain.errors import PisaError
+    from pisa.domain.places import UNKNOWN_MODE, travel_mode
+
+    db.execute(
+        "UPDATE app_settings SET value = jsonb_set(value, '{places,default_mode}', '\"boat\"') "
+        "WHERE key = 'settings'"
+    )
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    google_id = "ChIJbarEsempio0001" if google else None
+    with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, google_id))
+    sent: list[dict[str, Any]] = []
+    cards: list[dict[str, Any]] = []
+    said = ask(db, secrets_key, "start_navigation", {"place": "Bar Esempio"}, directions=sent, cards=cards,
+               said="portami al Bar Esempio", contract=contract)  # fmt: skip
+    assert sent == [] and cards == []
+    assert "No directions: " + UNKNOWN_MODE in said and "boat" not in said
+    with pytest.raises(PisaError) as refused:
+        travel_mode("boat")
+    assert refused.value.code == "validation_failed"
 
 
 @pytest.mark.parametrize(

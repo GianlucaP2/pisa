@@ -1215,6 +1215,7 @@ class DeviceSession:
                     lines=card["lines"],
                     kind="sources",
                     sources=[SourceLink.model_validate(s) for s in card["sources"]],
+                    place_id=card.get("place_id"),  # contract 2.14: a Google place's directions card
                 )
             )
 
@@ -1828,7 +1829,7 @@ class DeviceSession:
         if not self.negotiated.ring1:
             return False
         surface_id = a2ui.surface_id_for(obj["object_id"])
-        content = a2ui.present_content(body, surface_id)
+        content = a2ui.present_content(body, surface_id, self.negotiated.contract)
         if content is None:
             return False
         self._remember(surface_id, obj["object_id"], present.present_id)
@@ -1857,7 +1858,7 @@ class DeviceSession:
         if not self.negotiated.ring1 or obj["kind"] not in self.screen.kinds:
             return False
         surface_id = a2ui.surface_id_for(obj["object_id"])
-        content = a2ui.present_content(body, surface_id)
+        content = a2ui.present_content(body, surface_id, self.negotiated.contract)
         if content is None:
             return False
         self._once(self.thread, lambda w: w.surface(surface_id, content))

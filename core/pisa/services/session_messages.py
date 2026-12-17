@@ -299,7 +299,8 @@ class Card(_Message):
     title: Annotated[str, StringConstraints(max_length=120)]
     lines: Annotated[list[Annotated[str, StringConstraints(max_length=200)]], Field(max_length=10)]
     kind: Literal["info", "plan", "reminder", "warning", "place", "places", "sources", "weather"]
-    place_id: Uuid | None = Field(default=None, exclude_if=_absent)  # kind=place: the place card to open
+    # kind=place: the place card to open; kind=sources (contract 2.14): the place a directions card is for
+    place_id: Uuid | None = Field(default=None, exclude_if=_absent)
     # kind=places (show_places): what the user asked and the best 1 to 3 places.
     request: Annotated[str, StringConstraints(max_length=200)] | None = Field(
         default=None, exclude_if=_absent

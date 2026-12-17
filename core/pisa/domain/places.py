@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from rapidfuzz import fuzz
 
 from pisa.domain import locale
+from pisa.domain.errors import PisaError
 from pisa.domain.text import fold_words
 
 Mode = Literal["drive", "transit", "walk", "bike"]
@@ -36,6 +37,11 @@ GOOGLE_COORDS_FROM = "2.11"
 # The contract minor from which a Google place's directions go as a `pisa.directions` frame with its Google
 # Maps link (`url`, by place_id) and no coordinates; an older client gets the place's card with the link.
 GOOGLE_DIRECTIONS_FROM = "2.12"
+# The contract minor from which that card names the place by pisa's id (`place_id`, as a place card does).
+DIRECTIONS_CARD_PLACE_FROM = "2.14"
+# The contract minor from which a findings surface names its rows about a place (`pisa.places`: the row's
+# component id -> the place's pisa id and map provider). An older client gets the surface without it.
+FINDINGS_PLACES_FROM = "2.14"
 # The contract minor from which a places card names pisa's pick (`pick`, on at most one place) and links
 # the findings about its places (`findings {object_id}`): the turn then sends the card alone in front, the
 # findings' sheet goes `quiet` (kept, opened from the card). An older client gets neither, and two surfaces.
@@ -378,10 +384,29 @@ def google_maps_link(label: str, google_place_id: str) -> str:
 
 
 # Google Maps URLs' travelmode for pisa's modes (developers.google.com/maps/documentation/urls/get-started)
-GOOGLE_TRAVELMODE = {"walk": "walking", "transit": "transit", "drive": "driving", "bike": "bicycling"}
+GOOGLE_TRAVELMODE: dict[Mode, str] = {
+    "walk": "walking",
+    "transit": "transit",
+    "drive": "driving",
+    "bike": "bicycling",
+}
 
 
-def google_directions_link(label: str, google_place_id: str, mode: str) -> str:
+# what the model reads when the saved default travel mode is none of pisa's four
+UNKNOWN_MODE = "the saved travel mode is not one of walk, transit, drive or bike"
+UNKNOWN_MODE_ACTION = "Ask the user which way they travel (walk, transit, drive or bike)."
+
+
+def travel_mode(value: str) -> Mode:
+    """One of pisa's four modes, or a `validation_failed` refusal (a settings row written by hand can hold
+    any value): checked before any link or frame is built."""
+    for mode in MODES:
+        if value == mode:
+            return mode
+    raise PisaError("validation_failed", UNKNOWN_MODE, UNKNOWN_MODE_ACTION, detail="unknown_mode")
+
+
+def google_directions_link(label: str, google_place_id: str, mode: Mode) -> str:
     """Google's directions to a place by its place_id (Maps URLs' `dir` action): a route from where the phone
     is, in the mode. The destination text is the owner's or pisa's label of the place, nothing else; no
     `dir_action=navigate` (no one asked to start turn-by-turn)."""

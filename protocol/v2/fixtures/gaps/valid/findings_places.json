@@ -1,0 +1,121 @@
+{
+  "gap": "findings.places",
+  "check": "server_frame",
+  "why": "Contract 2.14: a findings surface names its rows about a place, by the row's component id, with the place's pisa id and map provider; a row with no place has no entry.",
+  "frame": {
+    "seq": 2,
+    "threadId": "thread-conversation",
+    "runId": "run-9d6ba167-e9ec-5aa3-a93c-7951b40c836a",
+    "event": {
+      "type": "ACTIVITY_SNAPSHOT",
+      "timestamp": 1763460000080,
+      "messageId": "sheet:00000000-0000-4000-8000-000000000814",
+      "activityType": "a2ui-surface",
+      "content": {
+        "a2ui_operations": [
+          {
+            "version": "1.0",
+            "createSurface": {
+              "surfaceId": "sheet:00000000-0000-4000-8000-000000000814",
+              "catalogId": "urn:pisa:a2ui:catalog:core:1",
+              "components": [
+                {
+                  "id": "c1",
+                  "component": "Text",
+                  "text": "Cosa ho trovato",
+                  "variant": "title"
+                },
+                {
+                  "id": "c2",
+                  "component": "Text",
+                  "text": "Osteria sul Ponte",
+                  "variant": "headline"
+                },
+                {
+                  "id": "c3",
+                  "component": "Chips",
+                  "items": [
+                    "Scelta"
+                  ]
+                },
+                {
+                  "id": "c4",
+                  "component": "Column",
+                  "children": [
+                    "c2",
+                    "c3"
+                  ]
+                },
+                {
+                  "id": "c5",
+                  "component": "Card",
+                  "child": "c4"
+                },
+                {
+                  "id": "c6",
+                  "component": "Text",
+                  "text": "Concerto in piazza",
+                  "variant": "headline"
+                },
+                {
+                  "id": "c7",
+                  "component": "Fact",
+                  "label": "Quando",
+                  "value": "2026-10-31T21:00"
+                },
+                {
+                  "id": "c8",
+                  "component": "Fact",
+                  "label": "Dove",
+                  "value": "Piazza Grande"
+                },
+                {
+                  "id": "c9",
+                  "component": "Column",
+                  "children": [
+                    "c6",
+                    "c7",
+                    "c8"
+                  ]
+                },
+                {
+                  "id": "c10",
+                  "component": "Card",
+                  "child": "c9"
+                },
+                {
+                  "id": "c11",
+                  "component": "Column",
+                  "children": [
+                    "c5",
+                    "c10"
+                  ]
+                },
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "c1",
+                    "c11"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "pisa": {
+          "focus": "quiet",
+          "fallbackText": "Cosa ho trovato\nOsteria sul Ponte\nScelta\nConcerto in piazza\nQuando: 2026-10-31T21:00\nDove: Piazza Grande",
+          "purpose": "Il confronto",
+          "lang": "it-IT",
+          "places": {
+            "c5": {
+              "placeId": "00000000-0000-4000-8000-000000000501",
+              "provider": "google"
+            }
+          }
+        }
+      }
+    }
+  }
+}

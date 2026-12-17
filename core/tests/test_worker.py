@@ -3,6 +3,7 @@
 import re
 from datetime import UTC, datetime
 from urllib.parse import urlparse, urlunparse
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -85,4 +86,11 @@ def test_dbos_launch_schedules_and_sweep(db: psycopg.Connection, dbos_url: str, 
     finally:
         DBOS.destroy(destroy_registry=False)
         get_settings.cache_clear()
-    assert db.execute("SELECT status FROM llm_calls").fetchone() == ("swept",)
+    # the sweep marks the 11-minute-old ghost `swept`; the same workflow then settles a swept call from an
+    # earlier day in the owner's zone, so in the first 11 minutes after midnight in Rome it is `swept_settled`
+    row = db.execute("SELECT created_at, now() FROM llm_calls").fetchone()
+    assert row is not None
+    created, now = row
+    rome = ZoneInfo("Europe/Rome")
+    expected = "swept_settled" if created.astimezone(rome).date() < now.astimezone(rome).date() else "swept"
+    assert db.execute("SELECT status FROM llm_calls").fetchone() == (expected,)
