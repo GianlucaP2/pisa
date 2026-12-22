@@ -267,6 +267,11 @@ public enum PisaServerEvent: Equatable, Sendable {
     public struct AppOpen: Codable, Equatable, Sendable { public var actionId: String; public var target: String; public var id: String? }
     /// Contract 2.2, the feature `briefing.view` (`pisa.app`): these views are out of date; read them again.
     public struct AppChanged: Codable, Equatable, Sendable { public var views: [String]; public var at: String }
+    /// The extension `pisa.space`: a space changed (read it again when holding an older `revision`); a turn that
+    /// shows it also says `focus` (take, offer, quiet), its `purpose` and the run it answers (`replyTo`).
+    public struct SpaceChanged: Codable, Equatable, Sendable {
+        public var spaceId: String; public var revision: Int; public var focus: String?; public var purpose: String?; public var replyTo: String?
+    }
     /// Contract 2.3, the feature `notify.local` (`pisa.notify`): local notifications to schedule (an id already scheduled is
     /// replaced). `deepLink` is one of pisa://chat, pisa://riepilogo, pisa://task/<uuid>, pisa://reminder/<uuid>.
     public struct NotifySchedule: Codable, Equatable, Sendable {
@@ -288,6 +293,7 @@ public enum PisaServerEvent: Equatable, Sendable {
     case actionDone(ActionDone), approvalState(ApprovalState), surfaceFocus(SurfaceFocus), entitlementRequired(EntitlementRequired)
     case aiDisclosure(AIDisclosure), endpoints(Endpoints)
     case appOpen(AppOpen), appChanged(AppChanged)
+    case spaceChanged(SpaceChanged)
     case notifySchedule(NotifySchedule), notifyCancel(NotifyCancel), notifyRegions(NotifyRegions)
     /// A pisa.* name from a newer server, or a non-pisa CUSTOM event: tolerated, ignored by the app.
     case unknown(name: String, value: JSONValue)
@@ -296,6 +302,7 @@ public enum PisaServerEvent: Equatable, Sendable {
                                "pisa.notice", "pisa.ask_to_open", "pisa.directions", "pisa.call", "pisa.compose", "pisa.action_done",
                                "pisa.approval.state", "pisa.surface.focus", "pisa.entitlement.required",
                                "pisa.ai.disclosure", "pisa.endpoints", "pisa.app.open", "pisa.app.changed",
+                               "pisa.space.changed",
                                "pisa.notify.schedule", "pisa.notify.cancel", "pisa.notify.regions"]
 
     public init(_ custom: Custom) throws {
@@ -320,6 +327,7 @@ public enum PisaServerEvent: Equatable, Sendable {
         case "pisa.endpoints": self = .endpoints(try v.decode(Endpoints.self))
         case "pisa.app.open": self = .appOpen(try v.decode(AppOpen.self))
         case "pisa.app.changed": self = .appChanged(try v.decode(AppChanged.self))
+        case "pisa.space.changed": self = .spaceChanged(try v.decode(SpaceChanged.self))
         case "pisa.notify.schedule": self = .notifySchedule(try v.decode(NotifySchedule.self))
         case "pisa.notify.cancel": self = .notifyCancel(try v.decode(NotifyCancel.self))
         case "pisa.notify.regions": self = .notifyRegions(try v.decode(NotifyRegions.self))
@@ -349,6 +357,7 @@ public enum PisaServerEvent: Equatable, Sendable {
         case .endpoints(let v): return c("pisa.endpoints", v)
         case .appOpen(let v): return c("pisa.app.open", v)
         case .appChanged(let v): return c("pisa.app.changed", v)
+        case .spaceChanged(let v): return c("pisa.space.changed", v)
         case .notifySchedule(let v): return c("pisa.notify.schedule", v)
         case .notifyCancel(let v): return c("pisa.notify.cancel", v)
         case .notifyRegions(let v): return c("pisa.notify.regions", v)
@@ -435,9 +444,18 @@ public struct ApprovalInterrupt: Equatable, Sendable {
     public init?(_ i: Interrupt) {
         guard i.reason == "pisa.approval", let p = i.metadata?["pisa"],
               let id = p["approvalId"]?.string, let kind = p["kind"]?.string, let dg = p["digest"]?.string,
-              let srv = p["server"]?.string, let bio = p["requiresBiometric"]?.bool else { return nil }
+              let srv = p["server"]?.string, let bio = p["requiresBiometric"]?.bool,
+              let count = Self.recipients(p["recipientsCount"]) else { return nil }
         interrupt = i; approvalId = id; self.kind = kind; requiresBiometric = bio; digest = dg
-        recipientsCount = Int(p["recipientsCount"]?.number ?? 0); server = srv
+        recipientsCount = count; server = srv
+    }
+
+    /// `recipientsCount` as the schema has it: an integer, 0 or more; absent, 0. Anything else (a fraction, a negative,
+    /// NaN, a number past `Int`, null, a string) is no count: nil, and the interrupt is not one the phone can sign.
+    static func recipients(_ value: JSONValue?) -> Int? {
+        guard let value else { return 0 }
+        guard let n = value.number, n >= 0, let count = Int(exactly: n) else { return nil }
+        return count
     }
 
     /// The exact bytes the Secure Enclave key signs (`pisa-approval/3`, contract 2.8). No outside text, by construction.

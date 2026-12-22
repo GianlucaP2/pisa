@@ -158,7 +158,13 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 # recipes export carries the runs and the skipped count (RecipeRun, RunCall, RunValue, RunEvent, RunCheck);
 # the approvals descriptions after the batch fixes.
 # 0.1.21 (contract 2.14, additive): the discovery's 2.14 line (DiscoveryContract, ServerDiscovery's example).
-PUBLISHED_CONTRACT_SHA256 = "dfdf04a5e2c9c77c9785b4c19e4947ca44e7752582fc20399195ad957fdfcf18"
+# 0.1.22 (contract 2.15): the discovery's 2.15 line (DiscoveryContract, ServerDiscovery's example); the
+# export is a signed act: POST /v1/data/export (DataExportIn; op `data_export` in ChallengeIn, class
+# `egress`), and, not additive, GET /v1/data/export answers only 403 `biometric_required` (no family, no
+# 200). The export schemas' descriptions name the signed route. A night change's `label`
+# (ConsolidationChange, optional); a place's `photo_count` (Place, optional); SpaceBlock's description
+# says what a `progress` block's `bind` means; `not_found` is a socket code too (ProtocolErrorCode).
+PUBLISHED_CONTRACT_SHA256 = "697d28e71b15560f8b110aea74345dd583adc20584c6fdfccabccb1ff5ac5e9e"
 
 
 def _contract(doc: dict[str, object]) -> str:

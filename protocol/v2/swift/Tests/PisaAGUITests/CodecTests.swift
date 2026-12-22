@@ -86,6 +86,24 @@ final class CodecTests: XCTestCase {
         XCTAssertEqual(a.interrupt.message, "Send an email · notifies 1")
     }
 
+    func testRecipientsCountIsDecodedSafely() throws {
+        let fx = try Fixtures.json("approval_canonical.json")
+        let interrupt = try fx["interrupt"]!.decode(Interrupt.self)
+        func with(_ count: JSONValue?) -> ApprovalInterrupt? {
+            var pisa = interrupt.metadata!["pisa"]!.object!
+            pisa["recipientsCount"] = count
+            var changed = interrupt
+            changed.metadata = .object(["pisa": .object(pisa)])
+            return ApprovalInterrupt(changed)
+        }
+        XCTAssertEqual(with(.number(3))?.recipientsCount, 3)
+        XCTAssertEqual(with(nil)?.recipientsCount, 0)  // absent: the schema's optional count, 0
+        for bad: JSONValue in [.number(1.5), .number(-1), .number(.nan), .number(.infinity), .number(1e300), .null,
+                               .string("2")] {
+            XCTAssertNil(with(bad), "\(bad)")  // never trapped, never a count the server didn't send
+        }
+    }
+
     func testSafetyFeaturesAreAlwaysOnAndPairingsAreKeyedByServerIdAndHost() throws {
         let dir = Fixtures.root.appendingPathComponent("discovery")
         for name in ["minimal_profile", "full_example"] {

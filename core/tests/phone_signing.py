@@ -66,6 +66,14 @@ def device_headers(
     }
 
 
+def export(
+    client: Any, auth: dict[str, str], private: ec.EllipticCurvePrivateKey, family: str, key_id: str = "k1"
+) -> Any:
+    """`POST /v1/data/export {family}`, signed (contract 2.15: op `data_export`, target the family)."""
+    headers = device_headers(client, auth, private, "data_export", family, key_id)
+    return client.post("/v1/data/export", json={"family": family}, headers=headers)
+
+
 def shown_digest(client: Any, auth: dict[str, str], approval_id: str) -> str:
     """The digest the phone recomputes from `GET /v1/approvals/{id}` (CONTRACT-2 §6.3)."""
     shown = client.get(f"/v1/approvals/{approval_id}", headers=auth)

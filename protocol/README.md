@@ -2089,7 +2089,8 @@ These are the codes in `error.code`. The message must name the real cause; the a
 | `provider_key_missing` | the chosen model's provider has no API key | "Add the <provider> key in Settings → AI providers" |
 | `provider_error` | the AI provider failed (the message names the provider and status) | "Try again" / "Check the key" |
 | `budget_exceeded` | a daily or monthly cap was reached (the message names which one and the amounts) | "Raise the cap in Settings → AI spend" |
-| `rate_limited` | the provider throttled the call | "Try again in N s" |
+| `rate_limited` | the provider throttled the call; an ask about a drawing or a space sooner than 2 s after the last (contract 2.15) | "Try again in N s" / "Tap again in a moment" |
+| `not_found` | (contract 2.15) an ask about a drawing or a space's block that is no longer there | "Tell pisa instead" |
 | `internal` | anything else (logged with a trace id) | "Try again" |
 | `approval_expired` | an `approval_response` (or an undo) after the approval's 10 minutes; or an approve whose act changed after the card was shown (a recipient, an amount, a time or the text: "changed after the card"; the approval is void, nothing ran) | "Ask Pisa again" |
 | `approval_decided` | an `approval_response` for an approval already answered, run or undone | "Nothing to do; ask Pisa again for a new one" |
@@ -2291,8 +2292,8 @@ objects stay for everyday answers.
   the drawing ("Sul disegno: <label>", `origin: drawing`): it may read and answer, never approve, send, book,
   call, pay or change anything, whatever the label says. Pisa's `say` answers the message's id
   (`reply_to`). A drawing Pisa didn't show this device (or one from before a restart): `error`
-  (`invalid_message`) with `reply_to`. One ask every 2 s per socket: a sooner tap gets the same `error` (show
-  it; never drop a tap silently). Fixture: `fixtures/valid/drawing_ask.json`.
+  (`not_found`, contract 2.15; `invalid_message` before) with `reply_to`. One ask every 2 s per socket: a sooner
+  tap gets an `error` `rate_limited` (contract 2.15; retryable; show it; never drop a tap silently). Fixture: `fixtures/valid/drawing_ask.json`.
 - **Redraw:** "fammelo vedere per X / dal punto di vista di Y / più semplice" in the next turns rewrites the last
   drawing: a `present` of the same object (`drawing:<the same drawing_id>`) at the next `revision`. The conversation keeps its last five drawings
   (code and data) with its messages: the same retention and erase family.
@@ -2403,7 +2404,8 @@ chooses its blocks, their order and groups; code checks the contract and the fac
 - **`space.changed`** `{space_id, revision}` (fixture `space_changed`): after any change (pisa's turn, an app's
   ops, an undo), to every device that shows spaces. Ids only.
 - **`space.ask`** `{space_id, block_id, item_id?, label}` (fixture `space_ask`): "ask pisa about this" on a block
-  or one of its items. It becomes his turn, read-only and with the label quarantined, as `drawing.ask`.
+  or one of its items. It becomes his turn, read-only and with the label quarantined, as `drawing.ask`; a block
+  that is no longer there is `not_found`, an ask sooner than 2 s after the last `rate_limited` (contract 2.15).
 - **REST:** `GET /v1/spaces`, `GET /v1/spaces/{id}`, `POST /v1/spaces/{id}/ops` `{base_revision, ops[]}` (ops
   `add`, `update`, `move`, `remove`, `tick`; actor owner; a stale base is 409 `space_conflict` with `revision`),
   `POST /v1/spaces/{id}/undo`, `GET /v1/spaces/{id}/history`, `DELETE /v1/spaces/{id}`, and

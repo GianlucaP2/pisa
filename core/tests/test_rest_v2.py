@@ -60,6 +60,7 @@ def test_get_server_is_contract_2_s_discovery_without_auth_and_the_same_install_
             "2.12",
             "2.13",
             "2.14",
+            "2.15",
         ]
     }
     ids = {f["id"] for f in doc["features"]}

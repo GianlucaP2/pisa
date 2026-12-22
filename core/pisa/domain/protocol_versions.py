@@ -34,10 +34,16 @@ welcome, the talk data channel and the AG-UI and A2UI frames all read them here.
 # `calendar_create_batch` approval kind, `ApprovalDetail.events`); 2.14 (additive): a findings surface's
 # `pisa.places` (each row about a place, by its Card's component id: `placeId`, `provider`), and a Google
 # place's directions card (the client takes no `pisa.directions` frame for it) names the place by pisa's id:
-# the v1 card's `place_id`, the surface's `Ref` to it. A client below 2.14 gets neither, as in 2.13.
+# the v1 card's `place_id`, the surface's `Ref` to it. A client below 2.14 gets neither, as in 2.13. 2.15:
+# downloading all their data is a signed act, `POST /v1/data/export {family}` (op `data_export`, target the
+# family, class `egress`); not additive for the unsigned `GET /v1/data/export`, which now answers 403
+# `biometric_required` to every client, whatever minor it speaks, and never the data. Also 2.15 (additive): a
+# night change's `label` (what it changed, in his words); `GET /v1/places/{id}`'s `photo_count`. Not additive:
+# an ask about a drawing or a space too soon after the last ends `rate_limited`, one about what is gone
+# `not_found` (now also a socket code), no longer `invalid_message`, whatever minor the client speaks.
 # `negotiated_at_least` is how a route or a frame gates on a minor: the `/v2/live` welcome's `contract` is the
 # latest minor the app and this server share (`api/live.negotiate`), `services/session.Negotiated.contract`
-CONTRACT = "2.14"
+CONTRACT = "2.15"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -54,6 +60,7 @@ CONTRACTS = (
     "2.12",
     "2.13",
     "2.14",
+    "2.15",
 )  # every minor of it this server speaks: an app that lists any of them is served
 
 

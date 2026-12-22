@@ -53,7 +53,8 @@ def test_the_hello_negotiates_2_13_and_a_2_12_app_is_served_2_12() -> None:
 
 
 def test_discovery_lists_and_describes_2_13(client: Any) -> None:
-    assert client.get("/v1/server").json()["contract"]["versions"][-3:-1] == ["2.12", "2.13"]
+    listed = client.get("/v1/server").json()["contract"]["versions"]
+    assert listed[listed.index("2.13") - 1 :][:2] == ["2.12", "2.13"]
     said = OPENAPI["components"]["schemas"]["DiscoveryContract"]["properties"]["versions"]["description"]
     assert "2.13: a places card's pick" in said
 

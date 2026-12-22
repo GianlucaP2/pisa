@@ -14,6 +14,7 @@ from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, Tool
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pisa.catalog.acts import ACT_STATUS
+from pisa.domain import retention as rules
 from pisa.domain import when as dates
 from pisa.domain.playbooks import CATALOG
 from pisa.infra import ledger
@@ -229,8 +230,10 @@ def add_item(
     history under it (`forwarded`: a message forwarded inline, by an author code can't name). Its id."""
     row = db.execute(
         "INSERT INTO source_item (source, source_ref, thread_ref, occurred_at, purge_at, trust, chunker) "
-        "VALUES ('mail', %s, %s, %s, now() + interval '30 days', %s, 2) RETURNING id",
-        (mid, thread, sent, "owner" if owner else "unknown"),
+        "VALUES ('mail', %s, %s, %s, %s, %s, 2) RETURNING id",
+        # its text goes 30 days after it was recorded, on the world's clock (never the database's: a test
+        # that purges at a moment of that clock would else depend on the day it runs)
+        (mid, thread, sent, sent + rules.ITEM_TEXT_KEPT, "owner" if owner else "unknown"),
     ).fetchone()
     assert row is not None
     # a paragraph is a chunk, as the segmenter makes them
@@ -269,8 +272,8 @@ def add_mail(
     segmenter's alignment tags as his, quoted."""
     sent = NOW + timedelta(minutes=minutes)
     db.execute(
-        "INSERT INTO email_messages (id, thread_id, from_name, from_address, subject, sent_at, labels, "
-        "snippet, body, owner_authored) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        "INSERT INTO email_messages (id, thread_id, from_name, from_address, subject, sent_at, fetched_at, "
+        "labels, snippet, body, owner_authored) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             mid,
             thread or f"t-{mid}",
@@ -278,6 +281,7 @@ def add_mail(
             sender,
             subject,
             sent,
+            sent,  # fetched on the world's clock too, as its item is recorded
             list(labels),
             text[:100],
             "\n".join(x for x in (text, aligned) if x)

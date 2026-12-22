@@ -152,7 +152,9 @@ class DiscoveryContract(_Discovery):
         "pick and its link to the findings, one surface for an answer that shows both; spaces (their routes, "
         "the space surface and its changes, a tap in a space asking pisa); several calendar events on one "
         "card. 2.14: a findings surface names its rows about a place; a Google place's directions card names "
-        "the place by pisa's id",
+        "the place by pisa's id. 2.15: downloading all your data is a signed act (`POST /v1/data/export`, "
+        "op `data_export`, class `egress`); the unsigned `GET /v1/data/export` is refused, 403 "
+        "`biometric_required`, for every client",
     )
 
 
@@ -1975,6 +1977,12 @@ class Place(BaseModel):
     attributes: dict[str, bool] = Field(
         default_factory=dict,
         description='What the place offers, as Google says it ("outdoorSeating": true); empty when unknown',
+    )
+    photo_count: int = Field(
+        default=0,
+        description="How many photos Google has of the place, read now with its reviews (contract 2.15), as "
+        "on a places card: the count only, never a photo; `GET /v1/places/{id}/photos/{index}` fetches one. "
+        "0 when it has none, or with `reviews=false` (not read)",
     )
     reviews: list[PlaceReview]
     insights: PlaceInsights | None
@@ -3833,11 +3841,23 @@ class ExportEntity(BaseModel):
     facets: list[ExportFacet] = Field(description="Its current facets (the live version of each)")
 
 
+class DataExportIn(BaseModel):
+    """Contract 2.15: `POST /v1/data/export`, all of one family of their data, signed (op `data_export`,
+    target the family)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    family: Literal["perception", "spaces", "recipes"] = Field(
+        description="What to export: `perception` (`PerceptionExport`), `spaces` (`SpacesExport`) or "
+        "`recipes` (`RecipesExport`)"
+    )
+
+
 class PerceptionExport(BaseModel):
-    """What the second reading worked out, as data they can keep (contract 2.10): `GET /v1/data/export?
-    family=perception`. The graph's matters with their steps, who plays what, and the entities with their
-    facets. No mail text, no attachment, no snippet, no quote and no model output: ids, kinds, states, dates
-    and facet values."""
+    """What the second reading worked out, as data they can keep (contract 2.10; signed from 2.15):
+    `POST /v1/data/export {"family": "perception"}`. The graph's matters with their steps, who plays what, and
+    the entities with their facets. No mail text, no attachment, no snippet, no quote and no model output:
+    ids, kinds, states, dates and facet values."""
 
     family: Literal["perception"]
     generated_at: AwareDatetime = Field(description="When this export was made")

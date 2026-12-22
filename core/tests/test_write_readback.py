@@ -132,6 +132,7 @@ def test_the_bulk_store_returns_which_ids_it_changed(client, db) -> None:  # typ
 # ---------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("tool_result_as_reply")
 def test_remember_to_says_the_time_as_stored_rolled_to_tomorrow(db, secrets_key, device) -> None:  # type: ignore[no-untyped-def]
     said = talk(db, secrets_key, device, "remember_to",
                 {"what": "chiamare la mamma", "condition": "time", "when": "09:30"})  # fmt: skip

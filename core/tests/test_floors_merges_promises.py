@@ -123,3 +123,4 @@ def test_a_tap_that_starts_no_turn_still_answers_its_id(client, db, secrets_key)
         app.check()
     assert ended["type"] == "RUN_ERROR" and "no longer open" in ended["message"]
     assert frame["type"] == "error" and not frame["retryable"]
+    assert frame["code"] == "invalid_message"  # a choice, not an ask: still a message that can't be answered

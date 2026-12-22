@@ -107,11 +107,21 @@ class TalkChannel:
     """One talk's data channel in contract 2: the talk's messages out as AG-UI runs on the app's
     conversation thread, the app's `op` frames in as the talk's messages."""
 
-    def __init__(self, device_id: str, thread: str, lang: str, *, mcp_apps: bool = False) -> None:
+    def __init__(
+        self,
+        device_id: str,
+        thread: str,
+        lang: str,
+        *,
+        mcp_apps: bool = False,
+        contract: Callable[[], str | None] = lambda: None,
+    ) -> None:
         self.live = LiveSession(device_id)
         self.thread = thread
         self.lang = lang
         self.mcp_apps = mcp_apps  # contract 2.4: the phone declared MCP Apps for this talk (else a note card)
+        # the phone's negotiated contract, read at each show (a phone that reconnects mid-talk is read again)
+        self.contract = contract
         self._run: RunWriter | None = None
         self._replied = False  # the open run already carries Pisa's words: the user's next words start a run
         self._line: tuple[str, str] | None = None  # Pisa's line being said: (its message id, what was sent)
@@ -244,7 +254,7 @@ class TalkChannel:
         else:
             surface_id = a2ui.surface_id_for(object_id)
             body = {"object": obj, "focus": focus, "purpose": m.get("purpose"), "lang": self.lang}
-            content = a2ui.present_content(body, surface_id)
+            content = a2ui.present_content(body, surface_id, self.contract())
             if content is None:
                 return
             writer.surface(surface_id, content)
@@ -434,13 +444,21 @@ def mcp_apps_negotiated(protocol_versions: list[str] | None, mime_types: list[st
     return MCP_APPS in (protocol_versions or []) and MCP_APP_MIME in (mime_types or [])
 
 
-def talk_dialects(device_id: str, thread: str, lang: str, *, mcp_apps: bool = False) -> Dialects:
-    """A talk's channel: contract 2 for `pisa.v2`; any other subprotocol (or none) is refused."""
+def talk_dialects(
+    device_id: str,
+    thread: str,
+    lang: str,
+    *,
+    mcp_apps: bool = False,
+    contract: Callable[[], str | None] = lambda: None,
+) -> Dialects:
+    """A talk's channel: contract 2 for `pisa.v2`; any other subprotocol (or none) is refused. `contract`:
+    the phone's negotiated contract, read at each show."""
 
     def choose(subprotocol: str) -> ChannelDialect | None:
         if subprotocol != SUBPROTOCOL:
             return None
-        return TalkChannel(device_id, thread, lang, mcp_apps=mcp_apps)
+        return TalkChannel(device_id, thread, lang, mcp_apps=mcp_apps, contract=contract)
 
     return choose
 

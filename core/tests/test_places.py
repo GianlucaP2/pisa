@@ -174,6 +174,30 @@ def test_the_place_card(client, auth, db, fake, secrets_key) -> None:  # type: i
     ]  # fmt: skip
 
 
+def test_the_place_card_counts_google_s_photos_and_holds_none(  # type: ignore[no-untyped-def]
+    client, auth, fake, monkeypatch
+) -> None:
+    from tests import places_fake
+
+    read = places_fake.load
+    shots = [
+        {"name": f"places/{MARIO_GOOGLE}/photos/ph{i}abcd", "widthPx": 1200, "heightPx": 800,
+         "authorAttributions": [{"displayName": f"Autore {i}", "uri": f"https://maps.example.com/c/{i}"}]}
+        for i in range(3)
+    ]  # fmt: skip
+    monkeypatch.setattr(
+        places_fake, "load",
+        lambda name: {**read(name), "photos": shots} if name == "google_place_details.json" else read(name),
+    )  # fmt: skip
+    place_id = mario(client, auth)
+    card = client.get(f"/v1/places/{place_id}", headers=auth)
+    assert card.status_code == 200, card.text
+    assert card.json()["photo_count"] == 3  # the count only: never a photo's name or its author
+    assert "photos/ph0abcd" not in card.text and "Autore" not in card.text
+    listed = client.get(f"/v1/places/{place_id}", headers=auth, params={"reviews": False}).json()
+    assert listed["photo_count"] == 0  # the photos are read with the reviews' tier: none asked, none counted
+
+
 def test_google_content_is_read_again_at_each_open(client, auth, db, fake, clock) -> None:  # type: ignore[no-untyped-def]
     clock.now = NOW
     place_id = mario(client, auth)

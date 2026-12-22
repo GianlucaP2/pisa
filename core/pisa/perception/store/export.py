@@ -1,6 +1,6 @@
 """The perception export (contract 2.10; GDPR Art. 20): what the second reading worked out, as data the owner
-can keep. `read(conn)` is `PerceptionExport` as a plain document, for `GET /v1/data/export?family=perception`
-and `pisa data export perception`.
+can keep. `read(conn)` is `PerceptionExport` as a plain document, for the signed `POST /v1/data/export`
+(contract 2.15) and `pisa data export perception`.
 
 What it holds: the matters with their steps, who plays what, and the entities with their facets: ids, kinds,
 states, dates and facet values (`value_norm`). What it never holds: a word of a mail, a snippet, a quote, an

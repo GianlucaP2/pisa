@@ -466,13 +466,17 @@ class PlacesService:
         google_id = row["google_place_id"]
         return label, google_maps_link(label, google_id) if google_id else None
 
-    async def directions(self, place_id: uuid.UUID, lang: str, mode: Mode) -> tuple[str, str] | None:
+    async def directions(
+        self, place_id: uuid.UUID, lang: str, mode: Mode, *, navigate: bool = False
+    ) -> tuple[str, str] | None:
         """A Google place's (label, Google's directions to it by place_id); None for any other place."""
         async with self._pool.connection() as conn:
             row = await self._row(conn, place_id)
             label = await self.kept_label(conn, place_id) or unread_label(lang, map_provider(row))
         google_id = row["google_place_id"]
-        return (label, google_directions_link(label, google_id, mode)) if google_id else None
+        if not google_id:
+            return None
+        return label, google_directions_link(label, google_id, mode, navigate=navigate)
 
     @staticmethod
     def parse_id(place_id: str) -> uuid.UUID:

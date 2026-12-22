@@ -11,6 +11,7 @@ only.
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
@@ -22,6 +23,7 @@ from pisa.domain import wrist
 from pisa.domain.errors import PisaError
 from pisa.domain.voice_gate import RATE
 from pisa.logging import get_logger
+from pisa.services.session_registry import SessionRegistry
 from pisa.services.talk import Link
 from pisa.services.talk_media import MediaPeer, MediaUnreachable, ice_servers, voice_net
 from pisa.services.talk_turns import TalkTurns
@@ -74,6 +76,19 @@ async def open_session(
         raise
 
 
+def talk_contract(sessions: SessionRegistry, device_id: uuid.UUID) -> Callable[[], str | None]:
+    """The contract a talk's channel shows at, read at each show: the device's live session's, else the one
+    it last negotiated (`contract_of`), else None."""
+
+    def contract() -> str | None:
+        live = sessions.session(device_id)
+        if live is not None and live.negotiated.contract is not None:
+            return live.negotiated.contract
+        return sessions.contract_of(device_id)
+
+    return contract
+
+
 async def _open(
     body: schemas.TalkSessionCreate, request: Request, device: Any, runtime: Any
 ) -> dict[str, Any]:
@@ -101,8 +116,9 @@ async def _open(
         mcp.protocolVersions if mcp else None, mcp.mimeTypes if mcp else None
     )  # contract 2.4: nothing declared, no mcp-apps view (a note card)
     dialects = talk_channel.talk_dialects(
-        str(device.id), turns.conversation_thread(), body.lang, mcp_apps=mcp_apps
-    )
+        str(device.id), turns.conversation_thread(), body.lang, mcp_apps=mcp_apps,
+        contract=talk_contract(request.app.state.sessions, device.id),
+    )  # fmt: skip
 
     async def link_for(rate: int) -> Link:
         peer = MediaPeer(servers, rate, dialects, net)

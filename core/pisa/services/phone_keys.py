@@ -97,6 +97,7 @@ DeviceOp = Literal[
     "perception_off",  # turned off (2.9), target `off`
     "perception_answer",  # an answer to a question (2.9), target `<id>:<reply>[:<choice>]` or `<id>:undo`
     "perception_key_promotion",  # pisa may apply a step on its own from a key (2.10), target `on` or `off`
+    "data_export",  # all of one family of their data downloaded (2.15), target the family
 ]
 # a `device` signature travels in headers (the routes keep their bodies; DELETE has none)
 NONCE_HEADER, SIGNATURE_HEADER, KEY_ID_HEADER = "x-pisa-nonce", "x-pisa-signature", "x-pisa-key-id"

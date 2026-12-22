@@ -25,6 +25,7 @@ TIDY_MAX = 40
 DRAFTS_A_NIGHT = 2
 STATEMENT_CHARS = 160  # a claim as the call reads it
 WORDS_CHARS = 600  # his request as the draft's call reads it
+LABEL_CHARS = 80  # a change's label as he reads it (`label`)
 TASTE_KINDS = ("like",)
 EXCLUSION_KINDS = ("dislike", "constraint")
 LEARNED_FROM = ("inferred", "observed")  # what the tidy may retire: never his own words or his confirmation
@@ -43,6 +44,15 @@ CHANGE_KINDS: tuple[ChangeKind, ...] = (
     "recipe_removed",
 )
 Verdict = Literal["lasting", "once"]
+
+
+def label(text: str | None) -> str | None:
+    """What a change names for him to read: his taste's or exclusion's own words, or a recipe's title, on
+    one line and cut to `LABEL_CHARS` (an ellipsis marks the cut); None when there is nothing left to name."""
+    words = " ".join((text or "").split())
+    if not words:
+        return None
+    return words if len(words) <= LABEL_CHARS else words[: LABEL_CHARS - 1].rstrip() + "…"
 
 
 def eligible(claim: Mapping[str, Any]) -> bool:

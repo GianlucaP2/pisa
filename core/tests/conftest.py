@@ -960,3 +960,10 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.db)
         if names & _SIM_PACK_FIXTURES:
             item.add_marker(pytest.mark.sim_pack)
+
+
+@pytest.fixture
+def tool_result_as_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For a test that reads a tool's raw result through the model's reply (a fake model that says it back):
+    the reply keeps its ids. In the product no id is said (`claims.without_ids`, tests/test_spoken_ids.py)."""
+    monkeypatch.setattr("pisa.domain.claims.without_ids", lambda text, lang, owner="": text)

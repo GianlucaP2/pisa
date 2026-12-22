@@ -69,11 +69,12 @@ def test_a_turn_keeps_its_places_ids_and_a_follow_up_reads_the_second_again(db, 
     (model,) = _kept_history(db)
     again = ModelMessagesTypeAdapter.dump_python(restored(model, whole=True), mode="json")
     text = json.dumps(again, ensure_ascii=False)
-    assert f"1. place {found[0]}" in text and f"2. place {found[1]}" in text
+    for n, pid in enumerate(found[:2], start=1):
+        assert f"{n}. a Google place (id {pid})" in text
     assert "place_details" in text and "⟦" not in text
 
     # "e il secondo?": the second place of the kept list, read again from Google
-    second = re.search(r"2\. place ([0-9a-f-]{36})", text)
+    second = re.search(r"2\. a Google place \(id ([0-9a-f-]{36})\)", text)
     assert second is not None and second.group(1) == found[1]
     before = len(world.routes("google.details"))
     follow = research(

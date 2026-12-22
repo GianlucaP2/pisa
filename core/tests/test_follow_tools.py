@@ -7,6 +7,7 @@ import asyncio
 import json
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -65,6 +66,7 @@ def ask(
     spoken: bool = True,
     heard: list[str] | None = None,
     grant: bool = True,
+    then: Callable[[Any], Awaitable[None]] | None = None,
 ) -> str:
     """`grant`: whether the phone takes `pisa.directions` frames (else the directions go on a card)."""
     device_id = uuid.UUID(pair(db)[0])
@@ -113,15 +115,39 @@ def ask(
                 cards.append(card)
                 return True
 
-            return await service.respond(
+            reply = await service.respond(
                 device_id, said, "it-IT", emit, trace_id="t", directions=send if grant else None,
                 sources_card=send_card,
                 device=None if contract is None else Phone(contract), voice=voice, spoken=spoken,
             )  # fmt: skip
+            if then is not None:  # on the service after the turn, its environment still open
+                await then(service)
+            return reply
 
     return asyncio.run(go())
 
 
+def ask_again(db: psycopg.Connection, secrets_key: str, model: Any, said: str) -> str:
+    """A later turn on the device `ask` paired (one conversation): a talk's turn answered by `model`."""
+    (device_id,) = db.execute("SELECT device_id FROM conversations").fetchone()  # type: ignore[misc]
+    models = FakeModels()
+    models.default = model
+
+    async def go() -> str:
+        async with place_env(dsn(db), secrets_key, FakePlaces(), Clock(NOW), models) as env:
+            service = conversation(
+                env.pool, env.places._gateway, owner=owner_at(TZ), clock=env.clock, places=env.assistant
+            )
+
+            async def emit(delta: str, final: bool) -> None:
+                return None
+
+            return await service.respond(device_id, said, "it-IT", emit, trace_id="t2", voice=True)
+
+    return asyncio.run(go())
+
+
+@pytest.mark.usefixtures("tool_result_as_reply")
 def test_options_by_voice_and_the_one_chosen(db, secrets_key, day) -> None:  # type: ignore[no-untyped-def]
     """ "Sono in ritardo per il pranzo": the options, each with its id and why; then "la prima"."""
     listed = data_of(ask(db, secrets_key, "plan_options", {"item": "pranzo"}))
@@ -249,7 +275,7 @@ def test_directions_to_a_google_place_send_no_frame_but_its_google_maps_card(  #
     (card,) = cards
     assert str(GOOGLE_BAR[0]) not in str(card) and str(GOOGLE_BAR[1]) not in str(card)
     (link,) = card["sources"]
-    assert link["url"] == google_directions_link("Bar Esempio", "ChIJbarEsempio0001", "walk")
+    assert link["url"] == google_directions_link("Bar Esempio", "ChIJbarEsempio0001", "walk", navigate=True)
     assert link["title"] == GOOGLE_ATTRIBUTION == "Google Maps"
 
 
@@ -273,10 +299,10 @@ def test_directions_to_a_google_place_at_2_12_are_its_google_maps_link_without_c
     # Google's directions URL (the owner's build 79: a search link opened the place, no route)
     assert (
         target["url"]
-        == google_directions_link("Bar Esempio", "ChIJbarEsempio0001", "walk")
+        == google_directions_link("Bar Esempio", "ChIJbarEsempio0001", "walk", navigate=True)
         == (
             "https://www.google.com/maps/dir/?api=1&destination=Bar%20Esempio"
-            "&destination_place_id=ChIJbarEsempio0001&travelmode=walking"
+            "&destination_place_id=ChIJbarEsempio0001&travelmode=walking&dir_action=navigate"  # "portami"
         )
     )
     assert "lat" not in target and "lon" not in target and target["mode"] == "walk"
@@ -572,3 +598,204 @@ def test_each_turn_logs_its_latency(db, secrets_key, day) -> None:  # type: igno
     (entry,) = [e for e in logs if e["event"] == "turn_latency"]
     assert [t["name"] for t in entry["tools"]] == ["get_plan"] and entry["first_say_s"] is not None
     assert entry["model_s"] <= entry["total_s"] and "text" not in entry
+
+
+# The owner's turns on prod 0.1.20: "Un attimo, avvio subito la navigazione" and "Sì, è già partita", with
+# Google Maps still on the route preview, "Avvia" untapped.
+OWNER_STARTED = ("Un attimo, avvio subito la navigazione.", "Sì, è già partita.")
+NEVER_STARTED = (
+    *OWNER_STARTED,
+    "Ho avviato la navigazione.",
+    "La navigazione è attiva.",
+    "Il navigatore è partito.",
+    "La sto avviando.",
+    "Faccio partire la navigazione.",
+    "One moment, I'm starting navigation now.",
+    "Yes, it's already running.",
+    "Navigation has started.",
+    "I've launched the navigation.",
+    "Navigating there now.",
+    "Navigation is now starting.",
+    "Navigation has begun.",
+    "The navigation is on.",
+    "I've started the route.",
+    "I started turn-by-turn directions.",
+    "Parte la navigazione.",
+    "La navigazione parte adesso.",
+    "Sto avviando il percorso.",
+)
+NAVIGATION_NEAR_MISSES = (
+    "Vuoi che avvii la navigazione?",
+    "Tocca Avvia per partire.",
+    "Il percorso è aperto in Google Maps.",
+    "Il percorso è aperto in Google Maps: tocca Avvia per partire.",
+    "The route is open in Google Maps: tap Start to begin.",
+    "Should I start navigation?",
+    "Tap Start to begin navigation.",
+    "Non ho avviato la navigazione.",
+    "If you want, I'll start navigation.",
+    "La partita è già partita da un'ora e il Milan vince.",
+    "Il treno è già partito.",
+    "La navigazione non è ancora partita.",
+    "La navigazione, per ora, non parte.",
+    "Quando partirai, la navigazione ti guiderà.",
+    "Quando tocchi Avvia la navigazione parte.",
+    "Se tocchi Avvia, la navigazione parte.",
+    "La navigazione parte quando tocchi Avvia.",
+    "Once you tap Start, navigation begins.",
+    "La navigazione parte appena premi Avvia.",
+    "Navigation starts when you press Start.",
+    "La navigazione parte se vuoi.",
+    "La navigazione parte appena arrivi.",
+    "La navigazione non è ancora stata avviata.",
+)
+
+
+def test_a_navigation_start_is_its_own_claim_and_the_near_misses_are_none() -> None:
+    from pisa.domain import claims
+
+    for said in NEVER_STARTED:
+        assert claims.starts_navigation(said), said
+    for said in NAVIGATION_NEAR_MISSES:
+        assert not claims.starts_navigation(said), said
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Ho appena avviato la navigazione.",
+        "La navigazione è appena partita.",
+        "Ho appena fatto partire il navigatore.",
+        "La navigazione è partita e non devi fare nulla.",
+        "Ho appena avviato il percorso.",
+    ],
+)
+def test_only_a_negator_before_the_verb_exempts_a_navigation_claim(said: str) -> None:
+    from pisa.domain import claims
+
+    assert claims.starts_navigation(said)
+
+
+@pytest.mark.parametrize("claim", OWNER_STARTED, ids=["starting", "started"])
+@pytest.mark.parametrize("voice", [True, False], ids=["talk", "typed"])
+def test_navigation_is_never_said_started_even_with_the_directions_sent(  # type: ignore[no-untyped-def]
+    db, secrets_key, day, voice, claim
+) -> None:
+    """The phone opens Google Maps; only their tap starts navigation. The claim is cut from what is said and
+    stored; a reply that was nothing else says the route is open and to tap Avvia."""
+    from pisa.domain import claims
+
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
+    sent: list[dict[str, Any]] = []
+    heard: list[str] = []
+    said = ask(db, secrets_key, "start_navigation", {}, model=navigates_then_says(claim), directions=sent,
+               said="naviga verso il Bar Esempio", contract="2.12", voice=voice, spoken=voice,
+               heard=heard)  # fmt: skip
+    assert len(sent) == 1
+    for word in ("avvio", "partita"):
+        assert word not in said and word not in "".join(heard), (word, said, heard)
+    assert said == claims.NAVIGATION_OPEN["it-IT"]
+    (stored,) = db.execute("SELECT content FROM messages WHERE role = 'assistant'").fetchone() or ("",)
+    assert stored == claims.NAVIGATION_OPEN["it-IT"]
+
+
+@pytest.mark.parametrize("voice", [True, False], ids=["talk", "typed"])
+def test_a_navigation_claim_is_cut_and_the_rest_of_the_answer_stays(  # type: ignore[no-untyped-def]
+    db, secrets_key, day, voice
+) -> None:
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
+    reply = f"I'm starting navigation now. {CLOSES}"
+    said = ask(db, secrets_key, "start_navigation", {}, model=navigates_then_says(reply), directions=[],
+               said="naviga verso il Bar Esempio", contract="2.12", voice=voice, spoken=voice)  # fmt: skip
+    assert said == CLOSES
+
+
+def test_a_navigation_claim_with_nothing_sent_says_it_could_not_be_shown(  # type: ignore[no-untyped-def]
+    db, secrets_key, day
+) -> None:
+    from pisa.domain import claims
+
+    said = ask(db, secrets_key, "start_navigation", {}, model=says_only(OWNER_STARTED[1]), directions=[],
+               said="naviga verso il bar", contract="2.12")  # fmt: skip
+    assert said == claims.NOT_SHOWN["it-IT"]
+
+
+@pytest.mark.parametrize(
+    "words, reply",
+    [
+        ("che corso di navigazione mi consigli?", "Il corso di navigazione parte lunedì."),
+        ("com'è andata la regata?", "La navigazione a vela è partita alle dieci."),
+    ],
+    ids=["course", "sailing"],
+)
+def test_navigation_with_no_directions_around_is_no_claim_of_pisa_s(  # type: ignore[no-untyped-def]
+    db, secrets_key, day, words, reply
+) -> None:
+    assert ask(db, secrets_key, "start_navigation", {}, model=says_only(reply), said=words) == reply
+
+
+def test_the_turn_after_directions_is_checked_too(db, secrets_key, day) -> None:  # type: ignore[no-untyped-def]
+    from pisa.domain import claims
+
+    later: list[str] = []
+
+    async def asks_again(service: Any) -> None:
+        [device_id] = list(service._last_turn)  # pyright: ignore[reportPrivateUsage]
+
+        async def emit(delta: str, final: bool) -> None:
+            return None
+
+        later.append(await service.respond(device_id, "è partita?", "it-IT", emit, trace_id="t2"))
+
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
+    ask(db, secrets_key, "start_navigation", {}, model=navigates_then_says(OWNER_STARTED[1]), directions=[],
+        said="naviga verso il Bar Esempio", contract="2.12", then=asks_again)  # fmt: skip
+    assert later == [claims.NAVIGATION_OPEN["it-IT"]]
+
+
+@pytest.mark.parametrize(
+    "words, navigates",
+    [
+        ("portaci al Bar Esempio", True),
+        ("portami lì", True),
+        ("non navigare, dimmi la strada", False),
+        ("don't navigate, just the directions", False),
+        ("non voglio navigare", False),
+        ("show me the route options", False),
+        ("che corso di navigazione mi consigli?", False),
+    ],
+)
+def test_what_asks_to_navigate(words: str, navigates: bool) -> None:
+    from pisa.domain import follow
+
+    assert follow.asks_to_navigate(words) is navigates
+
+
+# F2: their own words ask to navigate now: Maps URLs' `dir_action=navigate`; else the route preview.
+
+
+@pytest.mark.parametrize(
+    "words, navigates",
+    [
+        ("naviga verso il Bar Esempio", True),
+        ("avvia la navigazione per il Bar Esempio", True),
+        ("portami al Bar Esempio", True),
+        ("take me to Bar Esempio", True),
+        ("come ci arrivo al Bar Esempio?", False),
+        ("indicazioni per il Bar Esempio", False),
+    ],
+)
+def test_navigating_now_asks_google_maps_to_navigate(  # type: ignore[no-untyped-def]
+    db, secrets_key, day, words, navigates
+) -> None:
+    bar = add_event(db, "Bar Esempio", rome(2026, 10, 21, 16, 0), minutes=30)
+    with_place(db, "calendar_events", bar, place(db, "Bar Esempio", GOOGLE_BAR, "ChIJbarEsempio0001"))
+    sent: list[dict[str, Any]] = []
+    ask(db, secrets_key, "start_navigation", {"place": "Bar Esempio"}, directions=sent, said=words,
+        contract="2.12")  # fmt: skip
+    (target,) = sent
+    assert target["url"].endswith("&dir_action=navigate") is navigates, target["url"]
+    assert target["url"].startswith("https://www.google.com/maps/dir/?api=1&")

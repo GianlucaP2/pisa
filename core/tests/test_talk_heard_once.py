@@ -25,7 +25,7 @@ import pytest
 from pisa_conformance.validate import EXT_ID, check_lifecycle, check_seq, errors, server_frame_errors
 
 from pisa.api.talk_channel import TalkChannel
-from pisa.domain.whisper import Kind, Priority
+from pisa.domain.whisper import NOT_STARTED, Kind, Priority
 from pisa.ports.talker import AskBrain, OwnerWords, PisaWords
 from pisa.services import talk
 from pisa.services.session import FrameError
@@ -613,3 +613,52 @@ def test_discovery_lists_talk_text() -> None:
     from pisa.api.server import FEATURES
 
     assert {"id": "talk.text", "version": 1} in FEATURES
+
+
+# --- the talker's own navigation claim and ids (the owner's feedback on 0.1.20) ----------------------------
+
+
+@pytest.mark.parametrize("said", ["Un attimo, avvio subito la navigazione.", "Sì, è già partita."])
+def test_the_talker_s_own_navigation_start_is_corrected_once(said: str) -> None:
+    """The talker's voice can't be cut as it speaks: a start it claims is corrected at once, once per
+    exchange (whether or not directions are open, nothing knows that navigation started)."""
+    run, talker, _, _ = _run()
+    run._owner_words = "naviga verso il bar"  # pyright: ignore[reportPrivateUsage]
+
+    async def go() -> None:
+        await run._check(said, early=False, n=1)  # pyright: ignore[reportPrivateUsage]
+        await run._check(said, early=False, n=1)  # pyright: ignore[reportPrivateUsage]
+
+    asyncio.run(go())
+    (fix,) = [w for w in talker.whispers if w.kind is Kind.CORRECT]
+    assert fix.text == NOT_STARTED["it-IT"] and fix.priority is Priority.NOW and fix.replaces == "talker"
+
+
+def test_the_talker_s_words_with_no_directions_around_are_not_corrected() -> None:
+    run, talker, _, _ = _run()
+    run._owner_words = "com'è andata la regata?"  # pyright: ignore[reportPrivateUsage]
+    said = "La navigazione a vela è partita alle dieci."
+    asyncio.run(run._check(said, early=False, n=1))  # pyright: ignore[reportPrivateUsage]
+    assert [w for w in talker.whispers if w.kind is Kind.CORRECT] == []
+
+
+def test_the_talker_saying_to_tap_avvia_is_not_corrected() -> None:
+    run, talker, _, _ = _run()
+    asyncio.run(run._check("Tocca Avvia per partire.", early=False, n=1))  # pyright: ignore[reportPrivateUsage]
+    assert [w for w in talker.whispers if w.kind is Kind.CORRECT] == []
+
+
+def test_what_the_talker_said_is_stored_without_its_navigation_claim(  # type: ignore[no-untyped-def]
+    client, db, fake_models, secrets_key, clock, http_handler
+) -> None:
+    from tests.test_said_is_stored import FALSE_CLAIM, _play, _scenario, _stored
+
+    lang, words, false, _, fix = FALSE_CLAIM[0]
+    _play(client, db, fake_models, secrets_key, clock, http_handler,
+          _scenario(lang, [{"owner": words, "voice": True}], [[false]], {}))  # fmt: skip
+    conversations = client.app.state.runtime.conversations
+    ((device, turn),) = conversations._last_turn.items()  # pyright: ignore[reportPrivateUsage]
+    turn.text = "naviga verso il ristorante"
+    heard = "Sì, è già partita. La cena è alle otto."
+    assert client.portal.call(conversations.spoken, device, turn.trace_id, heard) is True
+    assert _stored(db) == ["La cena è alle otto.", fix]

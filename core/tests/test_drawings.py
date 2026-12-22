@@ -690,18 +690,24 @@ def test_the_socket_shows_a_drawing_and_a_tap_comes_back_as_a_marked_turn(
         ended, replies = ask(drawn["drawing_id"], "database")
         assert ended["type"] == "RUN_FINISHED" and not [f for f in replies if f["type"] == "error"]
         assert len({f["reply_to"] for f in replies if f["type"] == "say"}) == 1  # one reply, in the ask's run
-        refused, _ = ask(drawn["drawing_id"], "modello")  # at once: one ask every 2 s
+        # the window as long as an hour: the next ask falls inside it however long the first turn took (a
+        # loaded runner can take more than the product's 2 s), so no wall-clock race
+        monkeypatch.setattr(session, "DRAWING_ASK_EVERY_S", 3600.0)
+        refused, _ = ask(drawn["drawing_id"], "modello")  # too soon: one ask a window
         assert refused["type"] == "RUN_ERROR" and "at a time" in refused["message"]
+        assert refused["code"] == "rate_limited"  # too soon: its own code, not a bad message
         monkeypatch.setattr(session, "DRAWING_ASK_EVERY_S", 0.0)
         gone, _ = ask(str(uuid.uuid4()), "database")
         assert gone["type"] == "RUN_ERROR" and "no longer open" in gone["message"]
+        assert gone["code"] == "not_found"  # gone: its own code
         app.check()
     asked = fake_models.default.seen[-1]  # type: ignore[attr-defined]
     prompt = [p.content for m in asked for p in m.parts if isinstance(p, UserPromptPart)][-1]
     assert str(prompt).startswith("Sul disegno: (their tap on pisa's drawing)") and "drawing-label-" in str(
         prompt
     )
-    stored = db.execute("SELECT content FROM messages WHERE role = 'user' ORDER BY created_at").fetchall()
+    # the test's clock stands still: both turns have the same time, so the insertion order breaks the tie
+    stored = db.execute("SELECT content FROM messages WHERE role = 'user' ORDER BY created_at, id").fetchall()
     assert stored[-1][0] == "Sul disegno: database"
 
 

@@ -117,6 +117,10 @@ def describe(card: dict[str, Any], tz: ZoneInfo) -> str:
     return "\n".join(parts)
 
 
+# a place of a travel-time answer that no search of the turn named
+UNNAMED_PLACE = "place {} of those asked"
+
+
 def add_place_tools(
     agent: Agent[None, str],
     places: PlaceData,
@@ -234,8 +238,9 @@ def add_place_tools(
             return failed_block("No travel times", err)
         found = research.places if research is not None else {}
         lines = []
-        for t in got["times"]:
-            name = found.get(t["place_id"], {}).get("name") or t["place_id"]
+        for n, t in enumerate(got["times"], start=1):
+            # never the id as its name: pisa says what it reads here
+            name = found.get(t["place_id"], {}).get("name") or UNNAMED_PLACE.format(n)
             if t["minutes"] is None:
                 lines.append(f"{name}: no {MODE_WORDS[got['mode']]} route found")
                 continue

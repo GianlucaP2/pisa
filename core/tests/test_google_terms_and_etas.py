@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 import psycopg
+import pytest
 
 from pisa.brain import briefing as brain
 from pisa.brain.place_research import PlaceFacts, Source, prompt
@@ -206,6 +207,7 @@ def test_a_resolved_text_is_searched_again_after_30_days(db, secrets_key) -> Non
 # --- the second hop: stored research reaches the agent only as data -----------------------------------------
 
 
+@pytest.mark.usefixtures("tool_result_as_reply")
 def test_stored_research_reaches_the_agent_only_inside_a_block(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     place_id = uuid.uuid4()
     db.execute(

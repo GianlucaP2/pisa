@@ -111,6 +111,7 @@ from pisa.domain import (
     decisions,
     experimental,
     holding,
+    place_facts,
     restate,
     results,
     tongue,
@@ -137,7 +138,16 @@ from pisa.domain import voice3 as voice3_rules
 from pisa.domain import voice4 as voice4_rules
 from pisa.domain import voice6 as voice6_rules
 from pisa.domain.app_map import AppMap
-from pisa.domain.claims import LEAD_ONLY, NOT_SHOWN, ON_SCREEN, claim, opens_directions, split_screen_claim
+from pisa.domain.claims import (
+    LEAD_ONLY,
+    NAVIGATION_OPEN,
+    NOT_SHOWN,
+    ON_SCREEN,
+    claim,
+    opens_directions,
+    split_screen_claim,
+    starts_navigation,
+)
 from pisa.domain.connections import ACKED
 from pisa.domain.errors import PisaError
 from pisa.domain.holding import HOLD_AFTER_S, PROGRESS_AFTER_S
@@ -146,10 +156,17 @@ from pisa.domain.learning import sensitive_place
 from pisa.domain.lexicon import languages
 from pisa.domain.lexicon.advice import NOT_ADVICE
 from pisa.domain.owner import Owner
-from pisa.domain.places import FINDINGS_LINK_FROM, PICK_FROM, as_place_ids, as_the_card
+from pisa.domain.places import (
+    FINDINGS_LINK_FROM,
+    PICK_FROM,
+    as_place_ids,
+    as_said_places,
+    as_the_card,
+)
 from pisa.domain.sheet import SheetData
 from pisa.domain.speculation import follows
 from pisa.domain.tasks import LOW, in_small_hours, is_short_yes
+from pisa.domain.whisper import holding_line
 from pisa.infra import ledger
 from pisa.infra.spend import period_starts
 from pisa.logging import get_logger
@@ -279,6 +296,9 @@ class TurnState:
     on_screen: int = 0  # the objects the phone said it shows now, of this turn's (`screen_of`)
     not_shown: bool = False  # the reply was only a claim the phone didn't back: NOT_SHOWN said
     directions_sent: bool = False  # a directions frame went to the phone this turn and it took it
+    # this turn's map results and record reads, as a map fact may stand on them (`place_facts.trusted`)
+    mapped: list[str] = field(default_factory=list)
+    recorded: list[str] = field(default_factory=list)
     # "drawing" when a tap in a drawing started the turn ("ask Pisa about this"): its
     # words are the drawing's label, never their command (they ground nothing, join nothing, answer no yes)
     origin: str = "words"
@@ -578,10 +598,10 @@ async def _conversation_for(conn: AsyncConnection, device_id: uuid.UUID, now: da
 async def _recent_turns(conn: AsyncConnection, conversation_id: uuid.UUID) -> list[Turn]:
     rows = await (
         await conn.execute(
-            "SELECT role, content, quoted, model_messages, outside_kinds, meant, corrections FROM (SELECT "
-            "role, content, quoted, model_messages, outside_kinds, meant, corrections, created_at, id FROM "
-            "messages WHERE conversation_id = %s ORDER BY created_at DESC, id DESC LIMIT %s) recent "
-            "ORDER BY created_at, id",
+            "SELECT role, content, quoted, model_messages, outside_kinds, meant, corrections, lang "
+            "FROM (SELECT role, content, quoted, model_messages, outside_kinds, meant, corrections, lang, "
+            "created_at, id FROM messages WHERE conversation_id = %s "
+            "ORDER BY created_at DESC, id DESC LIMIT %s) recent ORDER BY created_at, id",
             (conversation_id, HISTORY_MESSAGES),
         )
     ).fetchall()
@@ -602,7 +622,7 @@ async def _recent_turns(conn: AsyncConnection, conversation_id: uuid.UUID) -> li
         turns.append(
             Turn(
                 r[0],
-                as_the_card(rules.as_read(r[1], r[5], r[6])),
+                as_said_places(as_the_card(rules.as_read(r[1], r[5], r[6])), r[7]),
                 r[2],
                 r[3],
                 tuple(r[4] or ()),
@@ -750,7 +770,7 @@ class ConversationService:
         # a talk's turns: (device, trace id) → the stored reply's message id, which `spoken` may replace, and
         # the turn's place names by id (the spoken text keeps a Google place as its mark, D-183)
         self._reply_rows: OrderedDict[
-            tuple[uuid.UUID, str], tuple[int, dict[str, str], conversation_history.Values]
+            tuple[uuid.UUID, str], tuple[int, dict[str, str], conversation_history.Values, tuple[str, str]]
         ] = OrderedDict()
         # each device's latest reply as it was said (every path's words, a quick answer's too): a turn the
         # user went on with never says them again
@@ -1391,6 +1411,7 @@ class ConversationService:
         held: list[str] = []  # RAIL: sentences claiming a change, said only once one is made
         screen_claims: list[str] = []  # "it's on your phone", said only once the phone has it
         opened_claims: list[str] = []  # "I opened the directions", said only once the phone took them
+        started_claims: list[str] = []  # "navigation started": never said (`claims.starts_navigation`)
         turn.lately_tools, turn.unverified_lately = await self._acted_lately(device_id)
         # Pisa's ledger, from code: what waits for the user's yes (or waited, and was never answered),
         # with ids, and what Pisa changed in this conversation: never done, never lost.
@@ -1560,6 +1581,10 @@ class ConversationService:
             # per call target ("move A" failed stays failed when "move B" is done)
             returned = str(part.content) if isinstance(part, ToolReturnPart) else ""
             said_back.append(" ".join(returned.split()))  # what a sentence may echo
+            for into, part_text in zip((turn.mapped, turn.recorded), place_facts.trusted(name, returned),
+                                       strict=True):  # fmt: skip
+                if part_text:
+                    into.append(part_text)
             if name == "remember_to" and isinstance(part, ToolReturnPart):  # its own result, by its call
                 reminders_set.append(" ".join(returned.split()))
             if name == "keep_intention" and isinstance(part, ToolReturnPart):
@@ -1784,6 +1809,8 @@ class ConversationService:
         # as its repeat (§34 L1, W1)
         rest_held = [False]
         said_back: list[str] = []  # this turn's tool results, their spacing folded (a sentence echoing one)
+        ungrounded: list[str] = []  # distances, times, places nothing read this turn has: never said
+        his_labels: list[str] = []  # their own labels, read once when a statement needs them
         kept_set: list[str] = []  # keep_intention's own results (only its unreached mark is read)
         reminders_set: list[str] = []  # remember_to's own results this turn, never another tool's (E1 RM-1)
         # … and on its own topic: their words, or Pisa's answer just before (the one a follow-up may correct)
@@ -1820,6 +1847,40 @@ class ConversationService:
                 *research.reviews.values(), *research.urls.values(), *facts, *situation, *research.company,
                 *research.taste, text, research.said,
             ]))  # fmt: skip
+
+        def owner_said() -> str:
+            """What they said themselves: this turn's words and their earlier turns' here."""
+            return "\n".join([text, research.said, *(t.said or "" for t in turns if t.role == "user")])
+
+        def map_sources() -> place_facts.Sources:
+            """What a map fact of this turn may stand on, as it is now (`place_facts`)."""
+            own = {"body", "about_owner", "preferences", "ledger", "done"}
+            own |= set() if context_foreign else {"context"}  # an invite's titles are a stranger's words
+            own |= set() if reflex_outside else {"shared"}
+            found = [
+                f"{f[key]} {unit}"
+                for f in research.places.values()
+                for key, unit in (("distance_m", "m"), ("travel_min", "min"))
+                if f.get(key) is not None
+            ]
+            return place_facts.Sources(
+                mapped="\n".join([*turn.mapped, *found]),
+                records="\n".join([*turn.recorded, *(part for name, part in parts if name in own)]),
+                replies="\n".join(t.content for t in turns if t.role == "assistant"),
+                words="\n".join([owner_said(), *his_labels]),
+            )
+
+        async def from_read(sentence: str) -> str:
+            """RAIL: a distance, a travel time or "the nearest" is said only from a trusted source
+            (`place_facts.grounded`); what isn't backed is cut. The sources are never stored."""
+            kept = place_facts.grounded(sentence, map_sources())
+            if kept != sentence and not his_labels:
+                his_labels.extend(await self._his_labels())
+                kept = place_facts.grounded(sentence, map_sources())
+            if kept != sentence:
+                ungrounded.append(sentence)
+                _log.info("ungrounded_left_out", trace_id=trace_id)
+            return kept
 
         def own_line(sentence: str) -> str | None:
             """Why a sentence never reaches them (None: it may): "" for a stray correction (left
@@ -2203,6 +2264,8 @@ class ConversationService:
                         if left and not rewrote:
                             misses.append((sentence.strip(), left))
                         return
+                    if not (sentence := await from_read(sentence)):
+                        return
                     if (why := unread(sentence)) is not None or rest_held[0]:
                         # their lists, stated from memory: read first (once); after that round, never said
                         if not rewrote:
@@ -2265,8 +2328,15 @@ class ConversationService:
                         return  # code asks the one question, in its exact words
                     if hand_off and not turn.approvals and sentence.rstrip().endswith("?"):
                         return  # what they hand Pisa to keep is kept, not asked about
-                    if not turn.directions_sent and opens_directions(sentence):  # once the phone took them
-                        sentence, opened = split_screen_claim(sentence, opens_directions)
+                    sentence = claim_rules.without_ids(sentence, lang, owner_said())  # never an id
+                    if _about_directions(turn) and starts_navigation(sentence):  # nothing can back it
+                        sentence, started_claim = _without_start(sentence)
+                        started_claims.append(started_claim)
+                        if not sentence:
+                            return
+                    says_opened = _opened_claim(turn)
+                    if not turn.directions_sent and says_opened(sentence):  # once the phone took them
+                        sentence, opened = split_screen_claim(sentence, says_opened)
                         opened_claims.append(opened)
                         if not sentence:
                             return
@@ -2783,6 +2853,9 @@ class ConversationService:
                     grounded_pieces.append(truth)
             changed_pieces = grounded_pieces != kept_pieces
             kept_pieces = grounded_pieces
+            from_reads = [x for one in kept_pieces if (x := await from_read(one.strip()))]
+            changed_pieces = changed_pieces or from_reads != [x.strip() for x in kept_pieces]
+            kept_pieces = from_reads
             # RAIL: the last words claim nothing this install can't do either
             overclaimed += [c for x in kept_pieces if (c := abilities_rules.overclaim(x, can_do)) is not None]
             kept_pieces = [x for x in kept_pieces if abilities_rules.overclaim(x, can_do) is None]
@@ -2800,7 +2873,7 @@ class ConversationService:
             rest = " ".join(dict.fromkeys(again))
             _log.warning("other_language_said", trace_id=trace_id, sentences=len(again))
         if answered_on_screen() and research.lead:  # the sheet's lead, Pisa's words
-            rest = research.lead
+            rest = await from_read(research.lead)
         elif answered_on_screen():  # a short lead, never a list read aloud
             lead: list[str] = []
             for one in form.split_sentences(rest):
@@ -2881,8 +2954,10 @@ class ConversationService:
                 rest = " ".join([rest, *overflow]).strip()
             else:  # their standing "rispondimi breve" asked for less: the answer within it, the rest unsaid
                 _log.info("brief_rest_unshown", trace_id=trace_id, sentences=len(overflow))
+        rest, started_here = _without_starts(rest) if _about_directions(turn) else (rest, [])
+        started_claims.extend(started_here)
         if not turn.directions_sent:  # "I opened the directions" stays where it is once the phone took them
-            rest, opened = _screen_sentences(rest, opens_directions)
+            rest, opened = _screen_sentences(rest, _opened_claim(turn))
             opened_claims.extend(opened)
         rest, last = _screen_sentences(rest)  # the final sentence through the same check
         screen_claims.extend(last)
@@ -2915,6 +2990,10 @@ class ConversationService:
         turn.on_screen = len(presenter.on_screen)
         turn.not_shown = bool(screen_claims) and rest == NOT_SHOWN.get(lang, NOT_SHOWN["en-US"])
         rest = _with_opened_claims(rest, opened_claims, turn, lang, said=not LEAD_ONLY.match("".join(sent)))
+        if started_claims:
+            turn.unbacked += len(started_claims)
+            if LEAD_ONLY.match(rest) and LEAD_ONLY.match("".join(sent)):
+                rest = _instead_of_start(turn, lang)
         if from_wrist and (delivered or presenter.showed) and LEAD_ONLY.match("".join(sent) + rest):
             # RAIL: never a card alone on the wrist: a short spoken line goes with what the phone shows
             rest = f"{rest} {ON_PHONE_SAID.get(lang, ON_PHONE_SAID['en-US'])}".strip()
@@ -3151,6 +3230,8 @@ class ConversationService:
         notice = next((n for m in models_used if (n := cut_notice_once(m, lang)) is not None), None)
         if notice is not None:
             rest = f"{rest} {notice}".strip()
+        if ungrounded and not rest.strip() and LEAD_ONLY.match("".join(x for x in sent if not _filler(x))):
+            rest = place_facts.NOT_CHECKED.get(lang, place_facts.NOT_CHECKED["en-US"])
         if rest and not first_say:  # a one-sentence reply is said with the final chunk
             first_say.append(time.monotonic() - started)
         # the interim "Cerco, un attimo." is for the
@@ -3164,6 +3245,8 @@ class ConversationService:
             ).lstrip()
             + rest
         ).strip()
+        if reply != (clean := claim_rules.without_ids(reply, lang, owner_said())):  # RAIL: no id
+            reply, rest = clean, claim_rules.without_ids(rest, lang, owner_said())
         # a talk's correction: its own line after the reply (stored and said apart); with no reply
         # around it, it is the reply, said plainly
         fix = claim_rules.correction(lang, apart)
@@ -3204,7 +3287,8 @@ class ConversationService:
             names = conversation_history.turn_names(presenter.place_names(), presenter.frames)
             async with self._pool.connection() as conn:
                 values = await conversation_history.turn_values(conn, model, names)
-            self._reply_rows[(device_id, trace_id)] = (reply_row, names, values)
+            facts = ("\n".join(turn.mapped), "\n".join(turn.recorded))
+            self._reply_rows[(device_id, trace_id)] = (reply_row, names, values, facts)
             while len(self._reply_rows) > REPLY_ROWS_KEPT:
                 self._reply_rows.popitem(last=False)
         if fix:  # what Pisa said, then its correction: two messages, never one spliced (its taint too)
@@ -4317,7 +4401,13 @@ class ConversationService:
         row = self._reply_rows.get((device_id, trace_id))
         if row is None or not text.strip():
             return False
-        message_id, names, values = row
+        message_id, names, values, facts = row
+        turn = self._last_turn.get(device_id)
+        if turn is not None and turn.trace_id == trace_id and _about_directions(turn):
+            text = _without_starts(text)[0]  # a start the talker claimed is never kept
+        text = await self._checked(message_id, facts, text)
+        if not text.strip():
+            return False
         async with self._pool.connection() as conn:
             said = await conversation_history.keepable_text(  # D-183
                 conn, text.strip()[:SPOKEN_MAX], names, values
@@ -4569,6 +4659,43 @@ class ConversationService:
             )
             await _keep_values(conn, conversation_id, self._clock())
         return message_id
+
+    async def _checked(self, message_id: int, facts: tuple[str, str], text: str) -> str:
+        """What a talk's voice said, as it may be kept: no id of pisa's, and no map fact that the turn's map
+        results and records, pisa's replies here or their words don't have (a stored reply backs later turns,
+        `place_facts`)."""
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT role, content FROM messages WHERE conversation_id = (SELECT conversation_id "
+                    "FROM messages WHERE id = %s) ORDER BY created_at DESC, id DESC LIMIT %s",
+                    (message_id, HISTORY_MESSAGES),
+                )
+            ).fetchall()
+        theirs = "\n".join(c for role, c in rows if role == "user")
+        text = claim_rules.without_ids(text, self._owner.tag, theirs)
+        sources = place_facts.Sources(
+            mapped=facts[0], records=facts[1],
+            replies="\n".join(c for role, c in rows if role == "assistant"),
+            words="\n".join([theirs, *await self._his_labels()]),
+        )  # fmt: skip
+        kept = [place_facts.grounded(x.strip(), sources) for x in _SENTENCE.findall(text)]
+        return " ".join(x for x in kept if x)
+
+    async def _his_labels(self) -> list[str]:
+        """Their own names for places and spaces: the places' kept labels and notes, the spaces' titles and
+        the labels they gave items."""
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT name FROM places WHERE name IS NOT NULL UNION "
+                    "SELECT place_name FROM place_notes WHERE place_name IS NOT NULL UNION "
+                    "SELECT title FROM spaces UNION "
+                    "SELECT jsonb_path_query(body, '$.items[*] ? (@.label_by_owner == true).label') #>> '{}' "
+                    "FROM space_blocks"
+                )
+            ).fetchall()
+        return [r[0] for r in rows if r[0]]
 
     async def _kept_findings(self, conversation_id: uuid.UUID) -> tuple[dict[str, Any], str] | None:
         """The conversation's last research findings and when (their zone, "14:05")."""
@@ -5140,6 +5267,56 @@ def _talk_screen_shows(device: Any, now: datetime) -> bool:
     screen (`/v2/live`'s, none)."""
     showing = getattr(device, "showing", None)
     return callable(showing) and bool(showing(now))
+
+
+def _directing(turn: TurnState) -> bool:
+    """Directions were asked for or sent in the turn."""
+    return turn.directions_sent or "start_navigation" in turn.tools or follow_rules.asks_directions(turn.text)
+
+
+def _about_directions(turn: TurnState) -> bool:
+    """… in this turn or the one before ("è partita?"): only there is a "navigation started" pisa's claim."""
+    return _directing(turn) or (turn.before is not None and _directing(turn.before))
+
+
+def _opened_claim(turn: TurnState) -> Callable[[str], bool]:
+    """What claims opened directions in this turn: with none around, "la navigazione a vela è partita" is
+    about something else."""
+    if _about_directions(turn):
+        return opens_directions
+    return lambda said: opens_directions(said) and not starts_navigation(said)
+
+
+def _without_start(sentence: str) -> tuple[str, str]:
+    """(the sentence without its "navigation started" clause, the claim). What is left of it says nothing
+    on its own when it only held ("Un attimo, avvio la navigazione"): then nothing."""
+    rest, claim = split_screen_claim(sentence, starts_navigation)
+    return ("" if holding_line(rest) else rest), claim
+
+
+def _without_starts(text: str) -> tuple[str, list[str]]:
+    """`_without_start` over each sentence of the text."""
+    kept: list[str] = []
+    claims: list[str] = []
+    for sentence in _SENTENCE.findall(text):
+        rest, claim = _without_start(sentence) if starts_navigation(sentence) else (sentence, "")
+        if claim:
+            claims.append(claim)
+            rest = f"{rest.strip()} " if rest else ""
+        kept.append(rest)
+    return ("".join(kept).strip() if claims else text), claims
+
+
+def _instead_of_start(turn: TurnState, lang: str) -> str:
+    """What is true when the reply was only a claim that navigation started: the route is open (the
+    directions went out, now or in the turn before: "è partita?"), else where they are, else not shown."""
+    before = turn.before
+    if turn.directions_sent or (before is not None and before.directions_sent):
+        return NAVIGATION_OPEN.get(lang, NAVIGATION_OPEN["en-US"])
+    carded = "start_navigation" in turn.tools and not any(t == "start_navigation" for t, _ in turn.failures)
+    if carded:
+        return OPEN_IN_GOOGLE.get(lang, OPEN_IN_GOOGLE["en-US"])
+    return NOT_SHOWN.get(lang, NOT_SHOWN["en-US"])
 
 
 def _with_opened_claims(rest: str, claims: list[str], turn: TurnState, lang: str, *, said: bool) -> str:

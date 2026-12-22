@@ -178,6 +178,7 @@ ROUTE_CLASSES: dict[tuple[str, str], frozenset[str]] = {
     ("POST", "/v1/connectors/{connector_id}/consent/code"): frozenset({"egress"}),
     ("PATCH", "/v1/settings"): frozenset({"erase", "caps_raise", "account"}),
     ("POST", "/v1/data/erase"): frozenset({"erase"}),
+    ("POST", "/v1/data/export"): frozenset({"egress"}),
     # contract 2.9: perception's opt-in (on: egress; off: account; off and delete: the erase) and its answers
     ("POST", "/v1/perception"): frozenset(
         {"egress", "account", "erase", "saved_approval"}

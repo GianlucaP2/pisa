@@ -641,7 +641,10 @@ def add_follow_tools(
             chosen = travel_mode(mode or await data.default_mode())
         except PisaError as err:
             return _failed("No directions", err)
-        google = await places.directions_link(place_id, lang(), chosen) if place_id else None
+        google = None
+        if place_id:
+            now = follow_rules.asks_to_navigate(words())
+            google = await places.directions_link(place_id, lang(), chosen, navigate=now)
         if google is not None:  # Google terms 3.2.3(e): its content never goes on a non-Google map
             label, link = google
             client = contract()

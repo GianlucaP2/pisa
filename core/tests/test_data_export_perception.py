@@ -1,7 +1,8 @@
-"""`GET /v1/data/export?family=perception` and `pisa data export perception` (contract 2.10; GDPR Art. 20):
-what the second reading worked out, as data they can keep. Ids, kinds, states, dates and facet values: never a
-word of a mail. It is the server's own data (a single-owner server), only its current state, in a fixed
-order; an erased item is gone from it; `family` other than `perception` is 400; the feature off is 404."""
+"""`POST /v1/data/export {"family": "perception"}` (signed from 2.15) and `pisa data export perception`
+(contract 2.10; GDPR Art. 20): what the second reading worked out, as data they can keep. Ids, kinds, states,
+dates and facet values: never a word of a mail. It is the server's own data (a single-owner server), only
+its current state, in a fixed order; an erased item is gone from it; `family` other than `perception` is 400;
+the feature off is 404."""
 
 import json
 from collections.abc import Iterator
@@ -18,8 +19,9 @@ from pisa.perception.store import replay
 from pisa.perception.store.blobs import BlobStore
 from pisa.perception.store.migrate import migrate as migrate_perception
 from pisa.settings import get_perception_settings, get_settings
-from tests.conftest import pair_v2
+from tests.conftest import pair_v2, pair_v2_key
 from tests.perception_examples import FAKE_ROOT_SECRET
+from tests.phone_signing import export
 from tests.test_perception_copass import TYPES, mail, obs_id, run
 from tests.test_perception_erase import shipped
 from tests.test_perception_expectations import ORDER, order_plan
@@ -63,8 +65,10 @@ def seeded(conn: psycopg.Connection, blobs: BlobStore) -> tuple[Any, Any, bytes]
     return matter, order, ship
 
 
-def get(client: Any, token: str, family: str = "perception") -> Any:
-    return client.get("/v1/data/export", params={"family": family}, headers=auth(token))
+def get(client: Any, paired: tuple[str, str, Any], family: str = "perception") -> Any:
+    """The export, signed by the device's own key (contract 2.15)."""
+    device_id, token, key = paired
+    return export(client, auth(token), key, family, f"device-{device_id}")
 
 
 @pytest.fixture
@@ -93,9 +97,9 @@ def keys(value: Any) -> set[str]:
 def test_the_export_holds_every_matter_step_party_and_entity_of_the_server(
     on: Any, store: psycopg.Connection, blobs: BlobStore
 ) -> None:
-    _, token = pair_v2(store)
+    paired = pair_v2_key(store)
     matter, order, ship = seeded(store, blobs)
-    answer = get(on, token)
+    answer = get(on, paired)
     assert answer.status_code == 200, answer.text
     doc = answer.json()
     PerceptionExport.model_validate(doc)
@@ -126,9 +130,9 @@ def test_the_export_holds_every_matter_step_party_and_entity_of_the_server(
 def test_the_export_is_ids_dates_and_values_only_and_never_a_word_of_a_mail(
     on: Any, store: psycopg.Connection, blobs: BlobStore
 ) -> None:
-    _, token = pair_v2(store)
+    paired = pair_v2_key(store)
     seeded(store, blobs)
-    answer = get(on, token)
+    answer = get(on, paired)
     text = answer.text.lower()
     assert MARKER not in text and "plumtree" not in text
     assert "your order" not in text and "on its way" not in text and "lo-48213" not in text
@@ -138,43 +142,43 @@ def test_the_export_is_ids_dates_and_values_only_and_never_a_word_of_a_mail(
 def test_the_order_is_fixed_and_the_second_read_is_the_first(
     on: Any, store: psycopg.Connection, blobs: BlobStore
 ) -> None:
-    _, token = pair_v2(store)
+    paired = pair_v2_key(store)
     seeded(store, blobs)
-    assert get(on, token).json() == get(on, token).json()
+    assert get(on, paired).json() == get(on, paired).json()
 
 
 def test_an_erased_item_is_absent_after_its_erase(
     on: Any, store: psycopg.Connection, blobs: BlobStore
 ) -> None:
-    _, token = pair_v2(store)
+    paired = pair_v2_key(store)
     _, order, ship = seeded(store, blobs)
     eraser.erase(store, [ship], types=TYPES, rule="strict", blobs=blobs)
-    doc = get(on, token).json()
+    doc = get(on, paired).json()
     (m,) = doc["matters"]
     assert [e["kind"] for e in m["events"]] == ["order_placed"]
     assert ship.hex() not in json.dumps(doc)
     eraser.erase(store, [obs_id(order)], types=TYPES, rule="strict", blobs=blobs)
-    assert get(on, token).json()["matters"] == [] and get(on, token).json()["entities"] == []
+    assert get(on, paired).json()["matters"] == [] and get(on, paired).json()["entities"] == []
 
 
 def test_a_store_that_is_not_there_exports_nothing(on: Any, db: psycopg.Connection) -> None:
-    _, token = pair_v2(db)
+    paired = pair_v2_key(db)
     db.execute("DROP SCHEMA IF EXISTS perception CASCADE")
-    doc = get(on, token).json()
+    doc = get(on, paired).json()
     assert doc["matters"] == [] and doc["entities"] == [] and doc["family"] == "perception"
 
 
 def test_another_family_is_400_validation_failed(on: Any, db: psycopg.Connection) -> None:
     _, token = pair_v2(db)
-    answer = get(on, token, "mail")
+    answer = on.post("/v1/data/export", json={"family": "mail"}, headers=auth(token))
     assert answer.status_code == 400 and code(answer) == "validation_failed"
-    assert on.get("/v1/data/export", headers=auth(token)).status_code == 400  # no family at all
+    assert on.post("/v1/data/export", json={}, headers=auth(token)).status_code == 400  # no family at all
 
 
 def test_while_the_feature_is_off_it_is_404(client: Any, db: psycopg.Connection) -> None:
-    _, token = pair_v2(db)
+    paired = pair_v2_key(db)
     client.app.state.runtime.enabled = frozenset()
-    answer = get(client, token)
+    answer = get(client, paired)
     assert answer.status_code == 404 and code(answer) == "not_found"
 
 
@@ -183,9 +187,9 @@ def test_the_export_has_the_shape_of_the_fixture(
 ) -> None:
     fixture = json.loads((ROOT / "perception_export.json").read_text())
     PerceptionExport.model_validate(fixture)
-    _, token = pair_v2(store)
+    paired = pair_v2_key(store)
     seeded(store, blobs)
-    doc = get(on, token).json()
+    doc = get(on, paired).json()
     assert shape(doc) == shape(fixture)
 
 

@@ -26,10 +26,10 @@ SCHEMA = json.loads((REPO / "protocol" / "v2" / "schema" / "pisa-contract-2.sche
 
 
 # -- the version ---------------------------------------------------------------------------------------------
-def test_the_server_speaks_2_14_last() -> None:
-    assert versions.CONTRACT == "2.14" and versions.CONTRACTS[-2:] == ("2.13", "2.14")
+def test_the_server_speaks_2_14() -> None:
+    assert versions.CONTRACTS.index("2.14") == versions.CONTRACTS.index("2.13") + 1
     assert versions.negotiated_at_least("2.14", "2.14") and not versions.negotiated_at_least("2.13", "2.14")
-    assert SCHEMA["x-pisa-contract"] == "2.14"
+    assert SCHEMA["x-pisa-contract"] in ("2.14", "2.15")  # 2.15 changes nothing in this schema
 
 
 def test_the_hello_negotiates_2_14_and_a_2_13_app_is_served_2_13() -> None:
@@ -41,7 +41,8 @@ def test_the_hello_negotiates_2_14_and_a_2_13_app_is_served_2_13() -> None:
 
 
 def test_discovery_lists_and_describes_2_14(client: Any) -> None:
-    assert client.get("/v1/server").json()["contract"]["versions"][-2:] == ["2.13", "2.14"]
+    listed = client.get("/v1/server").json()["contract"]["versions"]
+    assert listed[listed.index("2.14") - 1 :][:2] == ["2.13", "2.14"]
     said = OPENAPI["components"]["schemas"]["DiscoveryContract"]["properties"]["versions"]["description"]
     assert "2.14: a findings surface names its rows about a place; a Google place's directions card" in said
 

@@ -1,11 +1,12 @@
 """REST models: the recipes pisa drafts over its own tools, the gaps it can't fill, and the night's
-consolidation changes (`GET /v1/recipes`, and his export: `GET /v1/data/export?family=recipes`)."""
+consolidation changes (`GET /v1/recipes`, and his export: `POST /v1/data/export`, signed)."""
 
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, Field
 
 from pisa.api.schemas import DateTime
+from pisa.domain.consolidation import LABEL_CHARS
 
 
 class Recipe(BaseModel):
@@ -44,6 +45,12 @@ class ConsolidationChange(BaseModel):
         "taste_kept", "exclusion_kept", "memory_merged", "recipe_drafted", "recipe_kept", "recipe_removed"
     ]
     ref: str = Field(description="the claim's id or the recipe's name")
+    label: str | None = Field(
+        default=None,
+        description="what it changed, in words he can read (contract 2.15): a taste's or exclusion's own "
+        f"text, a merge's kept taste or exclusion, a recipe's title; on one line, at most {LABEL_CHARS} "
+        "characters (an ellipsis marks the cut). Null when nothing is left to name (he deleted it since)",
+    )
     at: DateTime
     undone: bool
 
@@ -102,8 +109,8 @@ class RecipeRun(BaseModel):
 
 
 class RecipesExport(BaseModel):
-    """His recipes as data he can keep (contract 2.13): `GET /v1/data/export?family=recipes`, as `pisa data
-    export recipes` gives them. Each recipe with its whole text, its runs (codes only), the gaps and the
+    """His recipes as data he can keep (contract 2.13; signed from 2.15): `POST /v1/data/export`, as `pisa
+    data export recipes` gives them. Each recipe with its whole text, its runs (codes only), the gaps and the
     night's changes. A row that can't be read is left out and counted in `skipped`."""
 
     family: Literal["recipes"]

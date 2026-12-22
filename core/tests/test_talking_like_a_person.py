@@ -495,7 +495,7 @@ CODE_CASES: list[tuple[str, str, str, str]] = [
     ("it-IT", "e sabato?", "Assolutamente. Sabato sole.", "Sabato sole."),
     ("it-IT", "a che ora è il dentista?", "Ciao! Alle 10.", "Alle 10."),
     ("it-IT", "che faccio stasera?", "Buonasera! Hai la cena alle 20.", "Hai la cena alle 20."),
-    ("it-IT", "quanto ci metto?", "Venti minuti a piedi. C'è altro?", "Venti minuti a piedi. "),
+    ("it-IT", "quanto ci metto?", "Poco, vai a piedi. C'è altro?", "Poco, vai a piedi. "),
     ("it-IT", "ok grazie", "Figurati. Posso aiutarti in altro?", "Figurati. "),
     ("it-IT", "e il treno?", "Perfetto! Parte alle 18.", "Parte alle 18."),
     ("en-US", "what time is it?", "Certainly! It's 1 pm.", "It's 1 pm."),

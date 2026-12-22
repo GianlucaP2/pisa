@@ -1,5 +1,5 @@
 """`pisa data export perception`: what the second reading worked out, printed as JSON on stdout (contract
-2.10, GDPR Art. 20): the same document as `GET /v1/data/export?family=perception`
+2.10, GDPR Art. 20): the same document as the signed `POST /v1/data/export`
 (`perception.store.export`). Ids, kinds, states, dates and facet values; never a word of a mail. The
 experimental feature `perception` gates it, as it gates `pisa perception`.
 
@@ -37,7 +37,7 @@ async def _export(settings: Settings) -> dict[str, Any]:
 
 
 async def _export_recipes(settings: Settings) -> dict[str, Any]:
-    """As `GET /v1/data/export?family=recipes` gives them (`RecipesExport`)."""
+    """As the signed `POST /v1/data/export` gives them (`RecipesExport`)."""
     from pisa.api.recipes import shown
     from pisa.api.recipes_schemas import RecipesExport
     from pisa.services import recipes

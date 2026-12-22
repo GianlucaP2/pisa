@@ -496,7 +496,7 @@ class ChallengeIn(BaseModel):
         "perception_on: `on`; perception_backfill: `days:<n>`, the past days to read, 1 to 30 (2.12; class "
         "`egress`); "
         "perception_off: `off`; perception_answer: `<id>:<reply>[:<choice>]` or "
-        "`<id>:undo`)",
+        "`<id>:undo`; data_export: the family, `perception`, `spaces` or `recipes` (2.15; class `egress`))",
     )
     skill_id: str | None = None
     type: ActionType | None = None

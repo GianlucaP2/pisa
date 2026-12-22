@@ -730,7 +730,8 @@
             "approval_expired",
             "approval_decided",
             "biometric_required",
-            "google_ai_tier_not_paid"
+            "google_ai_tier_not_paid",
+            "not_found"
           ]
         },
         "message": {"type": "string"},

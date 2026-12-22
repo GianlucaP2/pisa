@@ -146,6 +146,7 @@ def test_where_am_i_without_a_location(db, secrets_key) -> None:  # type: ignore
     assert text == "No device has sent a location yet: pisa doesn't know where the user is."
 
 
+@pytest.mark.usefixtures("tool_result_as_reply")
 def test_map_search(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     text, cards = ask(db, secrets_key, "map_search", {"query": "Milano", "near": "here"})
     lines = data_of(text).split("\n")
@@ -156,6 +157,7 @@ def test_map_search(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     assert cards == []  # a search sends no card: show_places or place_details do
 
 
+@pytest.mark.usefixtures("tool_result_as_reply")
 def test_a_search_google_cant_answer_goes_to_openstreetmap(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     """Once: "a bakery for a coffee and a pastry" found nothing and Pisa said there was none. When
     the first provider finds nothing, the next one is asked."""
@@ -171,6 +173,7 @@ def test_an_empty_search_says_so(db, secrets_key) -> None:  # type: ignore[no-un
     assert data_of(text) == "No place on the map matches 'panetteria caffè e pasticcino'."
 
 
+@pytest.mark.usefixtures("tool_result_as_reply")
 def test_place_details_without_reviews_is_the_enterprise_call(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     fake = FakePlaces()
     text, _ = ask(db, secrets_key, "place_details", {"place": "Trattoria da Mario"}, fake=fake)
@@ -179,6 +182,7 @@ def test_place_details_without_reviews_is_the_enterprise_call(db, secrets_key) -
     assert "websiteUri" in mask and "reviews" not in mask and "photos" not in mask
 
 
+@pytest.mark.usefixtures("tool_result_as_reply")
 def test_place_details_sends_the_card(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
     fake = FakePlaces()
     text, cards = ask(

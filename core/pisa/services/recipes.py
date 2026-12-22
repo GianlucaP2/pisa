@@ -36,6 +36,7 @@ from psycopg_pool import AsyncConnectionPool
 from pisa.catalog.loader import skill_from_text
 from pisa.catalog.models import Skill as CatalogSkill
 from pisa.domain import connectors as connector_rules
+from pisa.domain import consolidation as consolidation_rules
 from pisa.domain import recipes as rules
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
@@ -240,7 +241,12 @@ async def view(conn: AsyncConnection) -> dict[str, Any]:
     ).fetchall()
     changes = await (
         await cur.execute(
-            "SELECT id, night, kind, ref, at, undone_at FROM consolidation_changes ORDER BY at DESC, id"
+            # the claim it names: a kept one's own, a merge's the one kept (`label`); never a sensitive one
+            "SELECT c.id, c.night, c.kind, c.ref, c.at, c.undone_at, p.statement "
+            "FROM consolidation_changes c LEFT JOIN profile_claims p "
+            "ON NOT p.sensitive AND p.id::text = CASE c.kind "
+            "WHEN 'memory_merged' THEN c.before->>'kept' WHEN 'taste_kept' THEN c.ref "
+            "WHEN 'exclusion_kept' THEN c.ref END ORDER BY c.at DESC, c.id"
         )
     ).fetchall()
     runs = await (
@@ -274,6 +280,7 @@ async def view(conn: AsyncConnection) -> dict[str, Any]:
                 "text": r["text"],
             }
         )
+    titles = {r["id"]: r["title"] for r in out}
     return {
         "recipes": out,
         "skipped": skipped,
@@ -308,6 +315,9 @@ async def view(conn: AsyncConnection) -> dict[str, Any]:
                 "night": c["night"],
                 "kind": c["kind"],
                 "ref": c["ref"],
+                "label": consolidation_rules.label(
+                    titles.get(c["ref"]) if c["kind"].startswith("recipe_") else c["statement"]
+                ),
                 "at": c["at"],
                 "undone": c["undone_at"] is not None,
             }

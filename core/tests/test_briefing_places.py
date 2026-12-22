@@ -3,6 +3,7 @@ leave, and a warning when a task's place closes before the task's time is up; bo
 the word limit holds."""
 
 import asyncio
+import itertools
 import math
 import uuid
 from datetime import timedelta
@@ -174,16 +175,22 @@ def phrase_reply(db: psycopg.Connection, secrets_key: str, models: FakeModels) -
 POSTE_SAID = "Poste Italiane (3,1 stelle, 512 recensioni) chiude alle 13:35: spedisci il pacco prima."
 
 
-def test_the_kept_briefing_reply_holds_no_google_name_or_value(db, secrets_key) -> None:  # type: ignore[no-untyped-def]
-    poste = place_for(db, secrets_key, "Poste Italiane")
+def test_the_kept_briefing_reply_holds_no_google_name_or_value(db, secrets_key, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # the place's id holds "512", the review count: an id is no Google value, whatever digits it has
+    ids = (uuid.UUID(f"51251251-2512-4512-8512-{n:012d}") for n in itertools.count())
+    with monkeypatch.context() as patched:
+        patched.setattr(uuid, "uuid4", lambda: next(ids))
+        poste = place_for(db, secrets_key, "Poste Italiane")
+    assert "512" in poste
     task = add_task(db, "Spedire il pacco", rome(2026, 10, 20).date())
     db.execute("UPDATE tasks SET place_id = %s WHERE id = %s", (poste, uuid.UUID(task)))
     models = FakeModels()
     models.default = POSTE_SAID
     content = phrase_reply(db, secrets_key, models)
-    for value in ("Poste Italiane", "3,1", "512", "13:35"):
-        assert value not in content, value
     assert f"⟦place:{poste}⟧" in content
+    words = content.replace(f"⟦place:{poste}⟧", "")  # what is left is what pisa kept of the reply's words
+    for value in ("Poste Italiane", "3,1", "512", "13:35"):
+        assert value not in words, value
     assert conversation_history.FACT_MARK in content
 
 

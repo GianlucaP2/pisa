@@ -27,8 +27,9 @@ from pisa.services import erase
 from pisa.services.consolidation import ConsolidationService
 from pisa.services.recipes import RecipesService, SummaryLines, value_key
 from pisa.services.skills import SkillsService
-from tests.conftest import Clock, dsn, pair
+from tests.conftest import Clock, dsn, pair, pair_v2_key
 from tests.owner import owner_at
+from tests.phone_signing import export
 
 NIGHT = date(2026, 12, 15)
 DAY = datetime(2026, 12, 14, 18, 0, tzinfo=UTC)  # the day the night consolidates
@@ -772,8 +773,8 @@ def test_recipes_gaps_and_the_consolidation_log_are_erased_like_any_row_and_expo
     assert [c["check"] for c in run["checks"]] == list(recipe_rules.CHECKS)
     assert "ritirare il pacco" not in json.dumps(exported["runs"])
 
-    auth = {"Authorization": f"Bearer {pair(db, 'iPad')[1]}"}
-    rest = client.get("/v1/data/export?family=recipes", headers=auth)  # REST, as the CLI
+    device_id, token, key = pair_v2_key(db, "iPad")
+    rest = export(client, {"Authorization": f"Bearer {token}"}, key, "recipes", f"device-{device_id}")
     assert rest.status_code == 200, rest.text
     assert {k: v for k, v in rest.json().items() if k != "generated_at"} == {
         k: v for k, v in exported.items() if k != "generated_at"
@@ -894,3 +895,44 @@ def test_the_memory_erase_preview_counts_a_recipe_s_runs_once(db: psycopg.Connec
     counted, gone = night(db, both)
     assert counted == gone
     assert gone[0]["recipes"] == 1 and gone[1].get("recipe_runs") == 1 and not gone[0]["recipe_runs"]
+
+
+def test_each_night_change_names_what_it_changed_in_his_own_words(
+    client: Any, db: psycopg.Connection, tmp_path: Path
+) -> None:
+    drafted(db, tmp_path)  # recipe_drafted, its ref the recipe's name
+    taste = claim(db, "like", "cucina: trattorie romane")
+    never = claim(db, "dislike", "cucina: " + "frutti di mare " * 12)  # longer than a label
+    night(
+        db, lambda s, c, _: c.tastes(NIGHT),
+        fake=Fake({"tastes": brain.Weighed(items=[(0, "lasting"), (1, "lasting")])}, []),
+    )  # fmt: skip
+    claim(db, "like", "caffè: espresso al banco", state="active", confidence=0.8)
+    claim(db, "like", "caffè: un espresso in piedi", state="active", confidence=0.4)
+    night(db, lambda s, c, _: c.tidy(NIGHT), fake=Fake({"tidy": brain.Same(pairs=[(2, 3)])}, []))
+    for kind in ("recipe_kept", "recipe_removed"):
+        db.execute(
+            "INSERT INTO consolidation_changes (id, night, kind, ref, before, at) "
+            "VALUES (%s, %s, %s, 'ritiro-pacchi', '{}', %s)",
+            (uuid.uuid4(), NIGHT, kind, TONIGHT),
+        )
+    db.execute(  # a claim he deleted since: nothing to name
+        "INSERT INTO consolidation_changes (id, night, kind, ref, before, at) "
+        "VALUES (%s, %s, 'taste_kept', %s, '{}', %s)",
+        (uuid.uuid4(), NIGHT, str(uuid.uuid4()), TONIGHT),
+    )
+    auth = {"Authorization": f"Bearer {pair(db, 'iPad')[1]}"}
+    listed = client.get("/v1/recipes", headers=auth)
+    assert listed.status_code == 200, listed.text
+    labels = sorted(((c["kind"], c["label"]) for c in listed.json()["changes"]), key=str)
+    cut = ("cucina: " + "frutti di mare " * 12)[: rules.LABEL_CHARS - 1].rstrip() + "…"
+    assert labels == [
+        ("exclusion_kept", cut),
+        ("memory_merged", "caffè: espresso al banco"),  # the kept one, not the retired one
+        ("recipe_drafted", "Ritiro dei pacchi"),
+        ("recipe_kept", "Ritiro dei pacchi"),
+        ("recipe_removed", "Ritiro dei pacchi"),
+        ("taste_kept", "cucina: trattorie romane"),
+        ("taste_kept", None),
+    ]
+    assert len(cut) <= rules.LABEL_CHARS and str(taste) and str(never)

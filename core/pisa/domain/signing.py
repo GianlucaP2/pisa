@@ -88,6 +88,9 @@ DEVICE_OP_CLASSES: dict[str, ActionClass] = {
     # contract 2.10: letting pisa apply a step on its own, from a key it can stand behind, is a standing yes
     # to act later without asking (class `saved_approval`, confirmed)
     "perception_key_promotion": "saved_approval",
+    # contract 2.15: downloading all of one family of their data is a bulk copy of it out of the server, to
+    # wherever the device puts it (`egress`: GDPR Art. 20 for the owner on a signed device, Art. 32's limit)
+    "data_export": "egress",
 }
 
 

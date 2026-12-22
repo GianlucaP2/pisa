@@ -7,6 +7,21 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.22
+
+Contract 2.15. No migration. Apps on 2.14 keep working, except that downloading all your data needs an app build on contract 2.15.
+
+- **In a voice conversation, findings name their places too.** What pisa found and shows during a voice conversation opens each place in the app, as it does in a written one, with an app build on contract 2.14.
+- **Downloading all your data now needs your phone's confirmation, as other sensitive acts do.** An older app gets a message asking you to update it first.
+- **The night's changes say what they changed.** Each change pisa made overnight (a taste or a dislike kept, two that said the same merged, a recipe drafted, kept or removed) now carries a short label in your own words, so the app can show it instead of an id.
+- **A place's own page counts its photos.** Opening a single place now says how many photos Google has of it, as the places card does; the photos themselves are still fetched only when shown, never kept.
+- **The spaces' progress marks are documented.** What a progress mark follows (the time, where you are, or a day of your agenda) is now described for app builders.
+- **Asking about a drawing or a space too quickly, or about something gone, gets its own answer.** A second tap within two seconds is answered as "too soon, tap again", and a tap on a drawing or a part of a space that is no longer there as "not found, tell pisa instead", instead of the same generic error.
+- **pisa never says navigation has started.** It opens the route in Google Maps; setting off is your tap, so a reply saying navigation is starting or running is left out.
+- **Asking to be taken there asks Google Maps to navigate.** "Naviga", "portami lì" or "take me there" open the directions with turn-by-turn requested; "come ci arrivo?" still shows the route first.
+- **No codes in place of names.** pisa no longer reads out or writes internal ids, such as a place's code where its name should be.
+- **Distances and travel times come from what pisa actually looked up.** A distance, a travel time or "the nearest" that neither the map, your records nor your own words support is left out, in statements and questions alike; when nothing else is left, pisa says it hasn't checked that on the map yet and asks whether to.
+
 ### 0.1.21
 
 Contract 2.14. No migration. Apps on contract 2.13 keep working; findings that name their places and the directions card that names the place need an app build with contract 2.14.

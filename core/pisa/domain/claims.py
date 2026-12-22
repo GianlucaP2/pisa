@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from pisa.domain import effects, tools
 from pisa.domain.lexicon.numbers import decimal_point
+from pisa.domain.places import PLACE_ON_CARD, as_said_places
 from pisa.domain.text import fold_apostrophe, strip_marks
 
 _PARTICIPLES = (
@@ -419,6 +420,29 @@ def on_screen(text: str) -> bool:
     return ON_SCREEN.search(text) is not None
 
 
+def clauses(sentence: str) -> list[str]:
+    """The sentence's clauses, as a claim's clause is cut out of it (`split_screen_claim`)."""
+    return [p for p in _CLAUSE_SPLIT.split(sentence.strip().rstrip(".!?\u2026")) if p.strip()]
+
+
+def _rejoined(sentence: str, kept: list[str]) -> str:
+    """The sentence of the clauses kept, with its own end."""
+    end = sentence.rstrip()[-1:] if sentence.rstrip()[-1:] in ".!?\u2026" else "."
+    # what the cut clause carried ("I've put a message to Tom on your phone, with "Hi Tom…"") stands on its
+    # own: the quoted words, never a dangling 'With "Hi Tom…' (audit)
+    text = _DANGLING.sub("", ", ".join(kept), count=1)
+    return text[:1].upper() + text[1:] + end + (" " if sentence.endswith(" ") else "")
+
+
+def without_clauses(sentence: str, cut: set[int]) -> str:
+    """The sentence without the clauses at these places of `clauses(sentence)`; "" when nothing, or only a
+    lead word, is left."""
+    kept = [p for n, p in enumerate(clauses(sentence)) if n not in cut]
+    if not kept or LEAD_ONLY.match(" ".join(kept)):
+        return ""
+    return _rejoined(sentence, kept)
+
+
 def split_screen_claim(sentence: str, says: Callable[[str], bool] = on_screen) -> tuple[str, str]:
     """(the sentence without its "it's on your phone" clauses, the claim); ("", sentence) when it is all
     claim. `says`: the claim a clause makes (`opens_directions` for "I opened the directions")."""
@@ -431,14 +455,9 @@ def split_screen_claim(sentence: str, says: Callable[[str], bool] = on_screen) -
     if not kept or len(kept) == len(parts) or LEAD_ONLY.match(" ".join(kept)):  # "Ecco, …"
         return "", sentence.strip()
     claim = " ".join(p for p in parts if says(p))
-    # what the cut clause carried ("I've put a message to Tom on your phone, with "Hi Tom…"") stands on its
-    # own: the quoted words, never a dangling 'With "Hi Tom…' (audit)
-    text = _DANGLING.sub("", ", ".join(kept), count=1)
     # the claim is a
     # statement, never the question's "?"
-    return text[:1].upper() + text[1:] + end + (" " if sentence.endswith(" ") else ""), claim[
-        :1
-    ].upper() + claim[1:] + ("." if end == "?" else end)
+    return _rejoined(sentence, kept), claim[:1].upper() + claim[1:] + ("." if end == "?" else end)
 
 
 NOT_SHOWN = {
@@ -491,6 +510,119 @@ def opens_directions(text: str) -> bool:
         if not _NEGATED.search(" ".join(before)) and not (before and before[-1] in _OTHERS):
             return True
     return False
+
+
+# Pisa's words that navigation started, is running, or is being started ("avvio la navigazione", "è già
+# partita"): a stronger claim than opened directions, and nothing on the server can back it. The phone opens
+# Google Maps; only their tap starts navigation, and even a link that asks Maps to navigate
+# (`dir_action=navigate`) may be cancelled or ignored. So it is cut whether or not directions went out.
+_NAV = r"(?:navigazione|navigatore)\b"
+_NAV_EN = r"(?:navigation|navigating|route\s+guidance|turn[-\s]by[-\s]turn)\b"
+_NAV_IT_NOW = (
+    r"(?:avvio|lancio|attivo|faccio\s+partire|sto\s+(?:avviando|lanciando|attivando|facendo\s+partire))"
+)
+_NAV_IT_DONE = (
+    r"(?:ho|abbiamo)\s+(?:(?:gia|già|appena)\s+)?(?:avviat[oa]|lanciat[oa]|attivat[oa]|fatt[oa]\s+partire)"
+)
+_NAV_STATE = r"(?:avviat[oa]|partit[oa]|parte|attiv[oa]|in\s+corso|in\s+funzione)\b"
+_STARTED = re.compile(
+    rf"\b(?:{_NAV_IT_NOW}|{_NAV_IT_DONE})\b[^.!?,;:]*?\b{_NAV}|"
+    rf"\b{_NAV}[^.!?,;:]*?\b{_NAV_STATE}|"
+    rf"\b(?:avviat[oa]|partit[oa]|parte)\s+(?:(?:ora|adesso|subito)\s+)?(?:la\s+navigazione|il\s+navigatore)\b|"
+    r"\b(?:(?:ho|abbiamo)\s+(?:(?:gia|già|appena)\s+)?avviato|avvio|sto\s+avviando)\s+(?:subito\s+)?il\s+percorso\b|"
+    r"\b(?:i['\u2019]?m|i\s+am|we['\u2019]?re)\s+(?:now\s+)?navigating\b|^\W*navigating\b|"
+    r"\b(?:i['\u2019]?ve|i\s+have|i|we['\u2019]?ve)\s+(?:(?:already|just|now)\s+)?(?:started|launched)\s+"
+    r"(?:the\s+)?(?:turn[-\s]by[-\s]turn\s+)?(?:route|directions)\b|"
+    r"\b(?:starting|launching|activating|started|launched|activated|"
+    r"i['\u2019]ll\s+(?:start|launch)|let\s+me\s+(?:start|launch))\b[^.!?,;:]*?\b" + _NAV_EN + "|"
+    rf"\b{_NAV_EN}[^.!?,;:]*?\b(?:starting|started|begun|running|launched|active|underway|on\s+its\s+way)\b|"
+    rf"\b{_NAV_EN}\s+is\s+(?:now\s+)?on\b(?!\s+(?:the|your|my)\b)"
+)
+# The bare forms, only as a whole clause ("È già partita.", "La sto avviando.", "It's running.")
+_STARTED_BARE = re.compile(
+    r"^\W*(?:(?:si|sì|ok|okay|ecco|certo|yes|sure)\W+)*(?:"
+    r"(?:(?:è|e)\s+)?(?:(?:gia|già)\s+)?(?:partita|avviata)|"
+    r"(?:la|lo)\s+(?:sto\s+avviando|avvio(?:\s+subito)?)|sto\s+avviando(?:la)?|"
+    r"(?:it['\u2019]?s|it\s+is|it\s+has)\s+(?:(?:already|now)\s+)?(?:running|started|launched)"
+    r")(?:\s+(?:ora|adesso|subito|now))?\W*$"
+)
+# a clause that opens with its condition claims nothing ("quando tocchi Avvia la navigazione parte")
+_NAV_CONDITION = re.compile(r"^\W*(?:se|if|quando|when|non\s+appena|as\s+soon\s+as)\b")
+# the claim's verb, and what negates it when just before it ("non è ancora partita"; "appena" is "just")
+_NAV_VERB = re.compile(
+    r"\b(?:avvi\w*|lancio|lanciat\w*|attiv\w*|faccio|fatt\w*|part\w*|start\w*|launch\w*|activ\w*|begun|"
+    r"running|underway|navigating|on|in\s+corso|in\s+funzione)\b"
+)
+_NEGATOR = re.compile(r"\b(?:non|not|never|mai)\b|n['\u2019]t\b")
+_NEGATOR_REACH = 5  # the words before the verb ("non è ancora stata avviata")
+# their own tap of Start, or a condition or a time still to come ("se", "quando", "appena" with a "tu" verb):
+# the whole sentence says what will happen
+_STILL_TO_COME = re.compile(
+    r"\b(?:tocc\w*|premi\w*|tap(?:s|ping)?|press(?:es|ing)?)\s+(?:(?:su|sul\s+tasto|il\s+tasto|il\s+pulsante|on|"
+    r"the)\s+)?[\"'«\u201c]?(?:avvia|start)\b|"
+    r"\b(?:se|quando|once\s+you|when\s+you|if\s+you)\b|"
+    r"\bappena\s+(?:(?:mi|ti|lo|la|li|le|ne|ci)\s+)?(?:hai|\w+i)\b"
+)
+
+
+def starts_navigation(text: str) -> bool:
+    """The text says navigation started, is running or is being started; never a question, an offer, someone
+    else's act, what will happen once they tap Start or on a condition, a clause that opens with its
+    condition, or a verb just negated ("La navigazione non è ancora partita")."""
+    plain = _plain(text).lower()
+    if plain.endswith("?") or _OFFER.search(plain) or _STILL_TO_COME.search(plain):
+        return False
+    if _STARTED_BARE.match(plain):
+        return True
+    for clause in re.split(r"[,;:]|\s+(?:ma|but)\s+", plain):
+        if _NAV_CONDITION.match(clause):
+            continue
+        for found in _STARTED.finditer(clause):
+            verb = _NAV_VERB.search(clause, found.start(), found.end())
+            reach = clause[: verb.start() if verb else found.start()].split()[-_NEGATOR_REACH:]
+            before = clause[: found.start()].split()[-1:]
+            if not _NEGATOR.search(" ".join(reach)) and not (before and before[0] in _OTHERS):
+                return True
+    return False
+
+
+# what is true, said in place of a reply that was only such a claim
+NAVIGATION_OPEN = {
+    "it-IT": "Il percorso è aperto in Google Maps: tocca Avvia per partire.",
+    "en-US": "The route is open in Google Maps: tap Start to begin.",
+}
+
+
+# --- an id is never said or written ------------------------------------------------------------------------
+
+# a pisa id (a uuid) or a Google place id (ChIJ…, GhIJ…); long hex and short codes are anyone's (bookings,
+# hashes)
+_ID = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:(?i:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    r"|(?:ChIJ|GhIJ)[A-Za-z0-9_-]{20,})(?![A-Za-z0-9_-])"
+)
+# what shows a token is a file's name, not a place id: an extension after it, or lower-case words between "_"
+_FILE_EXTENSION = re.compile(
+    r"\.(?:pdf|jpe?g|png|gif|heic|webp|docx?|xlsx?|pptx?|txt|csv|zip|json|xml|html?|ics|pkpass|mp[34]|mov)\b",
+    re.IGNORECASE,
+)
+_NAMED_PARTS = re.compile(r"_[a-z]{3,}(?=_|$)")
+_URL = re.compile(r"((?:https?://|www\.)\S+)")
+
+
+def without_ids(text: str, lang: str, owner: str = "") -> str:
+    """The text with each id of pisa's replaced in place by words (`PLACE_ON_CARD`), all else as it was:
+    never inside a link, never one that is in their own words (`owner`: they pasted it, they ask it back)."""
+    theirs = owner.casefold()
+    words = PLACE_ON_CARD.get(lang, PLACE_ON_CARD["en-US"])
+
+    def said(m: re.Match[str]) -> str:
+        token = m.group(0)
+        a_file = _NAMED_PARTS.search(token) or _FILE_EXTENSION.match(m.string, m.end())
+        return token if a_file or token.casefold() in theirs else words
+
+    parts = _URL.split(as_said_places(text, lang))
+    return "".join(part if n % 2 else _ID.sub(said, part) for n, part in enumerate(parts))
 
 
 # --- "done" only from records, and what really happened when there's none -----------------------------------

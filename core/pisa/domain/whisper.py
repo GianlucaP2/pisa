@@ -387,6 +387,15 @@ OWN_WORDS = {
 }
 
 
+# the talker's voice said navigation started: nothing can know that (only their tap starts it)
+NOT_STARTED = {
+    "it-IT": "Non puoi sapere se la navigazione è partita. Correggiti in prima persona, in una frase: "
+    "per partire deve toccare Avvia in Google Maps.",
+    "en-US": "You can't know that navigation started. Correct yourself in the first person, in one "
+    "sentence: to set off they tap Start in Google Maps.",
+}
+
+
 NOT_DONE = {  # said in the first person
     "it-IT": "Non è ancora fatto: ci sto ancora lavorando. Dillo così, in prima persona, in una frase.",
     "en-US": "It isn't done yet: I'm still working on it. Say it like that, in the first person, briefly.",

@@ -104,12 +104,18 @@ def test_a_tap_on_a_block_is_his_turn_and_a_gone_one_is_refused(
         assert ended["type"] == "RUN_FINISHED", ended
         from pisa.services import session
 
-        session.DRAWING_ASK_EVERY_S = 0.0  # the next ask at once
+        # the window as long as an hour: the next ask falls inside it however long the first turn took, so no
+        # wall-clock race; then none, so the next one is judged on what it asks about
+        session.DRAWING_ASK_EVERY_S = 3600.0
         try:
+            soon = ask(sid, check["block_id"], None, "biglietti")
+            assert (soon["type"], soon["code"]) == ("RUN_ERROR", "rate_limited")
+            session.DRAWING_ASK_EVERY_S = 0.0  # the next ask at once
             gone = ask(sid, "b-not-there", None, "biglietti")
         finally:
             session.DRAWING_ASK_EVERY_S = 2.0
         assert gone["type"] == "RUN_ERROR" and "no longer there" in gone["message"]
+        assert gone["code"] == "not_found"
         app.check()
     asked: Any = fake_models.seen_messages[-1]
     prompt = [p.content for m in asked for p in m.parts if isinstance(p, UserPromptPart)][-1]

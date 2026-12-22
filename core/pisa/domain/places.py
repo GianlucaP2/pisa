@@ -356,11 +356,31 @@ def as_the_card(value: Any) -> Any:
     return value
 
 
+# what a reply's marked place reads as to the model and in what is said: words, never its id
+PLACE_ON_CARD = {"it-IT": "il posto sulla scheda", "en-US": "the place on the card"}
+
+
+def as_said_places(text: str, lang: str) -> str:
+    """A stored reply with each marked place as words the model can say (`PLACE_ON_CARD`), a capital where
+    it opens a sentence. The places' ids stay in the turn's kept tool results, where code needs them."""
+    words = PLACE_ON_CARD.get(lang, PLACE_ON_CARD["en-US"])
+
+    def said(m: re.Match[str]) -> str:
+        before = m.string[: m.start()].rstrip()
+        return words[:1].upper() + words[1:] if not before or before[-1] in ".!?\u2026" else words
+
+    return MARKED_PLACE.sub(said, text)
+
+
+# the model reads the id to call tools with (place_details); `claims.without_ids` cuts it from anything said
+_KEPT_PLACE = "a Google place (id {})"
+
+
 def as_place_ids(value: Any) -> Any:
-    """`value` (text, or JSON of it) with each marked place as its id: "place <id>" (the model reads it
-    again with place_details)."""
+    """`value` (text, or JSON of it) with each marked place as words and its id, "a Google place (id <id>)":
+    the model reads it again with place_details, and has words that aren't the id to call it by."""
     if isinstance(value, str):
-        return MARKED_PLACE.sub(lambda m: f"place {m.group(1)}", value)
+        return MARKED_PLACE.sub(lambda m: _KEPT_PLACE.format(m.group(1)), value)
     if isinstance(value, list):
         return [as_place_ids(v) for v in value]
     if isinstance(value, dict):
@@ -406,14 +426,17 @@ def travel_mode(value: str) -> Mode:
     raise PisaError("validation_failed", UNKNOWN_MODE, UNKNOWN_MODE_ACTION, detail="unknown_mode")
 
 
-def google_directions_link(label: str, google_place_id: str, mode: Mode) -> str:
+def google_directions_link(label: str, google_place_id: str, mode: Mode, *, navigate: bool = False) -> str:
     """Google's directions to a place by its place_id (Maps URLs' `dir` action): a route from where the phone
-    is, in the mode. The destination text is the owner's or pisa's label of the place, nothing else; no
-    `dir_action=navigate` (no one asked to start turn-by-turn)."""
-    return (
+    is, in the mode. The destination text is the owner's or pisa's label of the place, nothing else.
+    `navigate`
+    (they asked to navigate now) adds `dir_action=navigate`: Maps starts turn-by-turn or shows the route
+    preview, and ignores it where navigation isn't available."""
+    link = (
         f"https://www.google.com/maps/dir/?api=1&destination={quote(label, safe='')}"
         f"&destination_place_id={quote(google_place_id, safe='')}&travelmode={GOOGLE_TRAVELMODE[mode]}"
     )
+    return f"{link}&dir_action=navigate" if navigate else link
 
 
 def map_links(name: str, lat: float | None, lon: float | None, google_place_id: str | None) -> dict[str, str]:

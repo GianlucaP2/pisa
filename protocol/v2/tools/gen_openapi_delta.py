@@ -68,13 +68,14 @@ def op(summary: str, tag: str, responses: dict[str, Any], *, op_id: str, auth: b
 # contract 2.9: the second reading of their mail turned on or off, and an answer to one of its questions; ruling A1,
 # v2 mirrors v1's signed ops), plus perception_key_promotion (v1's contract 2.10: pisa may apply a step on its own
 # from a key it can stand behind; target `on` or `off`), plus perception_backfill (v1's contract 2.12: the one read of
-# the past days, its own consent; target `days:<n>`).
+# the past days, its own consent; target `days:<n>`), plus data_export (v1's contract 2.15: all of one family of
+# their data downloaded, class egress; target the family).
 DEVICE_OPS = ["revoke_device", "provider_key", "google_connect", "google_disconnect", "place_key",
               "google_credentials", "messages_retention", "erase", "connector", "connector_credential", "connector_consent",
               "model_server", "pairing_offer", "pairing_confirm", "paid_ack",
               "conversation", "alias_confirm", "google_ai_tier", "ai_slot", "voice_budget_guard", "ai_caps_raise",
               "google_saved_approval", "signing_policy", "signing_policy_cancel", "perception_on", "perception_off", "perception_answer",
-              "perception_key_promotion", "perception_backfill"]
+              "perception_key_promotion", "perception_backfill", "data_export"]
 PAIRING_OPS = ["pairing_offer", "pairing_confirm"]  # pairing a new device from an already-paired phone (§4.3.1)
 CAPS = ["tools", "json_schema", "json_object", "tool_choice", "vision", "audio", "embeddings"]
 CREF = lambda name: {"$ref": f"#/components/schemas/{name}"}  # noqa: E731

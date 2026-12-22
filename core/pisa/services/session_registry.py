@@ -235,6 +235,9 @@ class SessionRegistry:
         """`pisa.approval.state` to the device's live socket, or to every one when the approval names no
         device (each may hold its interrupt)."""
         if device_id is None:
+            # A card names no device only when it was made outside any user's turn (every turn has its
+            # device); `ApprovalsService._deliver` then sends its interrupt to every paired device, so each
+            # socket may hold it and each is told. A card made in a turn names its device and goes only there.
             sessions = list(self._live.values())
         else:
             sessions = [s for s in [self._live.get(device_id)] if s is not None]  # type: ignore[call-overload]

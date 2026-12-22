@@ -52,18 +52,19 @@ from pisa.brain.research_turn import WORKING
 from pisa.db.settings import get_setting
 from pisa.domain import actions as action_rules
 from pisa.domain import clean as clean_rules
+from pisa.domain import follow as follow_rules
 from pisa.domain import google_tier, restate, speculation, understand, yescard
 from pisa.domain import self as self_rules
 from pisa.domain import talk as form
 from pisa.domain import turn as turn_rules
 from pisa.domain import visual as visual_rules
 from pisa.domain import weather as weather_rules
-from pisa.domain.claims import talker_claims_change
+from pisa.domain.claims import starts_navigation, talker_claims_change
 from pisa.domain.errors import PisaError
 from pisa.domain.latency import MODEL_READS
 from pisa.domain.learning import sensitive_place
 from pisa.domain.owner import Owner
-from pisa.domain.places import as_the_card
+from pisa.domain.places import as_said_places, as_the_card
 from pisa.domain.ready import NOT_NEXT, Hit
 from pisa.domain.reflex import rules_read
 from pisa.domain.settings import is_quiet
@@ -73,6 +74,7 @@ from pisa.domain.tasks import is_short_yes
 from pisa.domain.voice_gate import dropped as gate_drop
 from pisa.domain.whisper import (
     NOT_DONE,
+    NOT_STARTED,
     OWN_WORDS,
     Fresh,
     Kind,
@@ -611,6 +613,7 @@ class TalkRun:
     _given: list[Whisper] = field(default_factory=list)
     _current: list[Whisper] = field(default_factory=list)  # this exchange's whispers
     _owner_words: str = ""
+    _owner_words_before: str = ""  # … and the ones before them
     _owner_words_n: int | None = None  # the exchange their latest final words were in
     _waiting_after_stop: set[int] = field(default_factory=set)  # finals a call made after talk.stop waits on
     _thinking: bool = False
@@ -668,6 +671,7 @@ class TalkRun:
     _whole_for: dict[int, list[tuple[list[str], float]]] = field(default_factory=dict)
     _whispered_at: float = 0.0  # the talker last got words to say (no HOLD)
     _own_fixed: set[int] = field(default_factory=set)  # finals Pisa corrected the talker's own words on
+    _start_fixed: set[int] = field(default_factory=set)  # … and on a navigation start it claimed
     _line_cut: bool = False  # Pisa's current line was cut already (by the user's voice or words)
     _muted: bool = False  # the user's words cut Pisa's line: the rest of its audio isn't played
     screen: TalkScreen | None = None  # what Pisa shows while talking
@@ -1603,6 +1607,7 @@ class TalkRun:
         ):  # they corrected or repeated the turn Pisa answered: that turn wasn't clean
             self.timeline.add("redone", n=before_n)
             await self.hooks.redone(before_n)
+        self._owner_words_before = before
         self._owner_words, self._owner_words_n = text, self._exchange.n
         self._owner_open = False
         self._finals += 1
@@ -2223,6 +2228,7 @@ class TalkRun:
         # Pisa's voice may also state what the shared state holds (Pisa's data read for these words)
         state = [Whisper(Kind.FACT, Priority.SILENT, t[:1800], id="state") for t in self.hooks.supports()]
         await self._own_words(said, [*self._given, *state], self._finals if n is None else n)
+        await self._no_start(said, self._finals if n is None else n)
         result = grounding(said, [*self._given, *state], self._owner_words, self.fresh, current=self._current)
         if result.ok:
             return
@@ -2270,6 +2276,20 @@ class TalkRun:
         self._own_fixed.add(n)
         text = OWN_WORDS[self.lang if self.lang in OWN_WORDS else "en-US"]
         await self._whisper(Whisper(Kind.CORRECT, Priority.NOW, text, id="own", replaces="talker"))
+
+    async def _no_start(self, said: str, n: int) -> None:
+        """RAIL: the talker said navigation started (`claims.starts_navigation`): it takes it back at once,
+        once per final words."""
+        around = (self._owner_words, self._owner_words_before)  # only around directions is it a claim
+        if not any(follow_rules.asks_directions(w) for w in around) or n in self._start_fixed:
+            return
+        if not starts_navigation(said):
+            return
+        self._start_fixed.add(n)
+        self.incidents += 1
+        _log.warning("talk_navigation_claim", session_id=str(self.session_id))
+        text = NOT_STARTED[self.lang if self.lang in NOT_STARTED else "en-US"]
+        await self._whisper(Whisper(Kind.CORRECT, Priority.NOW, text, id="start", replaces="talker"))
 
     async def _whisper(self, w: Whisper) -> None:
         self._record(w)
@@ -3361,7 +3381,8 @@ class TalkService:
         day, _ = period_starts(self._clock(), self._owner.tz)
         rows = await (
             await conn.execute(
-                "SELECT m.role, m.content, m.meant, m.corrections FROM messages m JOIN conversations c "
+                "SELECT m.role, m.content, m.meant, m.corrections, m.lang FROM messages m "
+                "JOIN conversations c "
                 "ON c.id = m.conversation_id WHERE c.device_id = %s AND m.created_at >= %s ORDER BY m.id",
                 (device_id, day),
             )
@@ -3370,8 +3391,8 @@ class TalkService:
         # the fact mark is the card's words
         return history.digest(
             [
-                (role, as_the_card(understand.as_read(content, meant, fixes)))
-                for role, content, meant, fixes in rows
+                (role, as_said_places(as_the_card(understand.as_read(content, meant, fixes)), lang))
+                for role, content, meant, fixes, lang in rows
             ]
         )
 

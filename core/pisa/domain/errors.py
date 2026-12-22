@@ -27,10 +27,11 @@ ProtocolErrorCode = Literal[
     "biometric_required",
     # a Google model or Gemini Live on a key the owner hasn't said is paid (domain/google_tier.py)
     "google_ai_tier_not_paid",
+    # contract 2.15: also on the socket, an ask about a drawing or a space's block that is no longer there
+    "not_found",
 ]
 RestOnlyErrorCode = Literal[
     "pairing_code_invalid",
-    "not_found",
     "model_incompatible",
     "model_capability_missing",
     "validation_failed",

@@ -1,6 +1,6 @@
 """Spaces and erasure: DELETE /v1/spaces/{id} takes a space and its history; spaces are a family of their own
 (`spaces`), so his erase by age and his erase of everything (`pisa client erase all`) take them; his data
-export carries them (`GET /v1/data/export?family=spaces`). Synthetic data only."""
+export carries them (the signed `POST /v1/data/export`, contract 2.15). Synthetic data only."""
 
 import asyncio
 import json
@@ -14,7 +14,8 @@ from psycopg.types.json import Jsonb
 from pisa.domain import erase as erase_rules
 from pisa.services import erase
 from pisa.services.spaces import SpaceService
-from tests.conftest import pair
+from tests.conftest import pair_v2_key
+from tests.phone_signing import export
 from tests.spaces_support import run
 
 TEXT = {"type": "text", "text": "Day one"}
@@ -82,9 +83,9 @@ def test_an_erase_by_age_takes_an_active_space_s_old_ops_and_their_inverses(
 
 def test_delete_and_export_over_rest(client: Any, db: psycopg.Connection) -> None:
     sid = _space(db)
-    _, token = pair(db)
+    device_id, token, key = pair_v2_key(db)
     hdr = {"Authorization": f"Bearer {token}"}
-    exported = client.get("/v1/data/export", params={"family": "spaces"}, headers=hdr)
+    exported = export(client, hdr, key, "spaces", f"device-{device_id}")
     assert exported.status_code == 200, exported.text
     doc = exported.json()
     assert doc["family"] == "spaces"
@@ -95,7 +96,7 @@ def test_delete_and_export_over_rest(client: Any, db: psycopg.Connection) -> Non
     assert client.delete(f"/v1/spaces/{sid}", headers=hdr).status_code == 204
     assert client.get(f"/v1/spaces/{sid}", headers=hdr).status_code == 404
     assert _count(db, "space_ops") == 0
-    assert client.get("/v1/data/export", params={"family": "spaces"}, headers=hdr).json()["spaces"] == []
+    assert export(client, hdr, key, "spaces", f"device-{device_id}").json()["spaces"] == []
 
 
 def test_the_export_holds_every_op_with_its_inverse_and_no_code_filled_field(db: psycopg.Connection) -> None:

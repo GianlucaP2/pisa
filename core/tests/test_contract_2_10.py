@@ -20,7 +20,8 @@ from pisa.domain import protocol_versions as versions
 from pisa.perception.store import questions
 from pisa.services import phone_keys
 from tests.assistant_env import set_settings
-from tests.conftest import pair_v2
+from tests.conftest import pair_v2, pair_v2_key
+from tests.phone_signing import export
 from tests.test_signing_policy import auth, code, stored_key
 
 REPO = Path(__file__).resolve().parents[2]
@@ -150,16 +151,17 @@ def test_key_promotion_is_a_setting_signed_as_its_own_op(client: Any, device: An
 
 
 # -- the export, the digest, the keys
-def test_the_export_takes_family_perception_only(client: Any, device: Any) -> None:
-    _, token = device
+def test_the_export_takes_family_perception_only(client: Any, db: Any) -> None:
+    """Signed from 2.15 (`tests/test_contract_2_15.py`): the shape of 2.10's perception family."""
+    device_id, token, key = pair_v2_key(db)
     client.app.state.runtime.enabled = frozenset({"perception"})
-    other = client.get("/v1/data/export?family=mail", headers=auth(token))
+    other = client.post("/v1/data/export", json={"family": "mail"}, headers=auth(token))
     assert other.status_code == 400 and code(other) == "validation_failed"
-    none = client.get("/v1/data/export", headers=auth(token))
+    none = client.post("/v1/data/export", json={}, headers=auth(token))
     assert none.status_code == 400 and code(none) == "validation_failed"
-    done = client.get("/v1/data/export?family=perception", headers=auth(token))
+    done = export(client, auth(token), key, "perception", f"device-{device_id}")
     assert done.status_code == 200 and done.json()["family"] == "perception"  # served since 0.1.16
-    assert client.get("/v1/data/export?family=perception").status_code == 401
+    assert client.post("/v1/data/export", json={"family": "perception"}).status_code == 401
     shape = SCHEMAS["PerceptionExport"]["properties"]
     assert set(shape) == {"family", "generated_at", "matters", "entities"}
     assert set(SCHEMAS["ExportMatter"]["properties"]) == {
@@ -303,7 +305,7 @@ def test_the_contract_header_is_documented_and_accepted_or_ignored(client: Any, 
         assert params["x-pisa-contract"]["in"] == "header" and not params["x-pisa-contract"].get("required")
         assert "the lists are empty, as in 2.9" in said and "`applied` kind" in said
     assert "x-pisa-contract" not in {
-        p["name"].lower() for p in OPENAPI["paths"]["/v1/data/export"]["get"]["parameters"]
+        p["name"].lower() for p in OPENAPI["paths"]["/v1/data/export"]["post"].get("parameters", [])
     }
     _, token = device
     client.app.state.runtime.enabled = frozenset({"perception"})

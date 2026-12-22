@@ -25,7 +25,12 @@ class SpaceBlock(BaseModel):
     `events` {title?, items[{tm_event_id, event?}]}, `event` Ticketmaster's content, fetched on read;
     `map` {pins[{place_id, n}], event_pins[{tm_event_id}], legs[{from, to, mode, minutes?, distance_m?,
     polyline?}], here}, a leg's minutes, metres and line filled by code on read (Google's Routes);
-    `places` {place_ids[], map_block_id?}; `progress` {of: block_id, bind[now | location | agenda:<date>]};
+    `places` {place_ids[], map_block_id?}; `progress` {of: block_id, bind[now | location | agenda:<date>]}, a
+    progress mark pisa puts over another block of the space (`of`, the one it follows: a timeline or a
+    schedule, say) for the app to move on the phone, by what `bind` names: `now` the phone's clock against
+    `of`'s times, `location` the phone's position against `of`'s places, `agenda:<date>` that day of his
+    agenda; the server fills nothing in it and sends it as pisa wrote it, in every read of the space; an app
+    that can't follow a `bind` shows the block `of` without the mark;
     `sources` {links[{url, title, attribution?}]}; `drawing` {drawing_id}. A place id is pisa's id of a Google
     place (`GET /v1/places/{id}/details`)."""
 
@@ -127,8 +132,8 @@ class SpaceExported(Space):
 
 
 class SpacesExport(BaseModel):
-    """His spaces as data he can keep: `GET /v1/data/export?family=spaces`. Each space as stored (code's fills
-    left out) with its history."""
+    """His spaces as data he can keep (signed from 2.15): `POST /v1/data/export {"family": "spaces"}`. Each
+    space as stored (code's fills left out) with its history."""
 
     family: Literal["spaces"]
     generated_at: AwareDatetime

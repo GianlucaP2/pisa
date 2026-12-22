@@ -206,7 +206,7 @@ class ConsolidationService:
         merged = 0
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (locks.PROFILE,))
-            for _, drop in rules.tidy(claims, same.pairs):
+            for keep, drop in rules.tidy(claims, same.pairs):
                 claim = claims[drop]
                 now = self._clock()
                 cur = await conn.execute(
@@ -218,7 +218,8 @@ class ConsolidationService:
                 if cur.rowcount:
                     before = {"state": "active", "retired_by": claim["retired_by"],
                               "retired_from": claim["retired_from"],
-                              "left": _left(str(claim["provenance"]), now)}  # fmt: skip
+                              "left": _left(str(claim["provenance"]), now),
+                              "kept": str(claims[keep]["id"])}  # fmt: skip
                     await self._log(conn, "memory_merged", str(claim["id"]), before)
                     merged += 1
         _log.info("consolidated_memory", read=len(claims), merged=merged)

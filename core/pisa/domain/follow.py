@@ -178,16 +178,32 @@ def check_in_text(kind: CheckInKind, title: str, place: str | None, lang: str) -
     return f"You were at {where}: did you do “{title}”?"
 
 
+# the words that ask to navigate now, among those that ask for directions; the rest ask for the route
+# ("navigazione" alone is a noun: a course, sailing)
+_NOW = (
+    r"portami|portaci|accompagnami|naviga(?!zione)\w*|navigate|take me|"
+    r"(?:avvia\w*|fai\s+partire|attiva|start)\s+(?:(?:la|the)\s+)?(?:navigazione|navigation)"
+)
 _DIRECTIONS = re.compile(
-    r"\b(?:portami|accompagnami|indicazioni|naviga\w*|percorso|strada|come (?:ci )?arrivo|andiamo|"
-    r"directions?|navigate|take me|route|how do i get|get me to|let'?s go)\b",
+    rf"\b(?:{_NOW}|indicazioni|percorso|strada|come (?:ci )?arrivo|andiamo|"
+    r"directions?|route|how do i get|get me to|let'?s go)\b",
     re.IGNORECASE,
 )
+_NAVIGATES = re.compile(rf"\b(?:{_NOW})\b", re.IGNORECASE)
+# "non navigare", "don't navigate", "non voglio navigare": not now
+_NOT_NOW = re.compile(r"\b(?:non|don'?t|do\s+not|never|senza)\b(?:\s+\w+){0,2}\s*$", re.IGNORECASE)
 
 
 def asks_directions(owner_words: str) -> bool:
     """The user's own words ask to be taken somewhere ("portami al Spiraal")."""
     return _DIRECTIONS.search(owner_words) is not None
+
+
+def asks_to_navigate(owner_words: str) -> bool:
+    """The user's own words ask to navigate now ("naviga", "portami lì", "take me there"), not only for the
+    way there ("come ci arrivo?")."""
+    said = owner_words.replace("\u2019", "'")
+    return any(not _NOT_NOW.search(said[: m.start()]) for m in _NAVIGATES.finditer(said))
 
 
 # --- a reminder named to cancel -----------------------------------------------------------------------------

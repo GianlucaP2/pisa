@@ -213,6 +213,16 @@ def control_error(code: str, message: str, retryable: bool = False) -> dict[str,
     return {"code": code, "message": message[:500] or code, "retryable": retryable}
 
 
+# an ask about a drawing or a space's block (`drawing.ask`, `space.ask`): too soon after the last one
+# (`rate_limited`), or about what is no longer there (`not_found`). A contract-2 RUN_ERROR carries the message
+# alone, so each message says what to do too; the v1 error frame also carries the action.
+ASK_SOON_DRAWING = "One question about the drawing at a time: tap again in a moment."
+ASK_SOON_SPACE = "One question at a time: tap again in a moment."
+ASK_SOON_ACTION = "Tap again in a moment"
+ASK_GONE_DRAWING = "That drawing is no longer open: tell pisa instead."
+ASK_GONE_SPACE = "That part of the space is no longer there: tell pisa instead."
+ASK_GONE_ACTION = "Tell pisa instead"
+
 # the session's error codes with no run to end: the closest control error (CONTRACT-2 §3.1)
 _CONTROL_CODES = {
     "auth_failed": "auth_failed",
@@ -791,15 +801,13 @@ class DeviceSession:
         _log.info("drawing_ask", device_id=str(self.device.id), chars=len(message.label))
         now = time.monotonic()
         if now - self._asked_at < DRAWING_ASK_EVERY_S:
-            soon = PisaError(
-                "invalid_message", "One question about the drawing at a time: tap again in a moment."
-            )
+            soon = PisaError("rate_limited", ASK_SOON_DRAWING, ASK_SOON_ACTION)
             await self.send(Error.from_error(soon, reply_to=message.id))
             return
         self._asked_at = now
         said = await self.runtime.conversations.drawing_ask(self.device.id, message.drawing_id, message.label)
         if said is None:
-            gone = PisaError("invalid_message", "That drawing is no longer open: tell Pisa instead.")
+            gone = PisaError("not_found", ASK_GONE_DRAWING, ASK_GONE_ACTION)
             await self.send(Error.from_error(gone, reply_to=message.id))
             return
         words, lang = said
@@ -813,7 +821,7 @@ class DeviceSession:
         _log.info("space_ask", device_id=str(self.device.id), chars=len(message.label))
         now = time.monotonic()
         if now - self._asked_at < DRAWING_ASK_EVERY_S:
-            soon = PisaError("invalid_message", "One question at a time: tap again in a moment.")
+            soon = PisaError("rate_limited", ASK_SOON_SPACE, ASK_SOON_ACTION)
             await self.send(Error.from_error(soon, reply_to=message.id))
             return
         self._asked_at = now
@@ -821,9 +829,7 @@ class DeviceSession:
             self.device.id, message.space_id, message.block_id, message.item_id, message.label
         )
         if said is None:
-            gone = PisaError(
-                "invalid_message", "That part of the space is no longer there: tell Pisa instead."
-            )
+            gone = PisaError("not_found", ASK_GONE_SPACE, ASK_GONE_ACTION)
             await self.send(Error.from_error(gone, reply_to=message.id))
             return
         words, lang = said

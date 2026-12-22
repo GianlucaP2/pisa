@@ -56,14 +56,14 @@ def checked(response: httpx.Response) -> Any:
 | `model_capability_missing` | 409 | | the model lacks `capability`: another model for the slot |
 | `provider_error` | 502 | `RUN_ERROR` | the AI provider failed: retry later |
 | `budget_exceeded` | 402 | `RUN_ERROR` | the AI spending cap is reached: say so |
-| `rate_limited` | 429 | `RUN_ERROR`, control error | slow down, retry later |
+| `rate_limited` | 429 | `RUN_ERROR`, control error | slow down, retry later (an "ask about this" sooner than 2 s after the last: tap again in a moment) |
 | `internal` | 500 | `RUN_ERROR`, control error (close 1011 when the database is down) | retry later; the message carries a trace id to report |
 | `validation_failed` | 400 | | fix the request: the message names the field |
 | `invalid_message` | 400 | `RUN_ERROR` | the same, for a run's content (a choice no longer open...) |
 | `invalid_frame` | | `RUN_ERROR`, control error (the socket stays open) | fix the frame: the message says what is wrong |
 | `contract_unsupported` | | control error, close 1002 | this server speaks another contract version |
 | `replaced` | | control error, close 4001 | a newer connection of this device took over: don't reconnect this one |
-| `not_found` | 404 | | gone, or a wrong path |
+| `not_found` | 404 | `RUN_ERROR` (contract 2.15) | gone, or a wrong path; on a run, an "ask about this" on a drawing or a space's block that is no longer there: say so and let the user tell pisa instead |
 | `approval_changed` | 409 | `RUN_ERROR` | fetch the approval again and show it again |
 | `approval_expired` | 410 on resume (409 elsewhere) | `RUN_ERROR` | drop the approval |
 | `approval_decided` | 409 | `RUN_ERROR` | decided elsewhere: drop it |
