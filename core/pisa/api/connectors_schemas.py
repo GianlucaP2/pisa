@@ -143,8 +143,9 @@ class ObligationsOut(BaseModel):
 
 class GooglePromptItem(BaseModel):
     """One of Google's own approval prompts for Pisa's background reads (over its MCP server), waiting for the
-    user. `title` and `message` are Google's words, shown as Google wrote them (Markdown). Pisa never answers
-    one by itself."""
+    user. `title` and `message` are Google's words, shown as Google wrote them (Markdown); over a Gmail read,
+    `message` starts with pisa's line naming the read that waits (search or read). Pisa never answers one by
+    itself."""
 
     id: str
     product: Literal["gmail", "calendar"]

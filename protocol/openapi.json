@@ -4831,7 +4831,7 @@
         "additionalProperties": false,
         "properties": {
           "versions": {
-            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config (the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals. 2.12: the past-days read of perception and its preview, the open matters, a Google place's directions as a Google Maps link; the phone-maps frames and feature removed. 2.13: a places card's pick and its link to the findings, one surface for an answer that shows both; spaces (their routes, the space surface and its changes, a tap in a space asking pisa); several calendar events on one card. 2.14: a findings surface names its rows about a place; a Google place's directions card names the place by pisa's id. 2.15: downloading all your data is a signed act (`POST /v1/data/export`, op `data_export`, class `egress`); the unsigned `GET /v1/data/export` is refused, 403 `biometric_required`, for every client",
+            "description": "The contract versions this server speaks, oldest first (compare minors as numbers: 2.10 is after 2.9). 2.10: questions and maybe-late lines carry real content, the `applied` card kind, the signed undo, the key promotion setting, the perception export, the texts digest, the phone-keys list. 2.11: the conversations and their turns with what each turn showed, the app config (the maps key), the place sheet's Google fields, the turn error codes, the named show-ack refusals. 2.12: the past-days read of perception and its preview, the open matters, a Google place's directions as a Google Maps link; the phone-maps frames and feature removed. 2.13: a places card's pick and its link to the findings, one surface for an answer that shows both; spaces (their routes, the space surface and its changes, a tap in a space asking pisa); several calendar events on one card. 2.14: a findings surface names its rows about a place; a Google place's directions card names the place by pisa's id. 2.15: downloading all your data is a signed act (`POST /v1/data/export`, op `data_export`, class `egress`); the unsigned `GET /v1/data/export` is refused, 403 `biometric_required`, for every client. 2.16: a drawing is read again by its id (`GET /v1/drawings/{id}`); a space's PDF offers to name its unnamed stops",
             "items": {
               "type": "string"
             },
@@ -5529,6 +5529,122 @@
           "approval_id"
         ],
         "title": "DraftItem",
+        "type": "object"
+      },
+      "DrawingMeta": {
+        "properties": {
+          "basis": {
+            "enum": [
+              "data",
+              "knowledge"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "bundle": {
+            "description": "the bundled libraries the page loads, `<name>@<version>`",
+            "items": {
+              "type": "string"
+            },
+            "title": "Bundle",
+            "type": "array"
+          },
+          "fallbackText": {
+            "title": "Fallbacktext",
+            "type": "string"
+          },
+          "focus": {
+            "enum": [
+              "take",
+              "offer",
+              "quiet"
+            ],
+            "title": "Focus",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "flow",
+              "schema",
+              "chart",
+              "comparison",
+              "timeline",
+              "explorer",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "fallbackText",
+          "bundle",
+          "kind",
+          "basis",
+          "focus"
+        ],
+        "title": "DrawingMeta",
+        "type": "object"
+      },
+      "DrawingView": {
+        "description": "Contract 2's `$defs/McpAppActivity`: the sealed page as the server checked it, and its data.",
+        "properties": {
+          "csp": {
+            "additionalProperties": true,
+            "description": "always empty",
+            "title": "Csp",
+            "type": "object"
+          },
+          "html": {
+            "title": "Html",
+            "type": "string"
+          },
+          "mimeType": {
+            "const": "text/html;profile=mcp-app",
+            "title": "Mimetype",
+            "type": "string"
+          },
+          "permissions": {
+            "additionalProperties": true,
+            "description": "always empty",
+            "title": "Permissions",
+            "type": "object"
+          },
+          "pisa": {
+            "$ref": "#/components/schemas/DrawingMeta"
+          },
+          "resourceUri": {
+            "description": "`ui://pisa/drawing/<drawing_id>`",
+            "title": "Resourceuri",
+            "type": "string"
+          },
+          "toolInput": {
+            "additionalProperties": true,
+            "description": "what the view receives in `ui/notifications/tool-input`",
+            "title": "Toolinput",
+            "type": "object"
+          }
+        },
+        "required": [
+          "resourceUri",
+          "mimeType",
+          "html",
+          "toolInput",
+          "csp",
+          "permissions",
+          "pisa"
+        ],
+        "title": "DrawingView",
         "type": "object"
       },
       "EmailItem": {
@@ -7690,7 +7806,7 @@
         "type": "object"
       },
       "GooglePromptItem": {
-        "description": "One of Google's own approval prompts for Pisa's background reads (over its MCP server), waiting for the\nuser. `title` and `message` are Google's words, shown as Google wrote them (Markdown). Pisa never answers\none by itself.",
+        "description": "One of Google's own approval prompts for Pisa's background reads (over its MCP server), waiting for the\nuser. `title` and `message` are Google's words, shown as Google wrote them (Markdown); over a Gmail read,\n`message` starts with pisa's line naming the read that waits (search or read). Pisa never answers one by\nitself.",
         "properties": {
           "choices": {
             "description": "once: allow once; saved: allow and let Google keep the approval 90 days (offered only for a background read; signed by the phone, op `google_saved_approval`); no: don't allow",
@@ -12543,6 +12659,59 @@
           "type"
         ],
         "title": "PdfBlock",
+        "type": "object"
+      },
+      "PdfNameStops": {
+        "description": "Contract 2.16: the offer to name the stops that have no label of his. He types each label; the app\nwrites them with `POST /v1/spaces/{id}/ops` (an `update` of the block's `items`, `label` and\n`label_by_owner`). A label that is Google's name of the place is not his and does not go in the PDF.",
+        "properties": {
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/PdfUnnamedStop"
+            },
+            "minItems": 1,
+            "title": "Stops",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "stops"
+        ],
+        "title": "PdfNameStops",
+        "type": "object"
+      },
+      "PdfUnnamedStop": {
+        "properties": {
+          "block_id": {
+            "description": "the schedule block",
+            "title": "Block Id",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "place_id": {
+            "description": "pisa's id of the stop's Google place",
+            "title": "Place Id",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block_id",
+          "item_id",
+          "place_id",
+          "start"
+        ],
+        "title": "PdfUnnamedStop",
         "type": "object"
       },
       "PendingChange": {
@@ -19465,7 +19634,8 @@
                 "2.12",
                 "2.13",
                 "2.14",
-                "2.15"
+                "2.15",
+                "2.16"
               ]
             },
             "features": [
@@ -21235,6 +21405,17 @@
             },
             "title": "Blocks",
             "type": "array"
+          },
+          "name_stops": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PdfNameStops"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "contract 2.16; absent when every stop is named, or to an older client"
           },
           "revision": {
             "title": "Revision",
@@ -25363,7 +25544,7 @@
   },
   "info": {
     "title": "Pisa Core",
-    "version": "0.1.22"
+    "version": "0.1.23"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -36745,6 +36926,119 @@
         "summary": "Get Draft",
         "tags": [
           "approvals"
+        ]
+      }
+    },
+    "/v1/drawings/{drawing_id}": {
+      "get": {
+        "description": "Contract 2.16: a drawing pisa showed, as its MCP Apps view; any of his paired devices reads it. 404\n`not_found` once it is pruned or erased (it is kept nowhere else).",
+        "operationId": "get_drawing_v1_drawings__drawing_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "drawing_id",
+            "required": true,
+            "schema": {
+              "title": "Drawing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrawingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payment Required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          }
+        },
+        "summary": "Get Drawing",
+        "tags": [
+          "drawings"
         ]
       }
     },
@@ -55677,7 +55971,7 @@
     },
     "/v1/spaces/{space_id}/pdf": {
       "get": {
-        "description": "What the app typesets into the space's PDF, on the phone (no server copy): times, his own words, and\none Google Maps link a place built from its id. No Places name or address (a place is named only by a\nlabel he typed or confirmed), no image, review or map.",
+        "description": "What the app typesets into the space's PDF, on the phone (no server copy): times, his own words, and\none Google Maps link a place built from its id. No Places name or address (a place is named only by a\nlabel he typed or confirmed), no image, review or map. To a client that says contract 2.16 or later\n(`X-Pisa-Contract`), a space with unnamed stops also carries `name_stops`: he may name them with one\n`update` op a block (`label`, `label_by_owner`) on `revision`; the PDF never waits for it.",
         "operationId": "space_pdf_v1_spaces__space_id__pdf_get",
         "parameters": [
           {

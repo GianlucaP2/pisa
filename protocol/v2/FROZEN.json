@@ -3,9 +3,9 @@
   "frozenOn": "2026-11-18",
   "files": {
     "schema/pisa-contract-2.schema.json": {
-      "contract": "2.15",
+      "contract": "2.16",
       "id": "urn:pisa:contract:2:extensions",
-      "sha256": "48425a697849fca7f080f3d18b7fbc7fdef224f6d7aebef7b020aa8e0fd54257"
+      "sha256": "a84e020c3127961e55fed8c3c5df09b859f5e7dde5eb675553650b0e8d4a8506"
     },
     "catalog/pisa-core.catalog.v1.json": {
       "catalogId": "urn:pisa:a2ui:catalog:core:1",
@@ -134,6 +134,11 @@
       "file": "schema/pisa-contract-2.schema.json",
       "sha256": "68fbf2e616580e2a8ac2d09a74f0adcacf31a70efd679f5104cc45cbd3451e6e",
       "why": "contract 2.14, superseded by the minor 2.15: only x-pisa-contract changes in this schema; outside it, downloading all the user's data is a signed act (POST /v1/data/export, device op data_export, class egress) and the unsigned GET /v1/data/export answers 403 biometric_required to every client; pisa 0.1.22, 17 Dec"
+    },
+    {
+      "file": "schema/pisa-contract-2.schema.json",
+      "sha256": "48425a697849fca7f080f3d18b7fbc7fdef224f6d7aebef7b020aa8e0fd54257",
+      "why": "contract 2.15, superseded by the minor 2.16: only x-pisa-contract changes in this schema; outside it, a drawing is read again by its id (GET /v1/drawings/{id}) and a space's PDF manifest offers to name its unnamed stops; pisa 0.1.23, 22 Dec"
     }
   ]
 }

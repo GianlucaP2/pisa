@@ -29,7 +29,7 @@ from pisa.domain.profile import no_email_tasks
 from pisa.domain.tasks import end_of_day
 from pisa.logging import get_logger
 from pisa.services import decisions as decision_log
-from pisa.services import email_rules
+from pisa.services import email_rules, mail_hold
 from pisa.services.tasks import insert_task
 
 _log = get_logger("pisa.money")
@@ -147,13 +147,15 @@ class MoneyService:
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "SELECT e.id, coalesce(e.from_name, ''), coalesce(e.from_address, ''), e.subject, "
+                    "SELECT e.id, coalesce(e.from_name, ''), coalesce(e.from_address, ''), "  # noqa: S608
+                    "e.subject, "
                     "e.snippet, "
                     "e.sent_at FROM email_messages e WHERE e.sent_at >= %s AND NOT (e.labels && %s) "
                     # a mail Pisa sent (the accountant package) is never a bill or receipt
                     "AND NOT EXISTS (SELECT 1 FROM pisa_sent_mail j WHERE j.gmail_message_id = e.id) "
-                    "AND NOT EXISTS (SELECT 1 FROM money_seen m WHERE m.email_id = e.id) "
-                    "ORDER BY e.sent_at LIMIT %s",
+                    "AND NOT EXISTS (SELECT 1 FROM money_seen m WHERE m.email_id = e.id) AND NOT "
+                    + mail_hold.taken("e")
+                    + " ORDER BY e.sent_at LIMIT %s",
                     (now - timedelta(days=rules.SCAN_DAYS), list(NEVER_TO_MODEL_LABELS), BILLS_SCAN_MAX),
                 )
             ).fetchall()
@@ -192,6 +194,8 @@ class MoneyService:
         row_id = uuid.uuid4()
         payee = bill_pdf.clean_name(pdf.payee) if pdf is not None else None
         async with self._pool.connection() as conn, conn.transaction():
+            if await mail_hold.held(conn, email_id):  # an erase signed since the scan took it
+                return 0
             # the accountant forwards only a PDF that read as this bill; a receipt's, only from a
             # biller or someone they write to (never a stranger's file under a name Pisa gives it)
             part = (pdf_part,) if pdf is not None and pdf_part else None

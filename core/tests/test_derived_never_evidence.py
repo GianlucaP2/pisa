@@ -435,9 +435,10 @@ def test_every_stored_text_column_is_classified_and_none_is_a_models_sentence(db
 MARKER = "the model reads this as a cancellation because the buyer says so"
 BASIS_FILES = {  # every file that names `basis`: storage, the evidence view and the API, the purge, the
     # extraction's schema, the gate's carrying it from the answer to the row; the rest is the drawings' own
-    "api/schemas.py", "brain/drawing_tools.py", "brain/extraction.py", "brain/present_tools.py",
-    "brain/view_tools.py", "domain/gate.py", "domain/sheet.py", "domain/visual.py", "services/a2ui.py",
-    "services/conversation.py", "services/forse.py", "services/intake_purge.py",
+    "api/drawings.py", "api/schemas.py", "brain/drawing_tools.py", "brain/extraction.py",
+    "brain/present_tools.py", "brain/view_tools.py", "domain/gate.py", "domain/sheet.py", "domain/visual.py",
+    "services/a2ui.py",
+    "services/conversation.py", "services/drawings.py", "services/forse.py", "services/intake_purge.py",
     "services/session_messages.py", "services/storyline_api.py", "services/storylines.py",
     "services/views.py",
 }  # fmt: skip

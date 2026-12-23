@@ -46,6 +46,7 @@ from pisa.domain.profile import plain
 from pisa.infra import locks
 from pisa.logging import get_logger
 from pisa.services import home as home_store
+from pisa.services import mail_hold
 from pisa.services.foreign import EVENTS, FOREIGN_EVENT
 from pisa.services.night_step import NightStep
 from pisa.services.stop import stopped_now
@@ -407,9 +408,11 @@ class EpisodeService:
         contacts = {m for _, mails, _ in (await self._people(conn)).values() for m in mails}
         for mid, sender in await (
             await conn.execute(
-                "SELECT id, lower(coalesce(from_address, '')) FROM email_messages WHERE sent_at >= %s "
-                "AND sent_at < %s AND id NOT IN (SELECT gmail_message_id FROM pisa_sent_mail) ORDER BY "
-                "sent_at LIMIT %s",
+                "SELECT id, lower(coalesce(from_address, '')) "  # noqa: S608
+                "FROM email_messages WHERE sent_at >= %s "
+                "AND sent_at < %s AND id NOT IN (SELECT gmail_message_id FROM pisa_sent_mail) AND NOT "
+                + mail_hold.taken("email_messages")
+                + " ORDER BY sent_at LIMIT %s",
                 (start, end, rules.EMAILS_A_DAY),
             )
         ).fetchall():

@@ -7,6 +7,7 @@ anywhere. RAIL: the words of a reply prove nothing; only code's record of the ch
 """
 
 import re
+from bisect import bisect_left
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -398,10 +399,34 @@ _OWN_VERB = (
     r"trovi|vedi|ti|te|is|are|was|were|has|have|had|will|can|opens|closes|starts|ends|costs|it['\u2019]s|"
     r"there['\u2019]s|you['\u2019]ll|i['\u2019]ve)\b"
 )
+_VERB = re.compile(_OWN_VERB, re.IGNORECASE)
+# `joined`: an "e"/"and", a split only with a verb of its own before the next "," or ";" (`_split`)
 _CLAUSE_SPLIT = re.compile(
-    rf"\s*(?:;|(?<!\d),|,(?!\d)|(?<!\d):(?!\d)|\s+(?:ma|but)\s+|\s+(?:e|and)\s+(?=[^,;]*?{_OWN_VERB}))\s*",
+    r"\s*(?:;|(?<!\d),|,(?!\d)|(?<!\d):(?!\d)|\s+(?:ma|but)\s+|\s+(?P<joined>(?:e|and)\s+))\s*",
     re.IGNORECASE,
 )
+
+
+def _split(body: str) -> list[str]:
+    """The body's clauses. Verbs and commas are found once: a lookahead at every "e" took seconds on a long
+    sentence."""
+    verbs = [m.start() for m in _VERB.finditer(body)]
+    stops = [m.start() for m in re.finditer("[,;]", body)]
+    parts: list[str] = []
+    start = pos = 0
+    while (found := _CLAUSE_SPLIT.search(body, pos)) is not None:
+        if found["joined"] is not None:
+            verb = bisect_left(verbs, found.end())
+            stop = bisect_left(stops, found.end())
+            if verb == len(verbs) or (stop < len(stops) and stops[stop] < verbs[verb]):
+                pos = found.start() + 1
+                continue
+        parts.append(body[start : found.start()])
+        start = pos = found.end()
+    parts.append(body[start:])
+    return [p for p in parts if p.strip()]
+
+
 # a lead word alone is no answer ("Ecco." once the claim is out)
 LEAD_ONLY = re.compile(
     r"^\W*(?:(?:ecco|ok|okay|allora|certo|perfetto|bene|va bene|s[iì]|here|there|sure|alright|right)\W*)*$",
@@ -422,7 +447,7 @@ def on_screen(text: str) -> bool:
 
 def clauses(sentence: str) -> list[str]:
     """The sentence's clauses, as a claim's clause is cut out of it (`split_screen_claim`)."""
-    return [p for p in _CLAUSE_SPLIT.split(sentence.strip().rstrip(".!?\u2026")) if p.strip()]
+    return _split(sentence.strip().rstrip(".!?\u2026"))
 
 
 def _rejoined(sentence: str, kept: list[str]) -> str:
@@ -450,7 +475,7 @@ def split_screen_claim(sentence: str, says: Callable[[str], bool] = on_screen) -
         return sentence, ""
     end = sentence.rstrip()[-1:] if sentence.rstrip()[-1:] in ".!?…" else "."
     body = sentence.strip().rstrip(".!?…")
-    parts = [p for p in _CLAUSE_SPLIT.split(body) if p.strip()]
+    parts = _split(body)
     kept = [p for p in parts if not says(p)]
     if not kept or len(kept) == len(parts) or LEAD_ONLY.match(" ".join(kept)):  # "Ecco, …"
         return "", sentence.strip()

@@ -30,6 +30,8 @@ The server has no change feed, no attachment download and no time of day on a me
   thread is read again only when it leaves the listing and comes back. Once after the upgrade from the
   `after:` poll (`catchup`, the sync's marker), a poll lists `CATCHUP_DAYS`, over as many polls as its
   reads take, to bring back the mail that poll lost;
+- a pass (`changes_since`, `recent`, `reach_back`) that stops at Google's question keeps what it had read
+  (`read_before_stop`), and a thread the person's answer then read is kept by the sync (`answered_thread`);
 - a message's time is its `internalDate` (epoch ms). A message that has none keeps its `date`: a day, whose
   time is the day's midnight in the user's zone plus one second per place in its thread (the thread's order);
 - the message is rebuilt in the shape Gmail's REST API gives, and `gmail.parse_message` cuts it as it cuts
@@ -187,32 +189,37 @@ def display_names(message: dict[str, Any]) -> dict[str, str]:
 
 
 def sent_at(raw: Any, index: int, zone: ZoneInfo, internal: Any = None) -> datetime:
+    """`sent_on`'s moment."""
+    return sent_on(raw, index, zone, internal)[0]
+
+
+def sent_on(raw: Any, index: int, zone: ZoneInfo, internal: Any = None) -> tuple[datetime, date | None]:
     """When a message was sent: its `internalDate` (epoch ms) when the server gives it, else the date's own
     time when it has one, else its day at midnight in `zone`, one second later for each earlier message of the
-    thread (`index`), so a thread keeps its order."""
+    thread (`index`), so a thread keeps its order. With it, the day of a date with no time (else None)."""
     try:
         if internal not in (None, "", 0, "0"):
-            return datetime.fromtimestamp(int(str(internal)) / 1000, tz=UTC)
+            return datetime.fromtimestamp(int(str(internal)) / 1000, tz=UTC), None
     except (ValueError, OverflowError, OSError):
         pass
     text = _text(raw).strip()
     try:  # an RFC 2822 date ("Tue, 20 Oct 2026 09:00:00 +0000"), as a message header gives it
         if "," in text:
             dated = parsedate_to_datetime(text)
-            return dated if dated.tzinfo else dated.replace(tzinfo=zone)
+            return (dated if dated.tzinfo else dated.replace(tzinfo=zone)), None
     except (TypeError, ValueError):
         pass
     if "T" in text or ":" in text:
         try:
             moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
-            return moment if moment.tzinfo else moment.replace(tzinfo=zone)
+            return (moment if moment.tzinfo else moment.replace(tzinfo=zone)), None
         except ValueError:
             pass
     try:
         day = date.fromisoformat(text[:10])
     except ValueError:
         day = datetime.now(zone).date()
-    return datetime.combine(day, time.min, tzinfo=zone) + timedelta(seconds=index)
+    return datetime.combine(day, time.min, tzinfo=zone) + timedelta(seconds=index), day
 
 
 def _data(text: str) -> str:
@@ -241,13 +248,14 @@ def gmail_shape(
     if markup := _text(message.get("htmlBody")):
         parts.append({"mimeType": "text/html", "body": {"data": _data(markup)}})
     parts += _attachment_parts(message)
-    moment = sent_at(message.get("date"), index, zone, message.get("internalDate"))
+    moment, day = sent_on(message.get("date"), index, zone, message.get("internalDate"))
     return {
         "id": str(message["id"]),
         "threadId": _text(message.get("threadId")),
         "labelIds": [str(label) for label in message.get("labelIds") or []],
         "snippet": _text(message.get("snippet")),
         "internalDate": str(int(moment.timestamp() * 1000)),
+        "sentDay": day.isoformat() if day else None,  # not Google's: a date with no time (`parse_message`)
         "payload": {"mimeType": "multipart/mixed", "headers": headers, "parts": parts},
     }
 
@@ -280,6 +288,9 @@ class McpGmailSource:
     repeated: bool  # the last listing met a token it had followed already (the server loops)
     omitted: dict[str, int]  # the last `changes_since`'s listing: threads its pages left out, per reason code
     listed_at: datetime | None  # when the last `changes_since` listed
+    marks: dict[str, str]  # the last pass's listing: thread id -> fingerprint
+    read: dict[str, list[MailMessage]]  # the threads the last pass read whole
+    cut: date | None  # the last pass takes as new only mail from this day on (None: all of it)
 
     def __init__(
         self,
@@ -292,7 +303,7 @@ class McpGmailSource:
         raw_max_bytes: int = RAW_MAX_BYTES,
     ) -> None:
         self._client = client
-        self._zone = zone  # the user's: a day without a time is their midnight
+        self.zone = zone  # the user's: a day without a time is their midnight
         self._lang = lang
         self._clock = clock
         self._pace_s = pace_s
@@ -304,6 +315,16 @@ class McpGmailSource:
         self.repeated = False
         self.omitted = {}
         self.listed_at = None
+        self._start_pass()
+
+    def _start_pass(self, known: frozenset[str] = frozenset(), cut: date | None = None) -> None:
+        self.marks, self.read, self._known, self.cut = {}, {}, known, cut
+
+    def read_before_stop(self) -> tuple[list[MailMessage], list[MailMessage]]:
+        """What the last pass read and pisa lacked: the new mail, and the older of those threads (context)."""
+        found = [m for thread in self.read.values() for m in thread if m.id not in self._known]
+        older = [m for m in found if self.cut and m.sent_at.astimezone(self.zone).date() < self.cut]
+        return [m for m in found if m not in older], older
 
     # --- the MailSource port ------------------------------------------------------------------------------
 
@@ -314,14 +335,22 @@ class McpGmailSource:
         self, *, days: int, limit: int, skip: frozenset[str] = frozenset(), fetch: int | None = None
     ) -> list[MailMessage]:
         """Threads of the last `days` days, newest first, are read until `fetch` messages Pisa lacks are in
-        hand (a thread is kept whole: more than `fetch` may come back). At most `limit` threads are listed."""
-        listed = await self._search(f"newer_than:{days}d -in:trash -in:drafts -in:chats", limit)
+        hand (a thread is kept whole: more than `fetch` may come back). At most `limit` threads are listed.
+        A thread held whole (`skip`), or one as `seen` says, is not read."""
+        self._start_pass(skip)
+        entries, _, _ = await self._list(f"newer_than:{days}d -in:trash -in:drafts -in:chats", limit)
+        self.marks = {str(e["id"]): fingerprint(e) for e in entries}
         wanted = limit if fetch is None else fetch
         found: list[MailMessage] = []
-        for thread_id in listed:
+        for entry in entries:
+            thread_id = str(entry["id"])
             if len(found) >= wanted:
                 break
-            found += [m for m in await self._read_thread(thread_id) if m.id not in skip]
+            ids = listed_ids(entry)
+            if (ids and ids <= skip) or self.seen.get(thread_id) == self.marks[thread_id]:
+                continue
+            self.read[thread_id] = await self._read_thread(thread_id)
+            found += [m for m in self.read[thread_id] if m.id not in skip]
         return found
 
     async def list_ids(self, *, days: int, older_than: int, limit: int) -> list[str]:
@@ -342,6 +371,8 @@ class McpGmailSource:
         if since is None or now - since > EXPIRES_AFTER:
             raise HistoryExpired(history_point)
         days = max(CATCHUP_DAYS if self.catchup else POLL_DAYS, (now - since + OVERLAP).days + 2)
+        oldest = (now - timedelta(days=days)).astimezone(self.zone).date() - timedelta(days=1)
+        self._start_pass(known, oldest)
         entries, complete, omitted = await self._list(f"newer_than:{days}d -in:trash -in:drafts -in:chats")
         short = not complete
         self.omitted, self.listed_at = omitted, now
@@ -352,6 +383,7 @@ class McpGmailSource:
         changed: list[tuple[str, str]] = []
         for entry in entries:
             thread_id, mark = str(entry["id"]), fingerprint(entry)
+            self.marks[thread_id] = mark
             if seen.get(thread_id) == mark:
                 continue
             ids = listed_ids(entry)
@@ -362,11 +394,10 @@ class McpGmailSource:
         due = new + changed
         reading = due[:POLL_READS_MAX]
         complete = complete and len(due) <= POLL_READS_MAX
-        oldest = (now - timedelta(days=days)).astimezone(self._zone).date() - timedelta(days=1)
         added: list[MailMessage] = []
         for message in await self._read_threads([t for t, _ in reading]):  # a failed read fails the poll
             # what the thread held before the window is read apart, as thread context (`thread`)
-            if message.id not in known and message.sent_at.astimezone(self._zone).date() >= oldest:
+            if message.id not in known and message.sent_at.astimezone(self.zone).date() >= oldest:
                 added.append(message)
         seen.update(reading)
         listed = {str(e["id"]) for e in entries}
@@ -395,7 +426,8 @@ class McpGmailSource:
         `short` (windows cut short), `capped` (windows that hit `THREADS_MAX`), `added`."""
         days = max(1, min(days, REACH_BACK_DAYS_MAX))
         now = self._clock()
-        oldest = (now - timedelta(days=days)).astimezone(self._zone).date() - timedelta(days=1)
+        oldest = (now - timedelta(days=days)).astimezone(self.zone).date() - timedelta(days=1)
+        self._start_pass(known, oldest)
         held = set(known)
         added: list[MailMessage] = []
         counts = {"days": days, "windows": 0, "listed": 0, "short": 0, "capped": 0}
@@ -406,18 +438,30 @@ class McpGmailSource:
             entries, complete, _ = await self._list(
                 f"newer_than:{end}d{older} -in:trash -in:drafts -in:chats", limit
             )
+            self.marks |= {str(e["id"]): fingerprint(e) for e in entries}
             counts["windows"] += 1
             counts["listed"] += len(entries)
             counts["short"] += int(not complete)
             counts["capped"] += int(len(entries) >= limit)  # it hit the cap: threads past it were not read
-            due = [str(e["id"]) for e in entries if not (ids := listed_ids(e)) or not ids <= held]
+            due = [t for e in entries if self._due(t := str(e["id"]), listed_ids(e), held)]
             for message in await self._read_threads(due):  # a failed read fails it: it runs again
-                if message.id not in held and message.sent_at.astimezone(self._zone).date() >= oldest:
+                if message.id not in held and message.sent_at.astimezone(self.zone).date() >= oldest:
                     added.append(message)
                     held.add(message.id)
         counts["added"] = len(added)
         _log.info("gmail_reach_back", **counts)
         return added, counts
+
+    def _due(self, thread_id: str, ids: frozenset[str], held: set[str]) -> bool:
+        """Whether `reach_back` reads a listed thread: one with a message pisa lacks. An entry naming no
+        message is taken as `seen` says."""
+        if ids:
+            return not ids <= held
+        return self.seen.get(thread_id) != self.marks[thread_id]
+
+    async def answered_thread(self, thread_id: str, body: dict[str, Any]) -> list[MailMessage]:
+        """A `get_thread` FULL_CONTENT reply the person's answer let through, cut like any read."""
+        return await self._cut(thread_id, [_without_bytes(m) for m in _messages(body) if m.get("id")])
 
     async def thread(self, thread_id: str, *, skip: frozenset[str], limit: int) -> ThreadFetch:
         messages = await self._read_thread(thread_id)
@@ -544,15 +588,28 @@ class McpGmailSource:
     async def _read_threads(self, thread_ids: list[str]) -> list[MailMessage]:
         gate = asyncio.Semaphore(_CONCURRENCY)
         pace = asyncio.Lock()
+        failed = False
 
         async def one(thread_id: str) -> list[MailMessage]:
+            nonlocal failed
             async with gate:
                 async with pace:
                     await asyncio.sleep(self._pace_s)
-                return await self._read_thread(thread_id)
+                if failed:  # the pass stops here: nothing more is asked
+                    return []
+                try:
+                    self.read[thread_id] = await self._read_thread(thread_id)
+                except ConnectorError:
+                    failed = True
+                    raise
+                return self.read[thread_id]
 
-        found = await asyncio.gather(*(one(t) for t in thread_ids))
-        return [m for thread in found for m in thread]
+        # the reads under way end first: what they got is kept (`read_before_stop`)
+        found = await asyncio.gather(*(one(t) for t in thread_ids), return_exceptions=True)
+        for result in found:
+            if isinstance(result, BaseException):
+                raise result
+        return [m for thread in found if isinstance(thread, list) for m in thread]
 
     async def _thread_messages(self, thread_id: str) -> list[dict[str, Any]]:
         """The thread's messages in the `FULL_CONTENT` format: the bodies as text and the attachments'
@@ -563,14 +620,16 @@ class McpGmailSource:
 
     async def _read_thread(self, thread_id: str) -> list[MailMessage]:
         """The thread's messages (drafts and chats left out), oldest first, each cut like any mail."""
+        return await self._cut(thread_id, await self._thread_messages(thread_id))
+
+    async def _cut(self, thread_id: str, raw: list[dict[str, Any]]) -> list[MailMessage]:
         await date_tables()  # before any message is cut: a header's date may be read in any language
-        raw = await self._thread_messages(thread_id)
         real = [m for m in raw if not _NOT_MAIL & set(m.get("labelIds") or [])]
         messages: list[MailMessage] = []
         previous: str | None = None
         for index, message in enumerate(real):
             message.setdefault("threadId", thread_id)
-            shaped = gmail_shape(message, index=index, previous=previous, zone=self._zone)
+            shaped = gmail_shape(message, index=index, previous=previous, zone=self.zone)
             try:
                 messages.append(
                     await asyncio.to_thread(parse_message, shaped, None, lang=self._lang, threading=False)

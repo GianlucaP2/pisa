@@ -31,8 +31,15 @@ from pisa.connectors.google.drafts_mcp import McpDrafts
 from pisa.connectors.google.errors import AttachmentWithheld, ConnectorError, log_code
 from pisa.connectors.google.gmail import GmailSource
 from pisa.connectors.google.gmail_mcp import RAW_MAX_BYTES, McpGmailSource
-from pisa.connectors.google.mcp import CALENDAR_ENDPOINT, GMAIL_ENDPOINT, RECONNECT, McpClient
+from pisa.connectors.google.mcp import (
+    CALENDAR_ENDPOINT,
+    GMAIL_ENDPOINT,
+    RECONNECT,
+    GooglePrompt,
+    McpClient,
+)
 from pisa.connectors.google.mcp_budget import McpBudget, Product
+from pisa.db.settings import delete_setting
 from pisa.domain.connectors import FAILURES_BEFORE_ERROR
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
@@ -154,7 +161,9 @@ class GoogleService:
         )
         self._mcp: dict[str, McpClient] = {}  # one per server, so the session and `tools/list` are kept
         # Google's approval prompts for the background reads, and the saved approvals (over MCP)
-        self.prompts = GooglePrompts(pool, self._mcp_client, owner=owner, clock=clock)
+        self.prompts = GooglePrompts(
+            pool, self._mcp_client, owner=owner, clock=clock, delivered=self._keep_answered_thread
+        )
         # App Store review mode: Google is never called (no mail read or sent, no calendar written), whatever
         # the database holds
         self.disabled = disabled
@@ -663,6 +672,11 @@ class GoogleService:
     def api(self, service: str) -> GoogleApi:
         return GoogleApi(self._http, self.access_token, service=service)
 
+    async def _keep_answered_thread(self, prompt: GooglePrompt, body: dict[str, Any]) -> None:
+        from pisa.services.google_sync import keep_answered_thread  # it imports this module
+
+        await keep_answered_thread(self._pool, self, prompt, body)
+
     def _mcp_client(self, service: Literal["Gmail", "Google Calendar"]) -> McpClient:
         if service not in self._mcp:
             gmail = service == "Gmail"
@@ -763,7 +777,11 @@ async def _delete_caches(conn: AsyncConnection) -> None:
     # stay)
     await purge_derived(conn, "mail")
     await purge_derived(conn, "calendar")
+    from pisa.services.google_sync import ASKED_KEY, LISTING_KEY, THREADS_DUE_KEY  # it imports this module
+
     await conn.execute("DELETE FROM email_messages")
+    # the listing marks and the pass's notes speak of those messages: they go with them
+    await delete_setting(conn, LISTING_KEY, ASKED_KEY, THREADS_DUE_KEY)
     await conn.execute("DELETE FROM calendars")  # events cascade
     await forget_google(conn)  # what Pisa learnt about people from them
     # Pisa's record of the events it wrote over MCP, and Google's saved approvals and waiting prompts

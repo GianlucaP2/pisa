@@ -43,7 +43,7 @@ from pisa.logging import get_logger
 from pisa.perception.store import erase as perception_erase
 from pisa.perception.store.blobs import BlobStore
 from pisa.perception.store.grade import Corroboration
-from pisa.services import retention
+from pisa.services import mail_hold, retention
 
 # app_meta: the off-site copy's last upload (written by the backup recipe, docs-site/self-hosting.md)
 OFFSITE_KEY = "offsite_backup_at"
@@ -59,6 +59,14 @@ _MAIL_INTENTIONS: LiteralString = (
     "FROM intentions i WHERE i.source IN ('sent_mail', 'received_mail') AND (i.kind = 'waiting_for' OR "
     "i.state = 'proposed') AND NOT EXISTS (SELECT 1 FROM email_messages m WHERE m.id = i.source_ref "
     "AND NOT coalesce(({mail}), false))"
+)
+# what a mail batch arriving while the erase runs leaves (E1's residual): the mail's own rows, dated by the
+# mail, swept again in the erase's last transaction ...
+_ARRIVING = ("email_messages", "email_threads", "email_correspondents")
+# ... and the items of mail older than the date but stored after the moment they asked (the part takes items
+# by when they were stored): Pisa's copy of a mail goes with the mail. `%s` twice: the mail's cutoff
+_MAIL_ITEMS: LiteralString = (
+    "SELECT m.* FROM source_item m WHERE m.source = 'mail' AND m.occurred_at < %s AND m.recorded_at >= %s"
 )
 _log = get_logger("pisa.erase")
 
@@ -351,6 +359,13 @@ async def count(
             await conn.execute(sql.SQL("SELECT count(*) {}").format(mine), (rules.at(mail, before, tz, now),))
         ).fetchone()
         children["intentions"] = int(row[0]) if row else 0
+        cut = rules.at(mail, before, tz, now)
+        late = sql.SQL(_MAIL_ITEMS)
+        row = await (
+            await conn.execute(sql.SQL("SELECT count(*) FROM ({}) x").format(late), (cut, cut))
+        ).fetchone()
+        tables["source_item"] += int(row[0]) if row else 0
+        children = _add(children, await _children(conn, "source_item", late, (cut, cut)))
     for provenance in rules.PROVENANCE.get(family, ()):  # type: ignore[call-overload]
         counted = await _perception_count(conn, provenance, before, tz, now, perception)
         if counted.get("observation"):
@@ -407,6 +422,65 @@ def _add(into: dict[str, int], more: dict[str, int]) -> dict[str, int]:
     return out
 
 
+def _mail_cut(before: date, tz: str, now: datetime) -> datetime:
+    """The instant the mail family's own rows go before (`m.sent_at < %s`)."""
+    cut = rules.at(_mail_part(), before, tz, now)
+    assert isinstance(cut, datetime)  # the mail's own rows count in instants
+    return cut
+
+
+async def _note_floor_day(
+    conn: AsyncConnection,
+    before: date,
+    tz: str,
+    now: datetime,
+    chosen: sql.Composable,
+    params: tuple[Any, ...],
+) -> None:
+    """Of the `email_messages` rows `chosen` selects, about to go, the ids sent on the day the erase's cutoff
+    falls inside: a date with no time can't be compared with it (`mail_hold.Floor`)."""
+    day = mail_hold.day_inside(_mail_cut(before, tz, now), tz)
+    if day is None:
+        return
+    query = sql.SQL("SELECT x.id FROM ({}) x WHERE x.sent_at >= %s").format(chosen)
+    rows = await (await conn.execute(query, (*params, rules.cutoff(day, tz)))).fetchall()
+    await mail_hold.note_day(conn, day, [str(r[0]) for r in rows])
+
+
+async def _arrived(
+    conn: AsyncConnection,
+    before: date,
+    tz: str,
+    now: datetime,
+    tables: dict[str, int],
+    children: dict[str, int],
+) -> tuple[dict[str, int], dict[str, int]]:
+    """The mail family's re-check, in the erase's last transaction: a mail batch the sync stored while the
+    erase ran (between perception's step and the mail rows, or after their sweep) goes too. A re-check, not a
+    lock shared with the sync: the items of a batch stored before the job got its turn are dated after the
+    moment they asked, so no lock would take them. The intake reads none of it meanwhile
+    (`services.intake`)."""
+    for part in _family("mail"):
+        if part.table not in _ARRIVING:
+            continue
+        params = (rules.at(part, before, tz, now),)
+        children = _add(children, await _children(conn, part.table, _selected(part), params))
+        if part.table == "email_messages":
+            await _note_floor_day(conn, before, tz, now, _selected(part), params)
+        cur = await conn.execute(
+            sql.SQL("DELETE FROM {} m WHERE {}").format(sql.Identifier(part.table), sql.SQL(_older(part))),
+            params,
+        )
+        tables = _add(tables, {part.table: max(cur.rowcount, 0)})
+    cut = rules.at(_mail_part(), before, tz, now)
+    late = sql.SQL(_MAIL_ITEMS)
+    children = _add(children, await _children(conn, "source_item", late, (cut, cut)))
+    cur = await conn.execute(
+        sql.SQL("DELETE FROM source_item WHERE id IN (SELECT x.id FROM ({}) x)").format(late), (cut, cut)
+    )
+    return _add(tables, {"source_item": max(cur.rowcount, 0)}), children
+
+
 async def delete(
     conn: AsyncConnection,
     family: str,
@@ -419,11 +493,12 @@ async def delete(
     children: dict[str, int] | None = None,
     erase_id: uuid.UUID | None = None,
     perception: Perception | None = None,
+    finish: Progress | None = None,
 ) -> tuple[dict[str, int], dict[str, int]]:
     """Delete the family's rows older than `before`, in keyset batches (`retention_rules.BATCH`), until what
     still qualifies counts 0. `tables`/`children`: what a resumed job already took; each
     batch adds to them and `progress` writes them in the batch's own transaction. Per table, how many went
-    in all; and the rows that went with them."""
+    in all; and the rows that went with them. `finish` marks the job done, in the last transaction."""
     now = now or datetime.now(UTC)
     tables, children = dict(tables or {}), dict(children or {})
     # derived copies first: if perception's step fails for good, the mail is kept and the job fails, never the
@@ -455,6 +530,8 @@ async def delete(
                         sql.Identifier(part.table)
                     )
                     taken = await _children(conn, part.table, chosen, (tids,))
+                    if part.table == "email_messages":
+                        await _note_floor_day(conn, before, tz, now, chosen, (tids,))
                     if part.table == "mailed_invites":  # their events stay foreign once the UIDs go
                         await conn.execute(
                             "UPDATE calendar_events SET mailed = true WHERE ical_uid IN "
@@ -479,7 +556,12 @@ async def delete(
         else:
             raise EraseIncomplete(part.table)
     async with conn.transaction():
-        if family == "mail":  # the note: an email-sourced gift idea lives as long as its email row
+        if family == "mail":
+            # no batch is stored between this re-check and the job being done: the sync's writes wait for
+            # this transaction, and one already being written is waited for here, then taken
+            await conn.execute("LOCK TABLE email_messages IN SHARE ROW EXCLUSIVE MODE")
+            tables, children = await _arrived(conn, before, tz, now, tables, children)
+            # the note: an email-sourced gift idea lives as long as its email row
             cur = await conn.execute(
                 sql.SQL("DELETE {}").format(sql.SQL(_MAIL_NOTES.replace("{mail}", "false")))
             )
@@ -491,6 +573,10 @@ async def delete(
             children = _add(children, {"intentions": max(cur.rowcount, 0)})
             if progress is not None:
                 await progress(tables, children)
+            # the sync never copies back what went (`mail_hold.floor`): the same instant as `m.sent_at < %s`
+            await mail_hold.raise_floor(conn, _mail_cut(before, tz, now), tz)
+        if finish is not None:
+            await finish(tables, children)
     return tables, children
 
 
@@ -612,6 +698,14 @@ async def _work(
             *await count(conn, job["family"], job["before"], job["tz"], now, perception=perception)
         )
     await conn.execute("UPDATE erase_jobs SET state = 'running', count = %s WHERE id = %s", (total, erase_id))
+
+    async def finish(tables: dict[str, int], children: dict[str, int]) -> None:
+        await conn.execute(
+            "UPDATE erase_jobs SET state = 'done', tables = %s, children = %s, finished_at = %s "
+            "WHERE id = %s",
+            (Jsonb(tables), Jsonb(children), clock(), erase_id),
+        )
+
     tables, children = await delete(
         conn,
         job["family"],
@@ -623,10 +717,7 @@ async def _work(
         children=job["children"],
         erase_id=erase_id,
         perception=perception,
-    )
-    await conn.execute(
-        "UPDATE erase_jobs SET state = 'done', tables = %s, children = %s, finished_at = %s WHERE id = %s",
-        (Jsonb(tables), Jsonb(children), clock(), erase_id),
+        finish=finish,
     )
     _log.info(
         "erased",

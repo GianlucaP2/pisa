@@ -164,7 +164,11 @@ def test_without_apns_pisa_is_ready_with_push_off(test_database_url: str, db) ->
 # 200). The export schemas' descriptions name the signed route. A night change's `label`
 # (ConsolidationChange, optional); a place's `photo_count` (Place, optional); SpaceBlock's description
 # says what a `progress` block's `bind` means; `not_found` is a socket code too (ProtocolErrorCode).
-PUBLISHED_CONTRACT_SHA256 = "697d28e71b15560f8b110aea74345dd583adc20584c6fdfccabccb1ff5ac5e9e"
+# 0.1.23 (contract 2.16, additive): the discovery's 2.16 line (DiscoveryContract, ServerDiscovery's example);
+# GET /v1/drawings/{drawing_id} (DrawingView, DrawingMeta); the PDF manifest's `name_stops` (PdfNameStops,
+# PdfUnnamedStop) and its route's description; GooglePromptItem's description names pisa's line over a
+# Gmail read.
+PUBLISHED_CONTRACT_SHA256 = "02254bf33834dd735cdb9789a9269572ecc614d97fe41c624688fa214b05ff85"
 
 
 def _contract(doc: dict[str, object]) -> str:

@@ -135,12 +135,13 @@ class PersonAnswer:
 
 
 class ApprovalRequired(ConnectorError):
-    """Google holds the call until the person answers its approval prompt. `prompt` None: a prompt pisa can't
-    show and hold (another shape): never answered, the caller falls back."""
+    """Google holds the call to `tool` until the person answers its approval prompt. `prompt` None: a prompt
+    pisa can't show and hold (another shape): never answered, the caller falls back."""
 
-    def __init__(self, prompt: GooglePrompt | None, service: str) -> None:
+    def __init__(self, prompt: GooglePrompt | None, service: str, tool: str = "") -> None:
         super().__init__(APPROVAL_NEEDED, 428)
         self.prompt = prompt
+        self.tool = tool
         self.service = service
 
 
@@ -270,11 +271,14 @@ class McpClient:
         try:
             result = await self._rpc("tools/call", params, limit=limit)
         except ConnectorError as err:
-            if not isinstance(err, ApprovalRequired):
+            if isinstance(err, ApprovalRequired):
+                err.tool = tool  # asked outside a result (in the stream, a URL): the call's own tool
+            else:
                 external_failure(self._log_name, f"tools/call {tool}", err.status, err.message)
             raise
         if _asks(result) or _asks(result.get("structuredContent")):
-            raise ApprovalRequired(_prompt(tool, dict(params.get("arguments") or {}), result), self._service)
+            asked = _prompt(tool, dict(params.get("arguments") or {}), result)
+            raise ApprovalRequired(asked, self._service, tool)
         return self._content(tool, result)
 
     @property

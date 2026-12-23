@@ -30,7 +30,7 @@ from pisa.domain.settings import is_quiet
 from pisa.domain.zone import clock_text
 from pisa.infra import locks
 from pisa.logging import get_logger
-from pisa.services import email_rules, notifications
+from pisa.services import email_rules, mail_hold, notifications
 from pisa.services import home as home_store
 from pisa.services.mail_category import category_of, kinds_sql
 from pisa.services.tasks import insert_task
@@ -215,13 +215,16 @@ class TripsService:
         trips: list[rules.Shape] = []
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute("SELECT pg_advisory_xact_lock(%s)", (locks.TRIPS,))  # one reader
+            # the mail is share-locked (this transaction writes what it reads of them); `id`: equal sent_at
+            # read the same way every time
             rows = await (
                 await conn.execute(
                     "SELECT id, subject, coalesce(body, snippet), labels, from_address, "  # noqa: S608
                     + kinds_sql("email_messages")
                     + ", intake_notice FROM email_messages WHERE trip_read_at IS NULL "
-                    "AND intake_status = 'done' AND sent_at > %s "
-                    "ORDER BY sent_at, id LIMIT %s",  # id: equal sent_at read the same way every time
+                    "AND intake_status = 'done' AND sent_at > %s AND NOT "
+                    + mail_hold.taken("email_messages")
+                    + " ORDER BY sent_at, id LIMIT %s FOR SHARE OF email_messages",
                     (now - timedelta(days=READ_DAYS), READ_BATCH),
                 )
             ).fetchall()

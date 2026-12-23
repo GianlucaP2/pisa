@@ -202,9 +202,21 @@ def _place_provider(i: int, row: dict[str, Any]) -> dict[str, Any]:
     return {"set_at": NOW, **row}
 
 
+def _google_prompt(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    recheck = {"recheck": True}
+    return {"id": uuid.UUID(int=0x5000 + i), "prompt": Jsonb(recheck), "created_at": NOW, **row}
+
+
+def _saved_approval(i: int, row: dict[str, Any]) -> dict[str, Any]:
+    # the one-row-per-product shape: a saved read's tool, or a pause naming none
+    return {"tool": "search_threads" if row["product"] == "gmail" else None, "paused_at": NOW, **row}
+
+
 SEEDS: dict[str, Callable[[int, dict[str, Any]], dict[str, Any]]] = {
     "app_settings": _app_settings,
     "approvals": _approval,
+    "google_prompts": _google_prompt,
+    "google_saved_approvals": _saved_approval,
     "phone_keys": _phone_key,
     "phone_challenges": _challenge,
     "google_ai_tier_log": _tier_log,
@@ -929,7 +941,13 @@ def test_0052_to_0054_upgrade_a_seeded_database_to_spaces_the_batched_card_and_r
         kinds = conn.execute("SELECT kind, count(*) FROM approvals GROUP BY kind ORDER BY kind").fetchall()
         with pytest.raises(psycopg.errors.CheckViolation):
             conn.execute("INSERT INTO approvals " + _BATCH, _batch_row())
-    assert migrate(own_url) == ["0052_spaces.sql", "0053_calendar_create_batch.sql", "0054_recipes.sql"]
+    assert migrate(own_url) == [
+        "0052_spaces.sql",
+        "0053_calendar_create_batch.sql",
+        "0054_recipes.sql",
+        "0055_saved_approvals_per_tool.sql",
+        "0056_mail_erase_floor.sql",
+    ]
     with psycopg.connect(own_url, autocommit=True) as conn:
         _check_upgraded(conn, counts)
         assert (

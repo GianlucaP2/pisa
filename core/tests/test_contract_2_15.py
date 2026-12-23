@@ -27,10 +27,10 @@ FAMILIES = ("perception", "spaces", "recipes")
 
 
 # -- the version ---------------------------------------------------------------------------------------------
-def test_the_server_speaks_2_15_last() -> None:
-    assert versions.CONTRACT == "2.15" and versions.CONTRACTS[-2:] == ("2.14", "2.15")
+def test_the_server_speaks_2_15() -> None:
+    assert versions.CONTRACTS.index("2.15") == versions.CONTRACTS.index("2.14") + 1
     assert versions.negotiated_at_least("2.15", "2.15") and not versions.negotiated_at_least("2.14", "2.15")
-    assert SCHEMA["x-pisa-contract"] == "2.15"
+    assert SCHEMA["x-pisa-contract"] in ("2.15", "2.16")  # 2.16 changes nothing in this schema
 
 
 def test_the_hello_negotiates_2_15_and_a_2_14_app_is_served_2_14() -> None:
@@ -42,7 +42,8 @@ def test_the_hello_negotiates_2_15_and_a_2_14_app_is_served_2_14() -> None:
 
 
 def test_discovery_lists_and_describes_2_15(client: Any) -> None:
-    assert client.get("/v1/server").json()["contract"]["versions"][-2:] == ["2.14", "2.15"]
+    listed = client.get("/v1/server").json()["contract"]["versions"]
+    assert listed[listed.index("2.15") - 1 :][:2] == ["2.14", "2.15"]
     said = OPENAPI["components"]["schemas"]["DiscoveryContract"]["properties"]["versions"]["description"]
     assert "2.15: downloading all your data is a signed act" in said
 

@@ -40,7 +40,7 @@ from pisa.domain.tasks import Task, local_day_bounds, task_place_id
 from pisa.infra import locks
 from pisa.logging import get_logger
 from pisa.ports.places import ProviderPlace
-from pisa.services import foreign, storyline_views
+from pisa.services import foreign, mail_hold, storyline_views
 from pisa.services.notifications import NOTIFY_MAX_CHARS, enqueue
 from pisa.services.people import PeopleService
 from pisa.services.places import PlacesService
@@ -261,8 +261,12 @@ class BriefingService:
                 now = self._clock()
                 if not await self._due(conn, trigger, settings, now):
                     return None
-            result = await self._compose(settings, now, trigger)
+            used: list[str] = []
+            result = await self._compose(settings, now, trigger, used=used)
             async with self._pool.connection() as conn, conn.transaction():
+                if await mail_hold.any_held(conn, used):  # signed while composing: the next check composes
+                    _log.info("briefing_mail_erased", trigger=trigger)
+                    return None
                 if trigger != "time":
                     # The user showed up: a time briefing held by quiet mode is superseded.
                     await conn.execute(
@@ -404,9 +408,14 @@ class BriefingService:
     async def _fresh(self, trigger: Trigger, settings: dict[str, Any]) -> Briefing:
         now = self._clock()
         read: dict[str, ProviderPlace] = {}
-        result = await self._compose(settings, now, trigger, read)
-        async with self._pool.connection() as conn:
-            stored = await self._store(conn, trigger, result, settings, now)
+        while True:
+            used: list[str] = []
+            result = await self._compose(settings, now, trigger, read, used)
+            async with self._pool.connection() as conn, conn.transaction():
+                if await mail_hold.any_held(conn, used):  # signed while composing: again, without that mail
+                    continue
+                stored = await self._store(conn, trigger, result, settings, now)
+            break
         await self._said(result)
         _log.info("briefing_composed", briefing_id=str(stored.id), trigger=trigger)
         return dataclasses.replace(stored, read=read)
@@ -459,14 +468,16 @@ class BriefingService:
         now: datetime,
         trigger: Trigger,
         read: dict[str, ProviderPlace] | None = None,
+        used: list[str] | None = None,
     ) -> str:
         """Never silence: an empty day is a fixed sentence (no model call); a model failure, the template.
         Pisa's two-country lines go after the composed text as written, outside the word
         budget and never through the model (a count keeps its "non una consulenza"). `read`: filled with the
-        places it read (see `gather`)."""
+        places it read (see `gather`). `used`: filled with the
+        ids of the mail it was composed from."""
         if trigger in AUTOMATIC and self.rituals is not None and (await self.rituals())["one_thing"]["on"]:
             return await self.one_thing(settings, now)
-        data = await self.gather(settings, now, read)
+        data = await self.gather(settings, now, read, used)
         lines, data.two_countries = data.two_countries, []
         moved, data.moved = data.moved, []
         text = await self._body(data, trigger)
@@ -537,7 +548,11 @@ class BriefingService:
         return said or brain.EMPTY_DAY[data.lang]  # an empty day: the briefing's own sentence
 
     async def gather(
-        self, settings: dict[str, Any], now: datetime, read: dict[str, ProviderPlace] | None = None
+        self,
+        settings: dict[str, Any],
+        now: datetime,
+        read: dict[str, ProviderPlace] | None = None,
+        used: list[str] | None = None,
     ) -> brain.BriefingData:
         """Only the chosen sections. `read`: filled with the places read for a closing time, by place id."""
         sections = settings["briefing"]["sections"]
@@ -602,7 +617,7 @@ class BriefingService:
             except PisaError as err:
                 _log.info("briefing_plan_skipped", cause=err.code)
         if "email" in sections:
-            data.mail = await self._important_mail(now)
+            data.mail = await self._important_mail(now, used)
         if "weather" in sections and self._weather is not None:
             try:  # Open-Meteo answers in well under a second; the briefing never waits longer than this
                 async with asyncio.timeout(PLACE_NOTES_S):
@@ -728,7 +743,7 @@ class BriefingService:
         others.sort(key=lambda t: (t.priority, t.due_at or far, t.created_at))  # the most important first
         data.other_tasks = [_item(t) for t in others[:OTHER_TASKS]]
 
-    async def _important_mail(self, now: datetime) -> list[brain.Mail]:
+    async def _important_mail(self, now: datetime, used: list[str] | None) -> list[brain.Mail]:
         """Mail whose events matter to the owner since the previous briefing (a request to him, an
         appointment, a delivery, a cancellation, a refund decision), read from `item_event`: sender and
         subject only."""
@@ -737,15 +752,19 @@ class BriefingService:
             since = row[0] if row and row[0] else now - EMAIL_LOOKBACK
             rows = await (
                 await conn.execute(
-                    "SELECT coalesce(from_name, from_address, ''), subject FROM email_messages m "
+                    "SELECT coalesce(from_name, from_address, ''), "  # noqa: S608
+                    "subject, id FROM email_messages m "
                     "WHERE NOT owner_authored AND NOT (labels && %s) AND EXISTS (SELECT 1 FROM item_event e "
                     "JOIN source_item i ON i.id = e.item_id WHERE i.source = 'mail' AND i.source_ref = m.id "
-                    "AND e.kind = ANY(%s) AND e.created_at > %s) "
-                    "ORDER BY sent_at DESC LIMIT %s",
+                    "AND e.kind = ANY(%s) AND e.created_at > %s) AND NOT "
+                    + mail_hold.taken("m")
+                    + " ORDER BY sent_at DESC LIMIT %s",
                     (list(NEVER_TO_MODEL_LABELS), sorted(IMPORTANT_EVENTS), since, MAX_MAIL),
                 )
             ).fetchall()
-        return [brain.Mail(sender, subject) for sender, subject in rows]
+        if used is not None:
+            used.extend(mid for _, _, mid in rows)
+        return [brain.Mail(sender, subject) for sender, subject, _ in rows]
 
 
 def first_task(plan: dict[str, Any], now: datetime) -> brain.FirstTask | None:

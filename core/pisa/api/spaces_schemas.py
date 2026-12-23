@@ -115,12 +115,31 @@ class PdfBlock(BaseModel):
     type: Literal["schedule", "checklist", "timeline", "text", "section", "list", "table", "fact", "places"]
 
 
+class PdfUnnamedStop(BaseModel):
+    block_id: str = Field(description="the schedule block")
+    item_id: str
+    place_id: str = Field(description="pisa's id of the stop's Google place")
+    start: str
+
+
+class PdfNameStops(BaseModel):
+    """Contract 2.16: the offer to name the stops that have no label of his. He types each label; the app
+    writes them with `POST /v1/spaces/{id}/ops` (an `update` of the block's `items`, `label` and
+    `label_by_owner`). A label that is Google's name of the place is not his and does not go in the PDF."""
+
+    title: str
+    stops: list[PdfUnnamedStop] = Field(min_length=1)
+
+
 class SpacePdfManifest(BaseModel):
     space_id: str
     title: str
     revision: int
     ai_label: str
     blocks: list[PdfBlock]
+    name_stops: PdfNameStops | None = Field(
+        default=None, description="contract 2.16; absent when every stop is named, or to an older client"
+    )
 
 
 class SpaceExportedOp(SpaceHistoryEntry):

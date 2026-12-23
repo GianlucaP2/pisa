@@ -77,6 +77,20 @@ def drop_roles(lock: psycopg.Connection, roles: list[str]) -> None:
 
 
 def _drop_role(lock: psycopg.Connection, role: str) -> None:
+    # Another worker's migrations can grant to the role between the scan and the drop (CI and the 0.1.23
+    # suite: "34 objects in database pisa_test_gw3_overdue"): scan again, a few times, before giving up.
+    for attempt in range(5):
+        _drop_owned_everywhere(lock, role)
+        try:
+            lock.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
+        except psycopg.errors.DependentObjectsStillExist:
+            if attempt == 4:
+                raise
+            continue
+        return
+
+
+def _drop_owned_everywhere(lock: psycopg.Connection, role: str) -> None:
     ident = sql.Identifier(role)
     databases = [
         r[0]
@@ -88,9 +102,15 @@ def _drop_role(lock: psycopg.Connection, role: str) -> None:
     ]
     for database in databases:
         there_url = make_conninfo(lock.info.dsn, dbname=database, password=lock.info.password)
-        with psycopg.connect(there_url, autocommit=True) as there:
+        try:
+            there = psycopg.connect(there_url, autocommit=True)
+        except psycopg.OperationalError:
+            # another worker dropped its own test database meanwhile (CI on 0.1.22): nothing is left there
+            if lock.execute("SELECT 1 FROM pg_database WHERE datname = %s", (database,)).fetchone():
+                raise
+            continue
+        with there:
             there.execute(sql.SQL("DROP OWNED BY {}").format(ident))
-    lock.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(ident))
 
 
 @pytest.fixture
@@ -362,3 +382,38 @@ def test_roles_a_run_before_left_behind_get_this_fixtures_password_and_login_and
                     ],
                 )
                 lock.execute("SELECT pg_advisory_unlock(hashtext('pisa_test_roles'))")
+
+
+def test_a_role_drops_even_when_a_database_it_held_something_in_is_dropped_meanwhile(
+    test_database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CI on 0.1.22: another worker dropped its own test database while this fixture walked every database
+    where its role held something; the walk then failed to connect to it. A database gone meanwhile is
+    skipped."""
+    parsed = urlparse(test_database_url)
+    admin = urlunparse(parsed._replace(path="/postgres"))
+    role = "pisa_test_race_" + uuid.uuid4().hex[:8]
+    gone = parsed.path.lstrip("/") + "_race"
+    with psycopg.connect(admin, autocommit=True) as lock:
+        drop_database(lock, gone)
+        lock.execute(sql.SQL("CREATE ROLE {}").format(sql.Identifier(role)))
+        lock.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(gone)))
+        there = urlunparse(parsed._replace(path=f"/{gone}"))
+        with psycopg.connect(there, autocommit=True) as conn:
+            conn.execute(sql.SQL("CREATE TABLE held (id int)"))
+            conn.execute(sql.SQL("ALTER TABLE held OWNER TO {}").format(sql.Identifier(role)))
+        connect = psycopg.connect
+
+        def racing(conninfo: str, **kwargs: object) -> psycopg.Connection:
+            if conninfo_to_dict(conninfo).get("dbname") == gone:
+                drop_database(lock, gone)  # the other worker finishes first
+            return connect(conninfo, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(psycopg, "connect", racing)
+        try:
+            drop_roles(lock, [role])
+        finally:
+            monkeypatch.setattr(psycopg, "connect", connect)
+            drop_database(lock, gone)
+            lock.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
+        assert lock.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is None

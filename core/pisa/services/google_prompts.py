@@ -17,11 +17,17 @@ itself**. So:
   never from the watch. A send or a write is never saved: each one is the person's fresh answer.
 - **Purged**: an answered prompt (Google's words, the call's arguments: a mail query) is deleted a day
   after its answer.
+- **Per tool**: Google saves an approval per tool, so each row (product, tool) has its own dates, re-check
+  and pause: one tool's ask or end never touches another's. A card names the read that waits
+  (`TOOL_WAITS`).
+- **Progress kept**: the thread an answered `get_thread` question read is stored (`delivered`), so the next
+  pass goes on after it and a run of "once" answers moves forward.
 - **Re-checked**: 7 days before a saved approval's day 90, pisa's own re-check waits in the same list
   (`RECHECK`: choices "saved" and "no", `RECHECK_TITLE`, `RECHECK_MESSAGE`; Gmail only, since only its
-  reads can be saved). "saved" (signed, as above) renews it for 90 days; "no" stops the product's
+  reads can be saved). "saved" (signed, as above) renews that tool's for 90 days; "no" stops the product's
   background reads until Google is connected again (`STOPPED_KEY`); unanswered on day 90, the reads
-  pause (`reads_stopped`) until it is answered. Nothing of it reaches Google.
+  pause (`reads_stopped`) until it is answered, unless another tool's saved approval is still good.
+  Nothing of it reaches Google.
 """
 
 import uuid
@@ -35,7 +41,7 @@ from psycopg_pool import AsyncConnectionPool
 from pisa.connectors.google.errors import ConnectorError
 from pisa.connectors.google.mcp import ApprovalRequired, GooglePrompt, McpClient, PersonAnswer
 from pisa.db.settings import get_setting, set_setting
-from pisa.domain import wrist
+from pisa.domain import locale, wrist
 from pisa.domain.errors import PisaError
 from pisa.domain.owner import Owner
 from pisa.logging import get_logger
@@ -78,6 +84,17 @@ RECHECK_MESSAGE = {
     "90 giorni, oppure non permetterlo: pisa smette di leggere la tua posta, e puoi anche togliergli "
     "l'accesso nel tuo Account Google.",
 }
+# the line of a card (and the doctor's) that names the Gmail read a question is for
+TOOL_WAITS: dict[str, dict[str, str]] = {
+    "search_threads": {
+        "en": "This request is for: searching your mail.",
+        "it": "Questa richiesta riguarda: la ricerca nella tua posta.",
+    },
+    "get_thread": {
+        "en": "This request is for: reading your conversations.",
+        "it": "Questa richiesta riguarda: la lettura delle tue conversazioni.",
+    },
+}
 # app_settings: {product: when the person said no to the re-check}: that product's background reads stop
 # until Google is connected again (`GoogleService._store` deletes it)
 STOPPED_KEY = "google_reads_stopped"
@@ -88,6 +105,12 @@ def _lang(tag: str) -> str:
     return "en-US" if tag == "en-US" else "it-IT"
 
 
+def named(tool: str, lang: str, message: str) -> str:
+    """The card's message under the line that names the read waiting (none for any other call)."""
+    words = TOOL_WAITS.get(tool)
+    return f"{locale.pick(words, lang)}\n\n{message}" if words else message
+
+
 class GooglePrompts:
     def __init__(
         self,
@@ -96,34 +119,36 @@ class GooglePrompts:
         *,
         owner: Owner,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        delivered: Callable[[GooglePrompt, dict[str, Any]], Awaitable[None]] | None = None,
     ) -> None:
         self._pool = pool
         self._clients = clients
         self._owner = owner
         self._clock = clock
         self.resume: Callable[[], None] | None = None  # a sync started after an answer (the runtime's)
+        self._delivered = delivered  # keeps what a question's allowed `get_thread` read
 
     # --- a background read met Google's prompt ------------------------------------------------------------
 
     async def held(self, product: Product, exc: ApprovalRequired) -> str:
-        """The sync stops at Google's prompt: paused (the connector's state says why), the prompt kept for
-        the user (the newest replaces one still waiting), one notice the first time. Never answered here.
-        Returns the state's message."""
+        """The sync stops at Google's prompt: the asked tool paused (the connector's state says why), the
+        prompt kept for the user (the newest replaces one still waiting), one notice the first time.
+        Never answered here. Returns the state's message."""
         now = self._clock()
         name = NAMES[product]
         message = (PAUSED if exc.prompt is not None else PAUSED_UNSHOWN).format(name=name)
         async with self._pool.connection() as conn, conn.transaction():
-            row = await (
+            rows = await (
                 await conn.execute(
                     "SELECT paused_at FROM google_saved_approvals WHERE product = %s FOR UPDATE", (product,)
                 )
-            ).fetchone()
-            first = row is None or row[0] is None
+            ).fetchall()
+            first = all(paused is None for (paused,) in rows)
             await conn.execute(
-                "INSERT INTO google_saved_approvals (product, paused_at) VALUES (%s, %s) "
-                "ON CONFLICT (product) DO UPDATE SET paused_at = coalesce(google_saved_approvals.paused_at, "
-                "EXCLUDED.paused_at)",
-                (product, now),
+                "INSERT INTO google_saved_approvals (product, tool, paused_at) VALUES (%s, %s, %s) "
+                "ON CONFLICT (product, tool) DO UPDATE SET paused_at = "
+                "coalesce(google_saved_approvals.paused_at, EXCLUDED.paused_at)",
+                (product, exc.tool, now),
             )
             await conn.execute(  # Google's newest prompt replaces its older ones (never pisa's re-check)
                 "UPDATE google_prompts SET answered_at = %s, answer = 'expired' WHERE product = %s "
@@ -161,8 +186,9 @@ class GooglePrompts:
     # --- the user's answer, in the app --------------------------------------------------------------------
 
     async def pending(self) -> list[dict[str, Any]]:
-        """Google's prompts waiting for the user: Google's own title, message and the choices its form
-        offers; and pisa's own re-check (`RECHECK_TITLE`, `RECHECK_MESSAGE`, "saved" or "no")."""
+        """Google's prompts waiting for the user: Google's own title, message (under the line naming the
+        read, `TOOL_WAITS`) and the choices its form offers; and pisa's own re-check (`RECHECK_TITLE`,
+        `RECHECK_MESSAGE`, "saved" or "no")."""
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
@@ -174,10 +200,11 @@ class GooglePrompts:
         out = []
         for prompt_id, product, data, created_at in rows:
             if RECHECK in data:
-                title, message, choices = RECHECK_TITLE[lang], RECHECK_MESSAGE[lang], ["saved", "no"]
+                title, choices = RECHECK_TITLE[lang], ["saved", "no"]
+                message = named(str(data.get("tool") or ""), lang, RECHECK_MESSAGE[lang])
             else:
                 prompt = GooglePrompt.from_json(data)
-                title, message = prompt.title, prompt.message
+                title, message = prompt.title, named(prompt.tool, lang, prompt.message)
                 # "no" is always theirs to give: Google's DENY_ONCE when its form offers it, else a decline
                 offered = [c for c in ("once", "saved") if prompt.choice(c) is not None]  # type: ignore[arg-type]
                 choices = [*offered, "no"]
@@ -198,19 +225,24 @@ class GooglePrompts:
 
     async def reads_stopped(self, product: Product) -> bool:
         """The product's background reads are stopped: the person said no to pisa's re-check (until Google
-        is connected again), or its saved approval passed day 90 while the re-check waits unanswered."""
+        is connected again), or a saved approval passed day 90 while its re-check waits unanswered and no
+        other tool's is still good."""
         async with self._pool.connection() as conn:
-            stopped = await get_setting(conn, STOPPED_KEY)
-            if isinstance(stopped, dict) and product in stopped:
-                return True
-            row = await (
-                await conn.execute(
-                    "SELECT 1 FROM google_prompts p WHERE p.product = %s AND p.answered_at IS NULL "
-                    "AND p.prompt ? %s AND NOT EXISTS (SELECT 1 FROM google_saved_approvals a WHERE "
-                    "a.product = p.product AND a.expires_at > %s)",
-                    (product, RECHECK, self._clock()),
-                )
-            ).fetchone()
+            return await self.stopped_on(conn, product)
+
+    async def stopped_on(self, conn: Any, product: Product) -> bool:
+        """`reads_stopped`, on the caller's connection (inside its transaction)."""
+        stopped = await get_setting(conn, STOPPED_KEY)
+        if isinstance(stopped, dict) and product in stopped:
+            return True
+        row = await (
+            await conn.execute(
+                "SELECT 1 FROM google_prompts p WHERE p.product = %s AND p.answered_at IS NULL "
+                "AND p.prompt ? %s AND NOT EXISTS (SELECT 1 FROM google_saved_approvals a WHERE "
+                "a.product = p.product AND a.expires_at > %s)",
+                (product, RECHECK, self._clock()),
+            )
+        ).fetchone()
         return row is not None
 
     async def answer(
@@ -249,6 +281,14 @@ class GooglePrompts:
         value = prompt.choice(choice) if prompt is not None else None
         if (prompt is not None and value is None and choice != "no") or (recheck and choice == "once"):
             raise PisaError("validation_failed", "Google didn't offer that choice.", "Choose one it offered")
+        if prompt is not None and choice != "no" and await self.reads_stopped(product):
+            async with self._pool.connection() as conn:  # stopped since it was asked: nothing is read
+                await conn.execute(
+                    "UPDATE google_prompts SET answered_at = %s, answer = 'expired' WHERE id = %s "
+                    "AND answered_at IS NULL",
+                    (now, key),
+                )
+            return {"status": "declined", "message": "Not allowed: syncing stays paused."}
         if choice == "saved":  # a read's, offered exactly (`choice`): the phone signs it, always
             if signed is None:
                 raise PisaError(
@@ -268,9 +308,9 @@ class GooglePrompts:
         if taken is None:  # two taps: one answer
             raise PisaError("approval_decided", "This request from Google was already answered.", "")
         if prompt is None:  # pisa's own re-check: nothing reaches Google
-            return await self._rechecked(product, choice, now)
-        try:  # their answer, as they gave it (the read's result is not kept: the next round reads again)
-            await self._clients(SERVICES[product]).relay(PersonAnswer(prompt, value))
+            return await self._rechecked(product, str(data.get("tool") or ""), choice, now)
+        try:  # their answer, as they gave it
+            read = await self._clients(SERVICES[product]).relay(PersonAnswer(prompt, value))
         except ApprovalRequired as again:  # Google asks once more: that one waits now
             await self.held(product, again)
             return {"status": "asked_again", "message": "Google asked again: answer its new request."}
@@ -285,33 +325,46 @@ class GooglePrompts:
         if choice == "no":
             _log.info("google_prompt_answered", product=product, answer="declined")
             return {"status": "declined", "message": "Not allowed: syncing stays paused."}
-        async with self._pool.connection() as conn:
+        async with self._pool.connection() as conn, conn.transaction():
+            if await self.stopped_on(conn, product):  # a "no" while Google answered: nothing is saved
+                return {"status": "declined", "message": "Not allowed: syncing stays paused."}
             if choice == "saved":
                 await conn.execute(
-                    "INSERT INTO google_saved_approvals (product, granted_at, expires_at, tool) "
-                    "VALUES (%s, %s, %s, %s) ON CONFLICT (product) DO UPDATE SET "
+                    "INSERT INTO google_saved_approvals (product, tool, granted_at, expires_at) "
+                    "VALUES (%s, %s, %s, %s) ON CONFLICT (product, tool) DO UPDATE SET "
                     "granted_at = EXCLUDED.granted_at, expires_at = EXCLUDED.expires_at, reminded_at = NULL, "
-                    "paused_at = NULL, tool = EXCLUDED.tool",
-                    (product, now, now + SAVED_FOR, prompt.tool),
+                    "paused_at = NULL",
+                    (product, prompt.tool, now, now + SAVED_FOR),
+                )
+                await conn.execute(  # saved on Google's own prompt: this tool's re-check is moot
+                    "UPDATE google_prompts SET answered_at = %s, answer = 'expired' WHERE product = %s "
+                    "AND answered_at IS NULL AND prompt ? %s AND prompt ->> 'tool' = %s",
+                    (now, product, RECHECK, prompt.tool),
                 )
             else:
                 await conn.execute(
-                    "UPDATE google_saved_approvals SET paused_at = NULL WHERE product = %s", (product,)
+                    "UPDATE google_saved_approvals SET paused_at = NULL WHERE product = %s AND tool = %s",
+                    (product, prompt.tool),
                 )
         _log.info("google_prompt_answered", product=product, answer=choice)
+        if self._delivered is not None and prompt.tool == "get_thread":
+            try:  # the read they allowed is kept, so the next pass goes on after it
+                await self._delivered(prompt, read)
+            except ConnectorError as exc:  # unreadable: the next pass asks for it again
+                _log.warning("google_answered_read_not_kept", product=product, status=exc.status)
         if self.resume is not None:
             self.resume()
         return {"status": "allowed", "message": "Allowed: syncing goes on."}
 
-    async def _rechecked(self, product: Product, choice: Choice, now: datetime) -> dict[str, Any]:
-        """The person's answer to pisa's re-check: "saved" renews the saved approval for 90 days; "no"
-        stops the product's background reads until Google is connected again."""
+    async def _rechecked(self, product: Product, tool: str, choice: Choice, now: datetime) -> dict[str, Any]:
+        """The person's answer to pisa's re-check: "saved" renews that tool's saved approval for 90 days;
+        "no" stops the product's background reads until Google is connected again."""
         async with self._pool.connection() as conn, conn.transaction():
             if choice == "saved":
                 await conn.execute(
                     "UPDATE google_saved_approvals SET granted_at = %s, expires_at = %s, reminded_at = NULL, "
-                    "paused_at = NULL WHERE product = %s",
-                    (now, now + SAVED_FOR, product),
+                    "paused_at = NULL WHERE product = %s AND tool = %s",
+                    (now, now + SAVED_FOR, product, tool),
                 )
             else:
                 stopped = await get_setting(conn, STOPPED_KEY)
@@ -320,6 +373,11 @@ class GooglePrompts:
                 await conn.execute(
                     "UPDATE google_saved_approvals SET granted_at = NULL, expires_at = NULL, "
                     "paused_at = coalesce(paused_at, %s) WHERE product = %s",
+                    (now, product),
+                )
+                await conn.execute(  # every read stops: no card of this product is left to answer
+                    "UPDATE google_prompts SET answered_at = %s, answer = 'expired' WHERE product = %s "
+                    "AND answered_at IS NULL",
                     (now, product),
                 )
         _log.info("google_recheck_answered", product=product, answer=choice)
@@ -332,10 +390,10 @@ class GooglePrompts:
     # --- every minute: the re-checks and the ends ---------------------------------------------------------
 
     async def tick(self) -> int:
-        """A saved Gmail approval 7 days from its day 90: pisa's own re-check waits in the prompt list (once).
-        One that ended: the sync shows the paused state (reads stop while a re-check waits unanswered:
-        `reads_stopped`). An answered prompt a day old is deleted. Returns how many re-checks and notices
-        went out."""
+        """A saved Gmail approval 7 days from its day 90: pisa's own re-check waits in the prompt list (once
+        per tool). When the last tool still honoured ends, the sync shows the paused state, told once (reads
+        stop while a re-check waits unanswered: `reads_stopped`). An answered prompt a day old is deleted.
+        Returns how many re-checks and notices went out."""
         now = self._clock()
         sent = 0
         async with self._pool.connection() as conn, conn.transaction():
@@ -347,24 +405,47 @@ class GooglePrompts:
             due = await (
                 await conn.execute(
                     "UPDATE google_saved_approvals SET reminded_at = %s WHERE reminded_at IS NULL "
-                    "AND product = 'gmail' AND expires_at > %s AND expires_at <= %s RETURNING product",
+                    "AND product = 'gmail' AND expires_at > %s AND expires_at <= %s RETURNING product, tool",
                     (now, now, now + RECHECK_BEFORE),
                 )
             ).fetchall()
-            for (product,) in due:
+            for product, tool in due:
                 await conn.execute(
                     "INSERT INTO google_prompts (id, product, prompt, created_at) VALUES (%s, %s, %s, %s)",
-                    (uuid.uuid4(), product, Jsonb({RECHECK: True}), now),
+                    (uuid.uuid4(), product, Jsonb({RECHECK: True, "tool": tool}), now),
                 )
                 sent += 1
+            paused = {
+                r[0]
+                for r in await (
+                    await conn.execute(
+                        "SELECT product FROM google_saved_approvals WHERE paused_at IS NOT NULL"
+                    )
+                ).fetchall()
+            }
             ended = await (
                 await conn.execute(
-                    "UPDATE google_saved_approvals SET paused_at = %s, granted_at = NULL, expires_at = NULL "
-                    "WHERE expires_at <= %s AND paused_at IS NULL RETURNING product",
-                    (now, now),
+                    "UPDATE google_saved_approvals SET granted_at = NULL, expires_at = NULL "
+                    "WHERE expires_at <= %s AND paused_at IS NULL RETURNING product, tool",
+                    (now,),
                 )
             ).fetchall()
-            for (product,) in ended:
+            for product in sorted({r[0] for r in ended}):
+                honoured = await (
+                    await conn.execute(
+                        "SELECT 1 FROM google_saved_approvals WHERE product = %s AND expires_at > %s "
+                        "AND paused_at IS NULL LIMIT 1",
+                        (product, now),
+                    )
+                ).fetchone()
+                if honoured is not None:  # another tool is still good: the product goes on
+                    continue
+                await conn.execute(
+                    "UPDATE google_saved_approvals SET paused_at = %s WHERE product = %s AND tool = ANY(%s)",
+                    (now, product, [t for p, t in ended if p == product]),
+                )
+                if product in paused:  # told when it paused
+                    continue
                 name = NAMES[product]
                 await conn.execute(
                     "UPDATE connector_accounts SET status = 'error', message = %s WHERE connector = 'google'",

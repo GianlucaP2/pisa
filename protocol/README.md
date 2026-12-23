@@ -2297,6 +2297,9 @@ objects stay for everyday answers.
 - **Redraw:** "fammelo vedere per X / dal punto di vista di Y / più semplice" in the next turns rewrites the last
   drawing: a `present` of the same object (`drawing:<the same drawing_id>`) at the next `revision`. The conversation keeps its last five drawings
   (code and data) with its messages: the same retention and erase family.
+- **Read again by its id (contract 2.16):** `GET /v1/drawings/{id}` answers the MCP Apps view (as the talk's
+  `mcp-apps` activity) to any paired device; a pruned or erased drawing is kept nowhere else and is
+  `not_found`.
 - **Saved as a view:** "salvalo come <nome>" keeps the drawing's code and a recipe of read-only reads; "mostrami
   <nome>" runs the reads and sends the same code with fresh `data` (a `drawing` object, as above). In
   `GET /v1/views` such a view lists with `blocks: 0`.
@@ -2410,7 +2413,10 @@ chooses its blocks, their order and groups; code checks the contract and the fac
   `add`, `update`, `move`, `remove`, `tick`; actor owner; a stale base is 409 `space_conflict` with `revision`),
   `POST /v1/spaces/{id}/undo`, `GET /v1/spaces/{id}/history`, `DELETE /v1/spaces/{id}`, and
   `GET /v1/spaces/{id}/pdf`, the manifest the app typesets (fixture `space_pdf_manifest.json`): times, his own
-  words and one Google Maps link a place, no Places name or address.
+  words and one Google Maps link a place, no Places name or address. Contract 2.16: to a client that says it
+  (`X-Pisa-Contract`), a space with stops that have no label of his also carries `name_stops` `{title,
+  stops[{block_id, item_id, place_id, start}]}`; the app writes the labels he types with one `update` op a
+  block (`label`, `label_by_owner`). The PDF never waits for it.
 - **The blocks:** today's sheet blocks plus `checklist`, `timeline` (lanes, `depends_on`), `schedule`
   (`label_by_owner`, `hours` open, closed or unknown filled by code on read, `event_id`), `events`
   (`tm_event_id` only, Ticketmaster's content filled on read), `map` (pins, event pins, legs whose minutes,

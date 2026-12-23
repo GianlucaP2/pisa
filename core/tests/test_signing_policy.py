@@ -201,6 +201,8 @@ SOCKET_CLASSES = {
     ("WS", "/v2/live"): frozenset({"send", "money"}),
     ("POST", "/v2/runs"): frozenset({"send", "money"}),
 }
+# plain reads: device-authenticated, no signature (contract 2.16: a drawing read again by its id)
+PLAIN_READS = {("GET", "/v1/drawings/{drawing_id}")}
 # a signing call in a route's body, and the action it signs (a device op names its op in the call)
 SIGNERS = {
     "runtime.autopilot.keys.guard": "device",
@@ -265,6 +267,13 @@ def test_every_route_that_signs_has_its_class(client: Any) -> None:
                 found[(method, route.path)] = frozenset(classes)
     assert found == ROUTE_CLASSES
     assert {c for cs in (*found.values(), *SOCKET_CLASSES.values()) for c in cs} == set(signing.CLASSES)
+
+
+def test_the_plain_reads_need_a_device_and_no_signature(client: Any) -> None:
+    served = {(method, r.path) for r in _routes(client.app.routes) for method in r.methods or ()}
+    assert PLAIN_READS <= served and not PLAIN_READS & set(ROUTE_CLASSES)
+    for method, path in PLAIN_READS:
+        assert code(client.request(method, path.format(drawing_id=uuid.uuid4()))) == "auth_failed"
 
 
 def test_every_device_op_and_signed_action_has_one_class() -> None:

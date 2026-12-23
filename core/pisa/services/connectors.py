@@ -43,6 +43,7 @@ from pisa.domain.tasks import end_of_day
 from pisa.infra.keys import KeyStore
 from pisa.logging import get_logger
 from pisa.ports.connectors import BankProvider, Mailbox, SportProvider, TaxDocuments
+from pisa.services import mail_hold
 from pisa.services.tasks import insert_task
 
 _log = get_logger("pisa.connectors")
@@ -768,6 +769,8 @@ class ConnectorsService:
                     if o is None:
                         continue
                     async with conn.transaction():  # one message that can't be kept is skipped
+                        if source == "mail" and await mail_hold.held(conn, mail.ref.removeprefix("gmail:")):
+                            continue
                         if await self._keep(conn, o):
                             flagged += o.state == "flagged"
                             kept += o.state != "flagged"
@@ -784,9 +787,11 @@ class ConnectorsService:
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "SELECT id, coalesce(from_address, ''), subject, coalesce(left(body, 4000), snippet), "
-                    "sent_at FROM email_messages WHERE radar_read_at IS NULL AND sent_at > %s "
-                    "ORDER BY sent_at, id LIMIT %s",
+                    "SELECT id, coalesce(from_address, ''), subject, "  # noqa: S608
+                    "coalesce(left(body, 4000), snippet), "
+                    "sent_at FROM email_messages WHERE radar_read_at IS NULL AND sent_at > %s AND NOT "
+                    + mail_hold.taken("email_messages")
+                    + " ORDER BY sent_at, id LIMIT %s",
                     (self._clock() - RADAR_DAYS, MAIL_BATCH),
                 )
             ).fetchall()
@@ -795,7 +800,8 @@ class ConnectorsService:
         if rows:  # read, kept or skipped: never read again
             async with self._pool.connection() as conn:
                 await conn.execute(
-                    "UPDATE email_messages SET radar_read_at = %s WHERE id = ANY(%s)",
+                    "UPDATE email_messages SET radar_read_at = %s WHERE id = ANY(%s) AND NOT "  # noqa: S608
+                    + mail_hold.taken("email_messages"),
                     (self._clock(), [r[0] for r in rows]),
                 )
         return counts

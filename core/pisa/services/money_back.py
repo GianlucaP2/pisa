@@ -45,7 +45,7 @@ from pisa.domain.tasks import end_of_day
 from pisa.infra import locks
 from pisa.logging import get_logger
 from pisa.services import decisions as decision_log
-from pisa.services import email_rules
+from pisa.services import email_rules, mail_hold
 from pisa.services.tasks import insert_task
 
 if TYPE_CHECKING:
@@ -164,15 +164,17 @@ class MoneyBackService:
         async with self._pool.connection() as conn:
             rows = await (
                 await (conn.cursor(row_factory=dict_row)).execute(
-                    "SELECT e.id, coalesce(e.from_name, '') AS from_name, coalesce(e.from_address, '') AS "
+                    "SELECT e.id, coalesce(e.from_name, '') AS from_name, "  # noqa: S608
+                    "coalesce(e.from_address, '') AS "
                     "from_address, e.to_addresses, e.subject, e.snippet, coalesce(e.body, e.snippet) AS "
                     "body, "
                     "e.labels, e.sent_at, e.intake_status, EXISTS (SELECT 1 FROM "
                     "pisa_sent_mail j WHERE j.gmail_message_id = e.id) AS pisa_sent, (SELECT r.waiting FROM "
                     "money_reads r WHERE r.email_id = e.id) AS waiting FROM email_messages e "
                     "WHERE e.sent_at >= %s AND NOT EXISTS (SELECT 1 FROM money_reads r WHERE r.email_id = "
-                    "e.id AND r.waiting IS NULL) "
-                    "ORDER BY e.sent_at, e.id LIMIT %s",
+                    "e.id AND r.waiting IS NULL) AND NOT "
+                    + mail_hold.taken("e")
+                    + " ORDER BY e.sent_at, e.id LIMIT %s",
                     (now - timedelta(days=money_rules.SCAN_DAYS), CLAIMS_SCAN_MAX),
                 )
             ).fetchall()
@@ -241,11 +243,16 @@ class MoneyBackService:
         return found
 
     async def _mark_read(self, email_id: str, waiting: str | None, now: datetime) -> None:
+        """Never a mail a live erase takes (read again if the erase fails), nor one that is gone: the row is
+        made from the mail's own, share-locked, so a delete meanwhile leaves nothing to insert."""
         async with self._pool.connection() as conn:
             await conn.execute(
-                "INSERT INTO money_reads (email_id, read_at, waiting) VALUES (%s, %s, %s) "
+                "INSERT INTO money_reads (email_id, read_at, waiting) "  # noqa: S608
+                "SELECT m.id, %s, %s FROM email_messages m WHERE m.id = %s AND NOT "
+                + mail_hold.taken("m")
+                + " FOR SHARE OF m "
                 "ON CONFLICT (email_id) DO UPDATE SET read_at = EXCLUDED.read_at, waiting = EXCLUDED.waiting",
-                (email_id, now, waiting),
+                (now, waiting, email_id),
             )
 
     # flights ------------------------------------------------------------------------------------------
@@ -280,6 +287,8 @@ class MoneyBackService:
         self, row: dict[str, Any], notice: fc.Notice, sent_at: datetime, wait: set[str]
     ) -> int:
         async with self._pool.connection() as conn, conn.transaction():
+            if await mail_hold.held(conn, row["id"]):
+                return 0
             # never while the trip reader merges trips (it repoints `flight_claims.trip_id`)
             await conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (locks.TRIPS,))
             legs = await self._flight_legs(conn)
@@ -495,6 +504,8 @@ class MoneyBackService:
         sender = money_rules.sender_key(row["from_address"], row["from_name"])
         now = self._clock()
         async with self._pool.connection() as conn, conn.transaction():
+            if await mail_hold.held(conn, row["id"]):
+                return 0
             if notice.kind == "credited":
                 waiting = await (
                     await conn.execute(
@@ -585,6 +596,8 @@ class MoneyBackService:
         supplier = (row["from_name"] or links.domain_of(row["from_address"]) or "?")[:120]
         now = self._clock()
         async with self._pool.connection() as conn, conn.transaction():
+            if await mail_hold.held(conn, row["id"]):
+                return 0
             check_id = uuid.uuid4()
             made = await conn.execute(
                 "INSERT INTO bill_checks (id, source_email_id, supplier, utility, issued_on, period_from, "
@@ -635,6 +648,8 @@ class MoneyBackService:
         now = self._clock()
         made = 0
         async with self._pool.connection() as conn, conn.transaction():
+            if await mail_hold.held(conn, row["id"]):
+                return 0
             for item in order.items:
                 key = rules.item_key(item)
                 delivered: date | None = day if order.delivered else None
@@ -787,6 +802,8 @@ class MoneyBackService:
         found = rules.promises(row["body"] or "", said)
         made = 0
         async with self._pool.connection() as conn, conn.transaction():
+            if await mail_hold.held(conn, row["id"]):
+                return 0
             ruled_out = await self._ruled_out(conn, None)
             fresh: list[tuple[uuid.UUID, rules.Promise]] = []
             for p in found:
@@ -816,6 +833,8 @@ class MoneyBackService:
         if not found:
             return 0
         async with self._pool.connection() as conn, conn.transaction():
+            if await mail_hold.held(conn, row["id"]):
+                return 0
             return await self.intentions.from_received_mail(
                 conn, email_id=row["id"], address=str(row["from_address"]), found=found
             )

@@ -18,7 +18,7 @@ import contextlib
 import math
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal, LiteralString
 from zoneinfo import ZoneInfo
 
@@ -28,7 +28,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from pisa.connectors.google.errors import ConnectorError
 from pisa.connectors.google.gmail_mcp import McpGmailSource
-from pisa.connectors.google.mcp import ApprovalRequired
+from pisa.connectors.google.mcp import ApprovalRequired, GooglePrompt
 from pisa.db.settings import delete_setting, get_setting, set_setting
 from pisa.domain.calendar import CalendarEvent
 from pisa.domain.errors import PisaError
@@ -37,14 +37,16 @@ from pisa.domain.owner_model import OwnerModel
 from pisa.infra import locks
 from pisa.logging import get_logger
 from pisa.ports.sources import CalendarSource, HistoryExpired, MailSource, SyncTokenExpired
-from pisa.services import owner_identity, source_items
+from pisa.services import mail_hold, owner_identity, source_items
 from pisa.services.google import GoogleService, is_off
 from pisa.services.reader import note_hidden
 
 FIRST_SYNC_DAYS = 7
 FIRST_SYNC_MAX_MESSAGES = 300
 FIRST_SYNC_BATCH = 25  # messages per round: a first sync goes on over rounds, within a low Gmail quota
-FIRST_SYNC_KEY = "gmail_first_sync"  # {"account", "point"}: the history point a first sync started from
+# {"account", "point", "erased"}: the history point a first sync started from, and the ids its rounds fetched
+# and did not store (before the erase floor), so that no round fetches them again; gone once the week is in
+FIRST_SYNC_KEY = "gmail_first_sync"
 # {"account", "threads": {thread id: fingerprint}}: what the MCP poll's last listing said of each thread
 # (`McpGmailSource.seen`), saved with the cursor; at most `gmail_mcp.SEEN_MAX` threads
 LISTING_KEY = "gmail_mcp_listing"
@@ -65,6 +67,14 @@ OMITTED_KEY = "gmail_mcp_omitted"
 # approval_waiting stall's start, the earlier), at most `gmail_mcp.REACH_BACK_DAYS_MAX` days. Once done, a
 # later withheld period does not arm it again. Counts and times only.
 ACCESS_CATCHUP_KEY = "gmail_mcp_access_catchup"
+# {"account", "threads": {thread id: {"mark", "cut", "context"}}}: the threads whose `get_thread` waits for
+# the person's answer, each with its listing fingerprint (null: marked already), the day from which the pass
+# takes mail as new (null: all of it), and whether all of it is only context (`sync_threads`)
+ASKED_KEY = "gmail_mcp_asked"
+# {"account", "threads": [thread ids], "failed": [thread ids]}: touched threads `sync_threads` has not read
+# yet (past the run's cap, unreadable this time, or Google asked); the cursor has moved past their new mail:
+# the next pass reads them, those that failed to read after the others (`failed`: the oldest failure first)
+THREADS_DUE_KEY = "gmail_threads_due"
 STALL_KEY = "gmail_stalled"  # the watchdog's state (`gmail_watchdog.STATE_KEY`, which imports this module)
 THREAD_MESSAGES_MAX = 20  # messages fetched per thread in one run (the newest unknown ones)
 THREADS_PER_SYNC = 50  # threads read per run (the newest first); the rest wait for the next run
@@ -129,8 +139,23 @@ async def _upsert_messages(
     account: str = "",
     *,
     context: bool = False,
+) -> list[MailMessage]:
+    """The one door every write of their mail goes through: stores new messages (`_store_messages`), returns
+    those it took, never one sent before the erase floor, whoever fetched it (`mail_hold.floor`)."""
+    async with conn.transaction():
+        # the table lock first: an erase's last step holds it while it raises the floor, so the floor read
+        # after it is that erase's
+        await conn.execute("LOCK TABLE email_messages IN ROW EXCLUSIVE MODE")
+        since = await mail_hold.floor(conn)
+        kept = [m for m in messages if since is None or not since.takes(m.id, m.sent_at, m.sent_day)]
+        await _store_messages(conn, kept, account, context=context)
+    return kept
+
+
+async def _store_messages(
+    conn: AsyncConnection, messages: list[MailMessage], account: str, *, context: bool
 ) -> None:
-    """Store new messages. `account`: his address, for the owner model (an empty one marks none of them his).
+    """`account`: his address, for the owner model (an empty one marks none of them his).
     `context`: messages read only as the rest of a thread: stored as skipped, so the intake does not read them
     (it reads what is new in the inbox), except the owner's own: his reply moves a storyline, so it is
     read."""
@@ -242,14 +267,20 @@ async def sync_gmail(
         if account is None or account.needs_reconnect or off or await google.prompts.reads_stopped("gmail"):
             return SyncResult(ran=False)
         mail = source or google.gmail()
+        reading_threads = False
         try:
             touched: set[str] = set()
             changed = await _gmail_round(
                 pool, mail, account.gmail_history_id, account.account or "", touched=touched
             )
-            await sync_threads(pool, mail, touched, account.account or "")
+            reading_threads = True
+            await _read_touched(pool, mail, touched, account.account or "")
+            reading_threads = False
             changed += await _access_catchup(pool, google, mail, account.account or "", now)
         except (ConnectorError, PisaError) as exc:
+            # (`sync_threads` keeps its own progress)
+            if isinstance(exc, ApprovalRequired) and isinstance(mail, McpGmailSource) and not reading_threads:
+                await _keep_pass(pool, mail, exc, account.account or "")
             await _record_failure(pool, google, "gmail", exc, now)
             _log.warning("gmail_sync_failed", **_cause(exc))
             return SyncResult(ran=True, error=exc.message)
@@ -285,7 +316,7 @@ async def fetch_window(
     fetched = await (source or google.gmail()).recent(days=days, limit=WINDOW_MESSAGES_MAX, skip=known)
     fresh = [m for m in fetched if m.id not in known]
     async with pool.connection() as conn, conn.transaction():
-        await _upsert_messages(conn, fresh, account.account or "", context=True)
+        fresh = await _upsert_messages(conn, fresh, account.account or "", context=True)
         # the user's own mail is read as new for the other intake; this window is read by perception only
         await conn.execute(
             "UPDATE email_messages SET intake_status = 'skipped' "
@@ -315,6 +346,118 @@ async def list_window_ids(
         days=days, older_than=FIRST_SYNC_DAYS, limit=WINDOW_MESSAGES_MAX
     )
     return [i for i in listed if i not in known]
+
+
+async def _keep_pass(
+    pool: AsyncConnectionPool, mail: McpGmailSource, exc: ApprovalRequired, account: str
+) -> None:
+    """A pass stopped at Google's question: what it read is stored and marked seen, and the thread that asked
+    is noted, so the next pass goes on from there."""
+    new, older = mail.read_before_stop()
+    asked = str(exc.prompt.arguments.get("threadId") or "") if exc.prompt is not None else ""
+    async with pool.connection() as conn, conn.transaction():
+        await _upsert_messages(conn, new, account)
+        await _upsert_messages(conn, older, account, context=True)
+        await _mark_seen(conn, account, {t: mail.marks[t] for t in mail.read if t in mail.marks})
+        if asked in mail.marks:
+            cut = mail.cut.isoformat() if mail.cut else None
+            await _note_asked(conn, account, asked, {"mark": mail.marks[asked], "cut": cut, "context": False})
+
+
+async def _read_touched(pool: AsyncConnectionPool, mail: MailSource, touched: set[str], account: str) -> None:
+    """`sync_threads` over this round's touched threads and those earlier rounds left unread."""
+    async with pool.connection() as conn:
+        due = await _threads_due(conn, account)
+    await sync_threads(pool, mail, touched | due, account)
+
+
+async def _threads_due(conn: AsyncConnection, account: str) -> set[str]:
+    saved = await get_setting(conn, THREADS_DUE_KEY)
+    if not isinstance(saved, dict) or saved.get("account") != account:
+        return set()
+    return {str(t) for t in saved.get("threads") or []}
+
+
+async def _failed_due(conn: AsyncConnection, account: str) -> list[str]:
+    saved = await get_setting(conn, THREADS_DUE_KEY)
+    if not isinstance(saved, dict) or saved.get("account") != account:
+        return []
+    return [str(t) for t in saved.get("failed") or []]
+
+
+async def _save_threads_due(
+    conn: AsyncConnection, account: str, unread: list[str], failed: list[str]
+) -> None:
+    if unread:
+        due = {"account": account, "threads": unread, "failed": [t for t in failed if t in unread]}
+        await set_setting(conn, THREADS_DUE_KEY, Jsonb(due))
+    else:
+        await delete_setting(conn, THREADS_DUE_KEY)
+
+
+async def _asked(conn: AsyncConnection, account: str) -> dict[str, Any]:
+    saved = await get_setting(conn, ASKED_KEY)
+    if not isinstance(saved, dict) or saved.get("account") != account:
+        return {}
+    threads = saved.get("threads")
+    return dict(threads) if isinstance(threads, dict) else {}
+
+
+async def _note_asked(conn: AsyncConnection, account: str, thread_id: str, note: dict[str, Any]) -> None:
+    threads = await _asked(conn, account) | {thread_id: note}
+    await set_setting(conn, ASKED_KEY, Jsonb({"account": account, "threads": threads}))
+
+
+async def _mark_seen(conn: AsyncConnection, account: str, marks: dict[str, str]) -> None:
+    """Add fingerprints to the listing the next pass compares with (`LISTING_KEY`)."""
+    if not marks:
+        return
+    saved = await get_setting(conn, LISTING_KEY)
+    held = saved.get("threads") if isinstance(saved, dict) and saved.get("account") == account else None
+    threads = (held if isinstance(held, dict) else {}) | marks
+    await set_setting(conn, LISTING_KEY, Jsonb({"account": account, "threads": threads}))
+
+
+async def keep_answered_thread(
+    pool: AsyncConnectionPool, google: GoogleService, prompt: GooglePrompt, body: dict[str, Any]
+) -> None:
+    """The thread the person's answer let Google hand over, stored as the pass that asked would have: only
+    a thread a pass noted, only a whole read (never the reconcile's labels). Under the sync's lock, so a
+    running pass ends first and a disconnect waits; and only while, at the write, Google is connected, Gmail
+    is on and its reads are not stopped."""
+    thread_id = str(prompt.arguments.get("threadId") or "")
+    mail = google.gmail()
+    if not isinstance(mail, McpGmailSource) or prompt.arguments.get("messageFormat") != "FULL_CONTENT":
+        return
+    async with locks.held(pool, _LOCK_GMAIL, wait=True):
+        messages = await mail.answered_thread(thread_id, body)
+        async with pool.connection() as conn, conn.transaction():
+            account = await google.account(conn)
+            if account is None or await is_off(conn) or await google.prompts.stopped_on(conn, "gmail"):
+                return
+            address = account.account or ""
+            notes = await _asked(conn, address)
+            note = notes.pop(thread_id, None)
+            if not isinstance(note, dict):
+                return
+            cut = date.fromisoformat(note["cut"]) if note.get("cut") else None
+            older = [
+                m for m in messages
+                if note.get("context") or (cut and m.sent_at.astimezone(mail.zone).date() < cut)
+            ]  # fmt: skip
+            await _upsert_messages(conn, [m for m in messages if m not in older], address)
+            await _upsert_messages(conn, older, address, context=True)
+            await _note_thread(conn, thread_id, len(messages))
+            if note.get("mark"):
+                await _mark_seen(conn, address, {thread_id: str(note["mark"])})
+            due = await _threads_due(conn, address)
+            if thread_id in due:  # read now: the next pass goes on with the rest
+                failed = await _failed_due(conn, address)
+                await _save_threads_due(conn, address, sorted(due - {thread_id}), failed)
+            if notes:
+                await set_setting(conn, ASKED_KEY, Jsonb({"account": address, "threads": notes}))
+            else:
+                await delete_setting(conn, ASKED_KEY)
 
 
 async def _arm_access_catchup(conn: AsyncConnection, at: datetime) -> None:
@@ -354,7 +497,7 @@ async def _access_catchup(
     days = math.ceil((now - min(starts)).total_seconds() / 86400) + 1  # a day's margin: dates are days
     added, counts = await mail.reach_back(days, known)
     async with pool.connection() as conn, conn.transaction():
-        await _upsert_messages(conn, added, account)
+        added = await _upsert_messages(conn, added, account)
         done = {"from": armed["from"], "done": True, "at": now.isoformat()} | counts
         await set_setting(conn, ACCESS_CATCHUP_KEY, Jsonb(done))
     _log.info("gmail_access_catchup", **counts)
@@ -465,12 +608,9 @@ async def _gmail_round(
                 r[0] for r in await (await conn.execute("SELECT id FROM email_messages")).fetchall()
             )
         if isinstance(mail, McpGmailSource):
+            await _load_seen(pool, mail, account)
             async with pool.connection() as conn:
-                saved = await get_setting(conn, LISTING_KEY)
                 done = await get_setting(conn, CATCHUP_KEY)
-            if isinstance(saved, dict) and saved.get("account") == account:
-                threads = saved.get("threads")
-                mail.seen = {str(k): str(v) for k, v in threads.items()} if isinstance(threads, dict) else {}
             mail.catchup = not (isinstance(done, dict) and done.get("account") == account)
         try:
             changes = await mail.changes_since(history_id, held)
@@ -483,7 +623,7 @@ async def _gmail_round(
                 await delete_setting(conn, FIRST_SYNC_KEY, LISTING_KEY)
         else:
             async with pool.connection() as conn, conn.transaction():
-                await _upsert_messages(conn, changes.added, account)
+                added = await _upsert_messages(conn, changes.added, account)
                 for change in changes.relabelled:
                     await conn.execute(
                         "UPDATE email_messages SET labels = %s WHERE id = %s",
@@ -511,9 +651,17 @@ async def _gmail_round(
                     if mail.listed_at is not None and any(n > 0 for n in mail.omitted.values()):
                         await _arm_access_catchup(conn, mail.listed_at)
             if touched is not None:
-                touched.update(m.thread_id for m in changes.added if m.thread_id)
-            return len(changes.added) + len(changes.relabelled) + len(changes.deleted)
+                touched.update(m.thread_id for m in added if m.thread_id)
+            return len(added) + len(changes.relabelled) + len(changes.deleted)
     return await _first_sync_round(pool, mail, account, touched)
+
+
+async def _load_seen(pool: AsyncConnectionPool, mail: McpGmailSource, account: str) -> None:
+    async with pool.connection() as conn:
+        saved = await get_setting(conn, LISTING_KEY)
+    if isinstance(saved, dict) and saved.get("account") == account:
+        threads = saved.get("threads")
+        mail.seen = {str(k): str(v) for k, v in threads.items()} if isinstance(threads, dict) else {}
 
 
 async def _first_sync_round(
@@ -521,11 +669,15 @@ async def _first_sync_round(
 ) -> int:
     """One batch of the first sync (the last 7 days): what earlier rounds stored is not fetched again, and
     the history point taken by the first round becomes the incremental starting point once all is in."""
+    if isinstance(mail, McpGmailSource):
+        await _load_seen(pool, mail, account)
     async with pool.connection() as conn:
         started = await get_setting(conn, FIRST_SYNC_KEY)
         known = await (await conn.execute("SELECT id FROM email_messages")).fetchall()
+    erased: set[str] = set()
     if isinstance(started, dict) and started.get("account") == account and started.get("point"):
         point = str(started["point"])
+        erased = {str(i) for i in started.get("erased") or []}
     else:  # taken first, so nothing that arrives during the rounds is missed
         point = await mail.history_point()
         async with pool.connection() as conn:
@@ -533,20 +685,24 @@ async def _first_sync_round(
     messages = await mail.recent(
         days=FIRST_SYNC_DAYS,
         limit=FIRST_SYNC_MAX_MESSAGES,
-        skip=frozenset(row[0] for row in known),
+        skip=frozenset(row[0] for row in known) | erased,
         fetch=FIRST_SYNC_BATCH,
     )
     async with pool.connection() as conn, conn.transaction():
-        await _upsert_messages(conn, messages, account)
+        kept = await _upsert_messages(conn, messages, account)
+        erased |= {m.id for m in messages} - {m.id for m in kept}
         if touched is not None:
-            touched.update(m.thread_id for m in messages if m.thread_id)
+            touched.update(m.thread_id for m in kept if m.thread_id)
         if len(messages) < FIRST_SYNC_BATCH:  # all in (a message deleted meanwhile may end it early)
             await _set_history(conn, point)
             await delete_setting(conn, FIRST_SYNC_KEY)
             # the week is in: no catch-up to make (unless the server looped on a token: it is not in)
             if isinstance(mail, McpGmailSource) and not mail.repeated:
                 await set_setting(conn, CATCHUP_KEY, Jsonb({"account": account}))
-    return len(messages)
+        elif erased:
+            going = {"account": account, "point": point, "erased": sorted(erased)}
+            await set_setting(conn, FIRST_SYNC_KEY, Jsonb(going))
+    return len(kept)
 
 
 async def sync_threads(
@@ -555,8 +711,10 @@ async def sync_threads(
     """Read the threads that new messages touched (`threads.get`): of each, only the messages Pisa does not
     hold, the newest `THREAD_MESSAGES_MAX`; at most `THREADS_PER_SYNC` threads a run, the most recently
     touched first. They are stored as context (skipped by the intake), so sent mail and earlier replies are
-    known. A thread that cannot be read is left for the next new message in it; a login failure is raised.
-    Returns how many messages it stored."""
+    known. Every thread not read (past the run's cap, unreadable, or after an error) is kept for the next
+    pass (`THREADS_DUE_KEY`); one that failed to read goes after the others there, so it starves none.
+    A login failure is raised, and so is Google's question (`ApprovalRequired`),
+    with the thread that asked noted. Returns how many messages it stored."""
     if not thread_ids:
         return 0
     async with pool.connection() as conn:
@@ -567,26 +725,43 @@ async def sync_threads(
                 (sorted(thread_ids),),
             )
         ).fetchall()
+    async with pool.connection() as conn:
+        failed = await _failed_due(conn, account)
+    rank = {t: i for i, t in enumerate(failed)}  # the others first, then the oldest failure
+    unread = sorted((str(t) for (t,) in order), key=lambda t: rank.get(t, -1))
     stored = 0
-    for (thread_id,) in order[:THREADS_PER_SYNC]:
-        async with pool.connection() as conn:
-            known = frozenset(
-                r[0]
-                for r in await (
-                    await conn.execute("SELECT id FROM email_messages WHERE thread_id = %s", (thread_id,))
-                ).fetchall()
-            )
-        try:
-            fetched = await mail.thread(str(thread_id), skip=known, limit=THREAD_MESSAGES_MAX)
-        except ConnectorError as exc:
-            if exc.auth:
+    try:
+        for thread_id in unread[:THREADS_PER_SYNC]:
+            async with pool.connection() as conn:
+                known = frozenset(
+                    r[0]
+                    for r in await (
+                        await conn.execute("SELECT id FROM email_messages WHERE thread_id = %s", (thread_id,))
+                    ).fetchall()
+                )
+            try:
+                fetched = await mail.thread(thread_id, skip=known, limit=THREAD_MESSAGES_MAX)
+            except ApprovalRequired as exc:  # never swallowed: the sync shows it (`_record_failure`)
+                asked = str(exc.prompt.arguments.get("threadId") or "") if exc.prompt is not None else ""
+                if asked:  # noted, so the answered read is kept, as context
+                    async with pool.connection() as conn:
+                        note = {"mark": None, "cut": None, "context": True}
+                        await _note_asked(conn, account, asked, note)
                 raise
-            _log.warning("gmail_thread_failed", **_cause(exc))
-            continue
-        async with pool.connection() as conn, conn.transaction():
-            await _upsert_messages(conn, fetched.messages, account, context=True)
-            await _note_thread(conn, str(thread_id), fetched.total)
-        stored += len(fetched.messages)
+            except ConnectorError as exc:
+                if exc.auth:
+                    raise
+                _log.warning("gmail_thread_failed", **_cause(exc))
+                failed = [t for t in failed if t != thread_id] + [thread_id]
+                continue
+            async with pool.connection() as conn, conn.transaction():
+                kept = await _upsert_messages(conn, fetched.messages, account, context=True)
+                await _note_thread(conn, thread_id, fetched.total)
+            unread.remove(thread_id)
+            stored += len(kept)
+    finally:
+        async with pool.connection() as conn:
+            await _save_threads_due(conn, account, unread, failed)
     return stored
 
 

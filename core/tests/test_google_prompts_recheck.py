@@ -61,7 +61,10 @@ def test_the_recheck_waits_in_the_prompt_list_7_days_before_day_90_once(db, secr
 
     (prompt,) = at(db, secrets_key, fake, clock, T0, shown)
     assert prompt["product"] == "gmail" and prompt["choices"] == ["saved", "no"]
-    assert (prompt["title"], prompt["message"]) == (gp.RECHECK_TITLE["it-IT"], gp.RECHECK_MESSAGE["it-IT"])
+    assert (prompt["title"], prompt["message"]) == (
+        gp.RECHECK_TITLE["it-IT"],
+        gp.named("search_threads", "it-IT", gp.RECHECK_MESSAGE["it-IT"]),
+    )
     assert notices(db) == []  # it replaces the reminder notice
     assert not fake.calls  # nothing asked of Google
 

@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 from pisa.domain.mail_segments import Chunk
 
@@ -89,6 +89,9 @@ class MailMessage:
     cut_version: int = 0
     # the chunks the cut came from (who wrote each, and where it stands): the source item's chunks
     chunks: tuple[Chunk, ...] = field(default=(), compare=False)
+    # the day the read named when it gave a date with no time (`sent_at` is then that day's midnight, plus the
+    # thread's order); None for a timed message. Never stored: the erase floor reads it (`mail_hold.Floor`)
+    sent_day: date | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

@@ -41,6 +41,7 @@ from pisa.api import autopilot as autopilot_api
 from pisa.api import connections as connections_api
 from pisa.api import conversations as conversations_api
 from pisa.api import dossier as dossier_api
+from pisa.api import drawings as drawings_api
 from pisa.api import erase as erase_api
 from pisa.api import forse as forse_api
 from pisa.api import intentions as intentions_api
@@ -290,6 +291,7 @@ def create_app(settings: Settings | None = None, *, runtime_factory: RuntimeFact
     app.include_router(profile.router, dependencies=[feature("profile")])
     app.include_router(views_api.router, dependencies=[feature("views")])
     app.include_router(spaces_api.router)  # his spaces
+    app.include_router(drawings_api.router, dependencies=[feature("drawing")])  # contract 2.16
     app.include_router(trips_api.router, dependencies=[feature("trips")])
     app.include_router(public_api.router, dependencies=[feature("public")])
     app.include_router(people_api.router, dependencies=[feature("people")])

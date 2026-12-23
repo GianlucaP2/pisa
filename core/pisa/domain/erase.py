@@ -119,6 +119,13 @@ FAMILIES: dict[Family, tuple[Part, ...]] = {
         Part("mailed_invites", "m.seen_at < %s"),  # the UIDs of the invitations in it
         # Google's prompts for a background read: its words, the call's arguments (a mail query, a thread id)
         Part("google_prompts", "m.created_at < %s"),
+        # the sync's notes of thread ids and the account's address: whatever the date (they carry none)
+        # `gmail_mcp_listing` is kept: it records what the sync has seen, so erased mail stays erased
+        Part(
+            "app_settings",
+            "%s::timestamptz IS NOT NULL",
+            where="m.key IN ('gmail_mcp_asked', 'gmail_threads_due')",
+        ),
         # what Pisa derived from it (v0.1.6: the owner model, the threads, the life graph); a row's children
         # cascade, a pointer to one (a task's `entity_id`) is cleared, and tasks stay
         Part("owner_identity", "m.first_seen_at < %s"),  # the addresses he writes from

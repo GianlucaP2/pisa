@@ -1130,8 +1130,8 @@ table google_saved_approvals column granted_at timestamp with time zone
 table google_saved_approvals column paused_at timestamp with time zone
 table google_saved_approvals column product text not null
 table google_saved_approvals column reminded_at timestamp with time zone
-table google_saved_approvals column tool text
-table google_saved_approvals constraint google_saved_approvals_pkey PRIMARY KEY (product)
+table google_saved_approvals column tool text not null default ''::text
+table google_saved_approvals constraint google_saved_approvals_pkey PRIMARY KEY (product, tool)
 table google_saved_approvals constraint google_saved_approvals_product_check CHECK ((product = ANY (ARRAY['gmail'::text, 'calendar'::text])))
 table guardian_items column counted boolean not null default true
 table guardian_items column decided_at timestamp with time zone not null

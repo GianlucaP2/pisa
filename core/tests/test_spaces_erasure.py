@@ -4,7 +4,7 @@ export carries them (the signed `POST /v1/data/export`, contract 2.15). Syntheti
 
 import asyncio
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import psycopg
@@ -16,7 +16,7 @@ from pisa.services import erase
 from pisa.services.spaces import SpaceService
 from tests.conftest import pair_v2_key
 from tests.phone_signing import export
-from tests.spaces_support import run
+from tests.spaces_support import NOW, run
 
 TEXT = {"type": "text", "text": "Day one"}
 
@@ -45,17 +45,17 @@ def test_an_erase_of_spaces_takes_those_changed_before_the_day(
     db: psycopg.Connection, app_settings: Any
 ) -> None:
     old, new = _space(db, "Vecchio"), _space(db, "Nuovo")
-    long_ago = datetime.now(UTC) - timedelta(days=40)
+    long_ago = NOW - timedelta(days=40)  # the spaces' clock, never the wall's: the days count from it
     db.execute("UPDATE spaces SET updated_at = %s, created_at = %s WHERE id = %s", (long_ago, long_ago, old))
 
     async def go(before: date) -> None:
         async with await psycopg.AsyncConnection.connect(app_settings.database_url, autocommit=True) as conn:
-            await erase.delete(conn, "spaces", before, app_settings.timezone, datetime.now(UTC))
+            await erase.delete(conn, "spaces", before, app_settings.timezone, NOW)
 
-    asyncio.run(go(date.today() - timedelta(days=10)))
+    asyncio.run(go(NOW.date() - timedelta(days=10)))
     left = [str(r[0]) for r in db.execute("SELECT id FROM spaces").fetchall()]
     assert left == [new]
-    asyncio.run(go(date.today() + timedelta(days=1)))  # everything, up to now
+    asyncio.run(go(NOW.date() + timedelta(days=1)))  # everything, up to now
     assert _count(db, "spaces") == _count(db, "space_blocks") == _count(db, "space_ops") == 0
 
 
@@ -68,13 +68,12 @@ def test_an_erase_by_age_takes_an_active_space_s_old_ops_and_their_inverses(
         await s.change(sid, 1, [{"op": "add", "block": {"type": "text", "text": "Day two"}}], actor="owner")
 
     run(db, later)
-    long_ago = datetime.now(UTC) - timedelta(days=40)
+    long_ago = NOW - timedelta(days=40)
     db.execute("UPDATE space_ops SET at = %s WHERE revision = 1", (long_ago,))
 
     async def go() -> None:
         async with await psycopg.AsyncConnection.connect(app_settings.database_url, autocommit=True) as conn:
-            await erase.delete(conn, "spaces", date.today() - timedelta(days=10), app_settings.timezone,
-                               datetime.now(UTC))  # fmt: skip
+            await erase.delete(conn, "spaces", NOW.date() - timedelta(days=10), app_settings.timezone, NOW)
 
     asyncio.run(go())
     assert [r[0] for r in db.execute("SELECT revision FROM space_ops").fetchall()] == [2]

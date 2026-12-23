@@ -8,6 +8,7 @@ position, and every place is invented."""
 
 import json
 import re
+import time
 from typing import Any
 
 import psycopg
@@ -15,7 +16,8 @@ import pytest
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import DeltaToolCall
 
-from pisa.domain import place_facts
+from pisa.domain import claims, place_facts
+from pisa.services.conversation import SPOKEN_MAX
 from tests import test_follow_tools
 from tests.test_follow_tools import ask, says_only
 
@@ -389,3 +391,74 @@ def test_what_the_talker_says_from_this_turn_s_results_is_kept(db, secrets_key, 
         then=voice_said)  # fmt: skip
     (stored,) = db.execute("SELECT content FROM messages WHERE role = 'assistant'").fetchone()
     assert stored == "Va bene. È a 300 metri."
+
+
+# --- a long model reply is checked fast (0.1.22 review: seconds on 48k characters) --------------------------
+
+LONG = 48_000
+# 40 characters, so the cut at SPOKEN_MAX falls between two: one sentence is backed, the other isn't
+PAIR = "Il bar è a 300 metri. È a 900 metri.    "
+ONE_SENTENCE = "a 300 metri o "  # one clause, a distance every few words
+JOINED = "a 300 metri e poi "  # one sentence, an "e" every few words and no comma
+
+
+def long_of(unit: str) -> str:
+    return (unit * (LONG // len(unit) + 1))[:LONG]
+
+
+def cpu_of(work: Any) -> float:
+    start = time.process_time()
+    work()
+    return time.process_time() - start
+
+
+@pytest.mark.parametrize("unit", [PAIR, ONE_SENTENCE, JOINED], ids=["sentences", "one-clause", "joined"])
+def test_a_long_reply_of_the_voice_is_cut_then_checked_fast(db, secrets_key, day, unit) -> None:  # type: ignore[no-untyped-def]
+    with_task(db, "Gelato da Gelato Esempio, 300 m")
+    spent: list[float] = []
+
+    async def voice_said(service: Any) -> None:
+        [(device, trace)] = service._reply_rows  # pyright: ignore[reportPrivateUsage]
+        start = time.process_time()
+        assert await service.spoken(device, trace, long_of(unit))
+        spent.append(time.process_time() - start)
+
+    ask(db, secrets_key, "get_tasks", {}, model=reads_then_says("Va bene."), said="il gelato?", voice=True,
+        then=voice_said)  # fmt: skip
+    (stored,) = db.execute("SELECT content FROM messages WHERE role = 'assistant'").fetchone()
+    assert len(PAIR) == 40 and SPOKEN_MAX % 40 == 0
+    kept = " ".join(["Il bar è a 300 metri."] * (SPOKEN_MAX // 40))
+    assert stored == (kept if unit == PAIR else long_of(unit)[:SPOKEN_MAX].strip())
+    assert spent[0] < 0.5, spent
+
+
+def test_the_hedge_is_looked_for_once_a_clause() -> None:
+    said = long_of(ONE_SENTENCE)
+    assert cpu_of(lambda: check(said, mapped="300 m")) < 0.5
+
+
+def test_what_backs_the_nearest_is_read_once_a_sentence() -> None:
+    said = "la più vicina, " * 500
+    replies = "È a 300 metri. " * 1000
+    assert cpu_of(lambda: check(said, replies=replies)) < 0.5
+
+
+def test_clauses_are_split_fast_with_many_joining_words() -> None:
+    said = long_of(JOINED)
+    assert cpu_of(lambda: claims.clauses(said)) < 0.5
+
+
+@pytest.mark.parametrize(
+    "sentence, parts",
+    [
+        ("Apre alle 9 e poi chiude alle 19.", ["Apre alle 9", "poi chiude alle 19"]),
+        ("A e B e C è qui.", ["A", "B", "C è qui"]),
+        ("Il link e la mappa, è tutto.", ["Il link e la mappa", "è tutto"]),
+        ("Pane e latte, poi è chiuso", ["Pane e latte", "poi è chiuso"]),
+        ("Vado e ma resto", ["Vado e", "resto"]),
+        ("Costa 21,99 € e ci sono alle 15:30", ["Costa 21,99 €", "ci sono alle 15:30"]),
+        ("It's near and it opens at 9; come", ["It's near", "it opens at 9", "come"]),
+    ],
+)
+def test_where_a_sentence_splits_into_clauses(sentence: str, parts: list[str]) -> None:
+    assert claims.clauses(sentence) == parts

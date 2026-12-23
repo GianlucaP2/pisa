@@ -83,6 +83,11 @@ class SpaceFacts:
 
 # the label on every space (EU AI Act Art. 50)
 AI_LABEL = {"it-IT": "Composto da pisa (IA)", "en-US": "Made by pisa (AI)"}
+# contract 2.16: the offer on a space's PDF to name its stops that have no label of his
+NAME_STOPS = {
+    "it-IT": "Dai un nome alle tappe senza nome",
+    "en-US": "Name your unnamed stops",
+}
 # a PDF slot whose place has no label of his: the link's query holds this word, so the place id alone picks
 # the place (Google's terms: no Places name in a PDF)
 PDF_QUERY_WORD = "place"
@@ -655,14 +660,16 @@ class SpaceService:
 
     # --- out ------------------------------------------------------------------------------------------
 
-    async def pdf_manifest(self, space_id: str) -> dict[str, Any]:
+    async def pdf_manifest(self, space_id: str, *, offer_names: bool = False) -> dict[str, Any]:
         """What the app typesets into a PDF: his words and times, and one Google Maps link a place, built from
         its place id. No Places name or address, no image, review or map (Google's terms): a place is named
-        only by a label he typed or confirmed (`label_by_owner`)."""
+        only by a label he typed or confirmed (`label_by_owner`). `offer_names` (contract 2.16): with stops at
+        a place and no label of his, `name_stops` says which, for him to name in one ops change."""
         head, blocks = await self.stored(space_id)
         ids = {p for b in blocks for p in rules.place_ids(b.body)}
         google = await self._google_ids(ids)
         out: list[dict[str, Any]] = []
+        unnamed: list[dict[str, Any]] = []
         for b in blocks:
             body = b.body
             kind = body["type"]
@@ -681,6 +688,9 @@ class SpaceService:
                         slot["label"] = label
                     if (pid := item.get("place_id")) and pid in google:
                         slot["link"] = maps_link(google[pid], label)
+                        if not label:
+                            unnamed.append({"block_id": b.block_id, "item_id": item["item_id"],
+                                            "place_id": pid, "start": item["start"]})  # fmt: skip
                     items.append(slot)
                 out.append({"type": "schedule", "title": body.get("title"), "items": items})
             elif kind == "checklist":
@@ -705,8 +715,13 @@ class SpaceService:
         tag = self._owner.tag
         out = self._shown(history.walk(out, lambda t: rules.plain_names(t, his, tag)))
         title = self._shown(rules.plain_names(head["title"], his, tag))
-        return {"space_id": head["space_id"], "title": title, "revision": head["revision"],
-                "ai_label": head["ai_label"], "blocks": out}  # fmt: skip
+        manifest = {"space_id": head["space_id"], "title": title, "revision": head["revision"],
+                    "ai_label": head["ai_label"], "blocks": out}  # fmt: skip
+        # offered only when naming can work: his label is checked against Google's name before it is kept
+        off = self.facts.names_off
+        if offer_names and unnamed and (off is None or await off() is None):
+            manifest["name_stops"] = {"title": NAME_STOPS.get(tag, NAME_STOPS["en-US"]), "stops": unnamed}
+        return manifest
 
     async def _google_ids(self, ids: set[str]) -> dict[str, str]:
         if not ids:

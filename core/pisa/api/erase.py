@@ -78,11 +78,10 @@ async def job(erase_id: uuid.UUID, _: DeviceDep, runtime: RuntimeDep) -> dict[st
 
 
 # the unsigned bulk read's refusal (403 `biometric_required`), which an app below 2.15 shows as it comes
-# TODO(A1 wording)
 EXPORT_SIGNED_MESSAGE = (
     "Downloading all your data now needs your phone's confirmation, as other sensitive acts do."
 )
-EXPORT_SIGNED_ACTION = "Update the pisa app, then download your data from it again"  # TODO(A1 wording)
+EXPORT_SIGNED_ACTION = "Update the pisa app, then download your data from it again"
 EXPORTS = schemas.PerceptionExport | spaces_schemas.SpacesExport | recipes_schemas.RecipesExport
 
 

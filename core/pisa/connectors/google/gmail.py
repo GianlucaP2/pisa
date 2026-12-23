@@ -17,7 +17,7 @@ import base64
 import re
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from email.utils import getaddresses, parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote
@@ -323,6 +323,7 @@ def parse_message(
         to=_addresses(_header(headers, "To")),
         subject=" ".join(subject.split()),
         sent_at=datetime.fromtimestamp(millis / 1000, tz=UTC),
+        sent_day=date.fromisoformat(body["sentDay"]) if body.get("sentDay") else None,
         labels=tuple(str(label) for label in body.get("labelIds") or []),
         snippet=str(body.get("snippet", "")),
         body=text,

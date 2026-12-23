@@ -156,6 +156,7 @@ def _unbacked(sentence: str, known: dict[str, set[float]]) -> set[int]:
         away = {m.end() for m in _AWAY.finditer(part)}
         no_way = _NOT_A_WAY.search(part) is not None
         negated = _negated_from(part)
+        slack = HEDGED if _HEDGE.search(part) else PLAIN
         for found in _measures(part):
             kind, size = _value(found)
             if kind == "min":
@@ -164,7 +165,6 @@ def _unbacked(sentence: str, known: dict[str, set[float]]) -> set[int]:
                     continue
             if found.start() >= negated:
                 continue
-            slack = HEDGED if _HEDGE.search(part) else PLAIN
             if not any(abs(size - real) <= slack * real for real in known[kind]):
                 out.add(n)
     return out
@@ -180,6 +180,7 @@ def grounded(sentence: str, sources: Sources) -> str:
         if nearest and nearest.start() < _negated_from(part):
             if not (_values(read)["m"] or _values(sources.mapped)["min"]):
                 return ""
+            break  # what was read backs one, so it backs each
     unbacked = _unbacked(sentence, _values(f"{read}\n{sources.words}"))
     return without_clauses(sentence, unbacked) if unbacked else sentence
 

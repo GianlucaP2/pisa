@@ -7,6 +7,21 @@ Conventional Commit titles.
 
 ## [Unreleased]
 
+### 0.1.23
+
+Contract 2.16. Apps on 2.15 keep working.
+
+- **A drawing can be opened again.** Any of your paired devices can read a drawing pisa showed by its id, for example from a space that holds it; once it has been removed with your old messages, the app says it is no longer here.
+- **A space's PDF can offer to name its unnamed stops.** A stop with no name of yours stays "a place on Google Maps" with its link; with an app build on contract 2.16 you can name them in one step, in your own words, without holding up the PDF.
+
+- **Each Gmail read keeps its own saved approval.** Google saves an approval per tool: saving one for searching your mail no longer replaces the one for reading conversations, and each has its own 90 days, re-check and pause.
+- **"Allow once" moves your mail sync forward.** The conversation you allowed is kept, so the next round goes on with the next one instead of asking about the same one again.
+- **A request met while reading the rest of a conversation now shows too.** Before, the sync went on without asking you and that mail was never read.
+- **The request says what it is for.** Google's request in the app, and `pisa doctor`, say whether it is for searching your mail or for reading your conversations.
+
+- **Erasing your mail now also removes what arrived while it ran.** Mail that pisa fetched while the erase was waiting or running, and was older than the date, is removed with the rest, and nothing is read from it.
+- **Erased mail stays erased:** pisa never copies back mail older than an erase, even when a new reply arrives in an old conversation.
+
 ### 0.1.22
 
 Contract 2.15. No migration. Apps on 2.14 keep working, except that downloading all your data needs an app build on contract 2.15.

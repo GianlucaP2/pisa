@@ -47,7 +47,7 @@ from pisa.domain.playbooks import CATALOG, mail_category, outcome
 from pisa.domain.reasons import gist_said, said_reason, why_no_task
 from pisa.infra import locks
 from pisa.logging import get_logger
-from pisa.services import email_rules, open_list, source_items, storylines, things
+from pisa.services import email_rules, mail_hold, open_list, source_items, storylines, things
 from pisa.services.mail_category import category_of, kinds_sql
 from pisa.services.storylines import Item, OwnerContext
 from pisa.services.tasks import TasksService
@@ -218,6 +218,9 @@ class IntakeService:
             await self._finish(msg.ref, "done")
             report.processed += 1
             return
+        async with self._pool.connection() as conn:
+            if await mail_hold.held(conn, msg.ref):
+                return  # no model call for a mail being erased; still pending if the erase fails
         found = await self._read(msg, text)
         if isinstance(found, ExtractionFailed):
             await self._finish(msg.ref, "failed", found.reason)
@@ -237,6 +240,8 @@ class IntakeService:
             return
         now = self._clock()
         async with self._pool.connection() as conn, conn.transaction():
+            if await mail_hold.held(conn, msg.ref):  # signed during the call: nothing of the answer is kept
+                return
             owner = await self._owner_context(conn)
             out = await storylines.ingest(conn, msg, found, now, owner)
             if keys := [
@@ -500,6 +505,8 @@ class IntakeService:
             if isinstance(found, ExtractionFailed):
                 continue
             async with self._pool.connection() as conn, conn.transaction():
+                if await mail_hold.held(conn, msg.ref):
+                    continue
                 owner = await self._owner_context(conn)
                 await storylines.ingest(conn, msg, found, now, owner, tasks=False)
             read += 1
@@ -507,7 +514,7 @@ class IntakeService:
 
     async def _skip(self, msg: Item) -> bool:
         async with self._pool.connection() as conn:
-            if await pisa_sent(conn, msg.ref):
+            if await pisa_sent(conn, msg.ref) or await mail_hold.held(conn, msg.ref):
                 return True
             senders, _ = await email_rules.rules(conn)
         return bool(msg.from_address and msg.from_address.strip().lower() in senders)

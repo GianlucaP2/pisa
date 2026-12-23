@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from pisa.api.app import create_app
 from pisa.domain import guide, locale
 from pisa.services.gmail_watchdog import CHECK_KEY, STATE_KEY, stalled_now, watch
+from pisa.services.google_prompts import TOOL_WAITS
 from pisa.services.google_sync import OMITTED_KEY, SHORT_KEY
 from pisa.services.worker_steps import BY_NAME
 from tests.conftest import dsn
@@ -538,9 +539,14 @@ def listed_at(db: psycopg.Connection, counts: dict[str, int], at: datetime) -> N
     )
 
 
-def waiting_lines(lang: str = "en", omitted: dict[str, int] | None = None) -> list[str]:
+def waiting_lines(
+    lang: str = "en", omitted: dict[str, int] | None = None, tool: str | None = "search_threads"
+) -> list[str]:
+    said = locale.pick(guide.APPROVAL_WAITING_WORDS, lang)
+    if tool:  # the doctor names the read that waits
+        said = f"{said} {locale.pick(TOOL_WAITS[tool], lang)}"
     return [
-        f"warning: {locale.pick(guide.APPROVAL_WAITING_WORDS, lang)}",
+        f"warning: {said}",
         *withheld_lines(omitted or {}, lang),
     ]
 
@@ -560,7 +566,7 @@ def test_a_google_question_waiting_is_a_stall_said_in_its_own_words(  # type: ig
     code, _, err = doctor(
         monkeypatch, capsys, client, database_url=dsn(db), google_transport="mcp", language=lang
     )
-    assert code == 1 and err.splitlines() == waiting_lines(lang)
+    assert code == 1 and err.splitlines() == waiting_lines(lang, tool=None if recheck else "search_threads")
 
 
 def test_the_approved_words_for_a_waiting_question() -> None:

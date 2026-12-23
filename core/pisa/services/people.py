@@ -42,6 +42,7 @@ from pisa.domain.schedule import on_sunday
 from pisa.domain.tasks import end_of_day
 from pisa.domain.text import people_name_key
 from pisa.logging import get_logger
+from pisa.services import mail_hold
 from pisa.services import people_offers as offer_rules
 from pisa.services.people_offers import PeopleOffers
 from pisa.services.tasks import insert_task
@@ -178,8 +179,8 @@ class PeopleService:
         written = {str(a).lower() for (a,) in kept}
         rows = await (
             await conn.execute(
-                "SELECT to_addresses, from_name, from_address, labels FROM email_messages "
-                "WHERE sent_at >= %s ORDER BY sent_at",
+                "SELECT to_addresses, from_name, from_address, labels FROM email_messages "  # noqa: S608
+                "WHERE sent_at >= %s AND NOT " + mail_hold.taken("email_messages") + " ORDER BY sent_at",
                 (now - MAIL_WINDOW,),
             )
         ).fetchall()
@@ -283,7 +284,9 @@ class PeopleService:
         moments: dict[str, list[datetime]] = defaultdict(list)
         rows = await (
             await conn.execute(
-                "SELECT sent_at, from_address, to_addresses, labels FROM email_messages WHERE sent_at >= %s",
+                "SELECT sent_at, from_address, to_addresses, labels "
+                "FROM email_messages WHERE sent_at >= %s "
+                "AND NOT " + mail_hold.taken("email_messages"),
                 (now - MAIL_WINDOW,),
             )
         ).fetchall()
@@ -318,13 +321,18 @@ class PeopleService:
         """A person's own wish in an email to them ("mi piacerebbe tanto…"), kept as a gift idea from
         `email`: data, never acted on, never about money or Pisa. Each email read once; never about
         someone they hid. Kept while its email is (90 days at most), gone with it."""
+        if await mail_hold.live(conn):
+            return 0
         since = await get_setting(conn, WISHES_KEY)
         start = datetime.fromisoformat(str(since)) if since else datetime.min.replace(tzinfo=UTC)
         rows = await (
             await conn.execute(
-                "SELECT m.id, m.from_address, m.body, m.sent_at, m.fetched_at FROM email_messages m "
+                "SELECT m.id, m.from_address, m.body, m.sent_at, m.fetched_at "
+                "FROM email_messages m "
                 "WHERE m.fetched_at > %s AND m.body IS NOT NULL AND NOT ('SENT' = ANY(m.labels)) "
-                "AND NOT (m.labels && %s) ORDER BY m.fetched_at",
+                "AND NOT (m.labels && %s) AND NOT "
+                + mail_hold.taken("m")  # one signed since `live` answered
+                + " ORDER BY m.fetched_at",
                 (start, list(NEVER_TO_MODEL_LABELS)),
             )
         ).fetchall()

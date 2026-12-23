@@ -154,7 +154,8 @@ class DiscoveryContract(_Discovery):
         "card. 2.14: a findings surface names its rows about a place; a Google place's directions card names "
         "the place by pisa's id. 2.15: downloading all your data is a signed act (`POST /v1/data/export`, "
         "op `data_export`, class `egress`); the unsigned `GET /v1/data/export` is refused, 403 "
-        "`biometric_required`, for every client",
+        "`biometric_required`, for every client. 2.16: a drawing is read again by its id "
+        "(`GET /v1/drawings/{id}`); a space's PDF offers to name its unnamed stops",
     )
 
 

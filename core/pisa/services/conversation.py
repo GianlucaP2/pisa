@@ -4399,7 +4399,8 @@ class ConversationService:
         stays its own message. False when the turn's reply isn't known here (another path stored it, or it is
         long gone)."""
         row = self._reply_rows.get((device_id, trace_id))
-        if row is None or not text.strip():
+        text = text.strip()[:SPOKEN_MAX]  # cut first: the checks below read only what may be kept
+        if row is None or not text:
             return False
         message_id, names, values, facts = row
         turn = self._last_turn.get(device_id)

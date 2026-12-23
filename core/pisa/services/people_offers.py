@@ -37,6 +37,7 @@ from pisa.domain.sheet import SheetData
 from pisa.domain.tasks import local_day_bounds
 from pisa.logging import get_logger
 from pisa.services import home as home_store
+from pisa.services import mail_hold
 from pisa.services.handoffs import insert_prep
 from pisa.services.notifications import enqueue
 
@@ -72,14 +73,19 @@ class PeopleOffers:
     async def moments_from_email(self, conn: AsyncConnection, now: datetime) -> int:
         """Their own words in their emails to them ("sarò a Roma giovedì"), each email once; never about
         someone they hid; kept while the email is (it goes with it)."""
+        if await mail_hold.live(conn):
+            return 0
         lang = await self._owner.lang(conn)
         since = await get_setting(conn, MOMENTS_KEY)
         start = datetime.fromisoformat(str(since)) if since else datetime.min.replace(tzinfo=UTC)
         rows = await (
             await conn.execute(
-                "SELECT m.id, m.from_address, m.body, m.sent_at, m.fetched_at FROM email_messages m "
+                "SELECT m.id, m.from_address, m.body, m.sent_at, m.fetched_at "
+                "FROM email_messages m "
                 "WHERE m.fetched_at > %s AND m.body IS NOT NULL AND NOT ('SENT' = ANY(m.labels)) "
-                "AND NOT (m.labels && %s) ORDER BY m.fetched_at",
+                "AND NOT (m.labels && %s) AND NOT "
+                + mail_hold.taken("m")  # one signed since `live` answered
+                + " ORDER BY m.fetched_at",
                 (start, list(NEVER_TO_MODEL_LABELS)),
             )
         ).fetchall()
@@ -171,14 +177,19 @@ class PeopleOffers:
     async def gifts(self, conn: AsyncConnection, now: datetime) -> int:
         """A gift that reached them: the person's own email saying they sent it, or a store's notice (its own
         domain) naming a known person by their whole name. Each email once; one thank-you per email."""
+        if await mail_hold.live(conn):
+            return 0
         lang = await self._owner.lang(conn)
         since = await get_setting(conn, GIFTS_KEY)
         start = datetime.fromisoformat(str(since)) if since else datetime.min.replace(tzinfo=UTC)
         rows = await (
             await conn.execute(
-                "SELECT m.id, m.from_address, m.subject, m.body, m.sent_at, m.fetched_at FROM email_messages m "
+                "SELECT m.id, m.from_address, m.subject, m.body, m.sent_at, m.fetched_at "
+                "FROM email_messages m "
                 "WHERE m.fetched_at > %s AND m.body IS NOT NULL AND NOT ('SENT' = ANY(m.labels)) "
-                "AND NOT (m.labels && %s) ORDER BY m.fetched_at",
+                "AND NOT (m.labels && %s) AND NOT "
+                + mail_hold.taken("m")  # one signed since `live` answered
+                + " ORDER BY m.fetched_at",
                 (start, list(NEVER_TO_MODEL_LABELS)),
             )
         ).fetchall()

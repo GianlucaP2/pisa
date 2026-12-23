@@ -40,10 +40,13 @@ welcome, the talk data channel and the AG-UI and A2UI frames all read them here.
 # `biometric_required` to every client, whatever minor it speaks, and never the data. Also 2.15 (additive): a
 # night change's `label` (what it changed, in his words); `GET /v1/places/{id}`'s `photo_count`. Not additive:
 # an ask about a drawing or a space too soon after the last ends `rate_limited`, one about what is gone
-# `not_found` (now also a socket code), no longer `invalid_message`, whatever minor the client speaks.
+# `not_found` (now also a socket code), no longer `invalid_message`, whatever minor the client speaks. 2.16
+# (additive): `GET /v1/drawings/{id}`, a drawing read again by its id as the MCP Apps view (any paired
+# device; a pruned one is `not_found`); a space's PDF manifest offers to name its unnamed stops
+# (`name_stops`), to a client at 2.16 alone (`X-Pisa-Contract`).
 # `negotiated_at_least` is how a route or a frame gates on a minor: the `/v2/live` welcome's `contract` is the
 # latest minor the app and this server share (`api/live.negotiate`), `services/session.Negotiated.contract`
-CONTRACT = "2.15"
+CONTRACT = "2.16"
 CONTRACTS = (
     "2.0",
     "2.1",
@@ -61,6 +64,7 @@ CONTRACTS = (
     "2.13",
     "2.14",
     "2.15",
+    "2.16",
 )  # every minor of it this server speaks: an app that lists any of them is served
 
 

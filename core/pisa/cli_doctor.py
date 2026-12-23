@@ -101,7 +101,8 @@ def gmail_catchup_note(settings: Settings) -> str | None:
 def gmail_stalled_findings(settings: Settings) -> list[str]:
     """The doctor's `gmail_sync_stalled` lines, in the server's language, while the watchdog's state is set
     (read live, so it never shows stale): for `withheld`, one line per reason code Gmail held threads back
-    for (`guide.OMITTED_WORDS`, code and count); for `approval_waiting` `guide.APPROVAL_WAITING_WORDS`, then
+    for (`guide.OMITTED_WORDS`, code and count); for `approval_waiting` `guide.APPROVAL_WAITING_WORDS` and the
+    read that waits (`google_prompts.TOOL_WAITS`), then
     the withheld lines; for the other causes their words and the hint, then the
     withheld lines when the last whole listing left threads out too. None over REST, and when the database
     does not answer (the doctor is offline first: it says nothing it cannot read)."""
@@ -109,12 +110,17 @@ def gmail_stalled_findings(settings: Settings) -> list[str]:
 
     from pisa.domain import locale
     from pisa.services.gmail_watchdog import stalled_now
+    from pisa.services.google_prompts import TOOL_WAITS
 
     if settings.google_transport != "mcp":
         return []
     try:
         with psycopg.connect(settings.database_url, connect_timeout=3, autocommit=True) as conn:
             state = stalled_now(conn)
+            waits = conn.execute(
+                "SELECT DISTINCT prompt ->> 'tool' FROM google_prompts "
+                "WHERE product = 'gmail' AND answered_at IS NULL ORDER BY 1"
+            ).fetchall()
     except psycopg.Error:
         return []
     if state is None:
@@ -126,7 +132,9 @@ def gmail_stalled_findings(settings: Settings) -> list[str]:
     if cause == "withheld":  # Gmail's own reasons say it: the hint (it reads it later) would not hold
         return withheld
     if cause == "approval_waiting":  # a Google question waits in the app: answering it is the way on
-        return [locale.pick(guide.APPROVAL_WAITING_WORDS, settings.language), *withheld]
+        said = locale.pick(guide.APPROVAL_WAITING_WORDS, settings.language)
+        named = [locale.pick(TOOL_WAITS[t], settings.language) for (t,) in waits if t in TOOL_WAITS]
+        return [" ".join([said, *named]), *withheld]
     if cause == "short":  # each cause in its own words; the hint is the same
         said = guide.doctor_text(
             "gmail_sync_stalled_short", settings.language, n=int(state.get("checks") or 0)

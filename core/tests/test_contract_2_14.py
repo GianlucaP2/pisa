@@ -29,7 +29,7 @@ SCHEMA = json.loads((REPO / "protocol" / "v2" / "schema" / "pisa-contract-2.sche
 def test_the_server_speaks_2_14() -> None:
     assert versions.CONTRACTS.index("2.14") == versions.CONTRACTS.index("2.13") + 1
     assert versions.negotiated_at_least("2.14", "2.14") and not versions.negotiated_at_least("2.13", "2.14")
-    assert SCHEMA["x-pisa-contract"] in ("2.14", "2.15")  # 2.15 changes nothing in this schema
+    assert SCHEMA["x-pisa-contract"] in ("2.14", "2.15", "2.16")  # 2.15, 2.16 leave this schema
 
 
 def test_the_hello_negotiates_2_14_and_a_2_13_app_is_served_2_13() -> None:

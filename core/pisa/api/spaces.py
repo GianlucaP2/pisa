@@ -5,13 +5,14 @@ change the apps are told (`pisa.space.changed`)."""
 
 from typing import Any
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 
 from pisa.api import spaces_schemas as schemas
-from pisa.api.deps import DeviceDep, RuntimeDep
+from pisa.api.deps import DeviceDep, RuntimeDep, client_at_least, client_contract
 from pisa.api.rest import ERROR_RESPONSES
 
 router = APIRouter(prefix="/v1", tags=["spaces"], responses=ERROR_RESPONSES)
+NAME_STOPS_FROM = "2.16"  # the contract minor from which the PDF manifest offers to name unnamed stops
 
 
 @router.get("/spaces", response_model=schemas.Spaces)
@@ -54,12 +55,17 @@ async def space_history(space_id: str, _: DeviceDep, runtime: RuntimeDep) -> dic
     return {"items": await runtime.spaces.history(space_id)}
 
 
-@router.get("/spaces/{space_id}/pdf", response_model=schemas.SpacePdfManifest)
-async def space_pdf(space_id: str, _: DeviceDep, runtime: RuntimeDep) -> dict[str, Any]:
+@router.get(
+    "/spaces/{space_id}/pdf", response_model=schemas.SpacePdfManifest, response_model_exclude_unset=True
+)
+async def space_pdf(space_id: str, _: DeviceDep, runtime: RuntimeDep, request: Request) -> dict[str, Any]:
     """What the app typesets into the space's PDF, on the phone (no server copy): times, his own words, and
     one Google Maps link a place built from its id. No Places name or address (a place is named only by a
-    label he typed or confirmed), no image, review or map."""
-    return await runtime.spaces.pdf_manifest(space_id)
+    label he typed or confirmed), no image, review or map. To a client that says contract 2.16 or later
+    (`X-Pisa-Contract`), a space with unnamed stops also carries `name_stops`: he may name them with one
+    `update` op a block (`label`, `label_by_owner`) on `revision`; the PDF never waits for it."""
+    offer = client_at_least(client_contract(request), NAME_STOPS_FROM)
+    return await runtime.spaces.pdf_manifest(space_id, offer_names=offer)
 
 
 @router.delete("/spaces/{space_id}", status_code=204, response_class=Response)

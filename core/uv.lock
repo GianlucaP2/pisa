@@ -2032,7 +2032,7 @@ wheels = [
 
 [[package]]
 name = "pisa-assistant"
-version = "0.1.22"
+version = "0.1.23"
 source = { editable = "." }
 dependencies = [
     { name = "aiortc" },
